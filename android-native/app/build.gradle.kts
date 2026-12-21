@@ -32,12 +32,15 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        // The shipping app's id: this replaces the Slint app on the phone.
-        applicationId = "app.concat.editor"
+        // The team app's own id, so it stands beside Concat on a phone. It
+        // never changes, whatever the app is called: a new id is a new app,
+        // without the old one's projects.
+        applicationId = "media.zykhor.editor"
         minSdk = 26
         targetSdk = 35
         versionCode = concatVersionCode
-        versionName = concatVersion
+        // The run that built it tells two builds of one engine version apart.
+        versionName = concatVersion + (System.getenv("GITHUB_RUN_NUMBER")?.let { "-of$it" } ?: "-local")
         ndk { abiFilters += abis }
         buildConfigField("boolean", "ENGINE_BINDINGS", hasEngineBindings.toString())
         // CI's emulator build only (-Psmoke=true): exports a pushed clip on
@@ -169,7 +172,11 @@ abstract class ConcatLocales : DefaultTask() {
             languages += code to name
             val body = StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- Made from src/crates/concat/locales/$code.json by the concatLocales task: edit that file. -->\n<resources>\n")
             for (key in wanted) {
-                val value = data[key] as? String ?: continue
+                // The words are Concat's; the name on this app is its own.
+                val value = (data[key] as? String ?: continue)
+                    .replace("github.com/jub0t/Concat", "\u0000")
+                    .replace("Concat", "OverFlow")
+                    .replace("\u0000", "github.com/kordkxx-ux/Concat")
                 val formatted = Regex("""\{\d+\}""").containsMatchIn(english[key] as String)
                 val attr = if (formatted) "" else " formatted=\"false\""
                 body.append("    <string name=\"${key.replace('.', '_')}\"$attr>${xml(value, formatted)}</string>\n")
