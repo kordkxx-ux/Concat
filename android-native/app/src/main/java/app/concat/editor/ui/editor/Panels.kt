@@ -90,7 +90,7 @@ private val VELOCITY: List<Pair<Int, List<Pair<Double, Double>>>> = listOf(
 @Composable
 fun SpeedPanel(clip: Clip, onApply: (Double) -> Unit, onCurve: (List<Pair<Double, Double>>) -> Unit, onClose: () -> Unit) {
     // The rail is log2 of the speed, so 1x sits in the middle.
-    var rail by remember(clip.id) { mutableFloatStateOf(log2(clip.speed).toFloat()) }
+    var rail by remember(clip.id, clip.speed) { mutableFloatStateOf(log2(clip.speed).toFloat()) }
     ToolPanel(stringResource(R.string.common_speed), onClose = onClose, onConfirm = onClose) {
         ValueSlider(
             stringResource(R.string.common_speed),
