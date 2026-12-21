@@ -91,6 +91,7 @@
   "captions.splitOneWord": "逐词",
   "captions.splitShort": "短单行",
   "captions.splitTwoLines": "两行",
+  "captions.splitWords": "{0} 个词",
   "captions.subRipSubtitles": "SubRip 字幕",
   "captions.transcribeClipVoice": "转录自定义语音音频",
   "captions.transcribing": "正在转录",

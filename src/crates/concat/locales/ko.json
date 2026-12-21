@@ -91,6 +91,7 @@
   "captions.splitOneWord": "한 단어",
   "captions.splitShort": "짧은 한 줄",
   "captions.splitTwoLines": "두 줄",
+  "captions.splitWords": "단어 {0}개",
   "captions.subRipSubtitles": "SubRip 자막",
   "captions.transcribeClipVoice": "사용자 음성 오디오 받아쓰기",
   "captions.transcribing": "받아쓰는 중",

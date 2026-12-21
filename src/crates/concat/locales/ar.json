@@ -91,6 +91,7 @@
   "captions.splitOneWord": "كلمة واحدة",
   "captions.splitShort": "سطر قصير",
   "captions.splitTwoLines": "سطران",
+  "captions.splitWords": "الكلمات: {0}",
   "captions.subRipSubtitles": "ترجمات SubRip",
   "captions.transcribeClipVoice": "تفريغ صوت مخصص",
   "captions.transcribing": "جارٍ التفريغ النصي",

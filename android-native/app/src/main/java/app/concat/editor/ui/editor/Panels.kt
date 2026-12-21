@@ -76,9 +76,19 @@ import org.json.JSONObject
 
 private val SPEEDS = listOf(0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)
 
-/** Speed on a log rail from 0.1x to 10x, with the usual stops as chips. */
+/** The velocity presets, the desktop's own (src/crates/concat/src/speed_ramp.rs): place in the clip and speed there. */
+private val VELOCITY: List<Pair<Int, List<Pair<Double, Double>>>> = listOf(
+    R.string.speedRamp_montage to listOf(0.0 to 1.0, 0.25 to 3.0, 0.5 to 0.5, 0.75 to 3.0, 1.0 to 1.0),
+    R.string.speedRamp_hero to listOf(0.0 to 2.5, 0.35 to 1.0, 0.5 to 0.5, 0.65 to 1.0, 1.0 to 2.5),
+    R.string.speedRamp_bullet to listOf(0.0 to 4.0, 0.4 to 0.3, 0.6 to 0.3, 1.0 to 4.0),
+    R.string.speedRamp_jumpCut to listOf(0.0 to 1.0, 0.45 to 1.0, 0.5 to 8.0, 0.55 to 1.0, 1.0 to 1.0),
+    R.string.speedRamp_flashIn to listOf(0.0 to 8.0, 0.25 to 4.0, 0.5 to 1.0, 1.0 to 1.0),
+    R.string.speedRamp_flashOut to listOf(0.0 to 1.0, 0.5 to 1.0, 0.75 to 4.0, 1.0 to 8.0),
+)
+
+/** Speed on a log rail from 0.1x to 10x, with the usual stops as chips, and the velocity presets under them. */
 @Composable
-fun SpeedPanel(clip: Clip, onApply: (Double) -> Unit, onClose: () -> Unit) {
+fun SpeedPanel(clip: Clip, onApply: (Double) -> Unit, onCurve: (List<Pair<Double, Double>>) -> Unit, onClose: () -> Unit) {
     // The rail is log2 of the speed, so 1x sits in the middle.
     var rail by remember(clip.id) { mutableFloatStateOf(log2(clip.speed).toFloat()) }
     ToolPanel(stringResource(R.string.common_speed), onClose = onClose, onConfirm = onClose) {
@@ -100,6 +110,12 @@ fun SpeedPanel(clip: Clip, onApply: (Double) -> Unit, onClose: () -> Unit) {
                         onApply(speed)
                     },
                 )
+            }
+        }
+        PanelLabel(stringResource(R.string.speedRamp_curve))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            for ((name, points) in VELOCITY) {
+                ChoiceChip(stringResource(name), selected = false, onClick = { onCurve(points) })
             }
         }
         PanelLabel(stringResource(R.string.phonePanels_duration, "%.1f".format(clip.duration), "%.2f".format(clip.speed)))

@@ -91,6 +91,7 @@
   "captions.splitOneWord": "Одне слово",
   "captions.splitShort": "Короткий рядок",
   "captions.splitTwoLines": "Два рядки",
+  "captions.splitWords": "Слів: {0}",
   "captions.subRipSubtitles": "Субтитри SubRip",
   "captions.transcribeClipVoice": "Розшифрувати власний голосовий запис",
   "captions.transcribing": "Розпізнавання",

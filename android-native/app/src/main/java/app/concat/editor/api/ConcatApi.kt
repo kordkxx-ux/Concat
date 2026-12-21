@@ -343,6 +343,13 @@ object Commands {
     fun setClipSpeed(clipId: String, speed: Double) =
         op("setClipSpeed").put("clipId", clipId).put("speed", speed).put("ripple", true)
 
+    /** A speed curve over the clip: (place 0..1, speed) pairs, each bent through with a flat slope as the desktop's presets are. */
+    fun setClipSpeedCurve(clipId: String, points: List<Pair<Double, Double>>) =
+        op("setClipSpeedCurve").put("clipId", clipId).put("ripple", true).put(
+            "curve",
+            JSONArray().apply { points.forEach { (at, speed) -> put(JSONObject().put("at", at).put("speed", speed).put("slope", 0.0)) } },
+        )
+
     fun trimClip(clipId: String, edge: String, delta: Double, ripple: Boolean) =
         op("trimClip").put("clipId", clipId).put("edge", edge).put("delta", delta).put("ripple", ripple)
 

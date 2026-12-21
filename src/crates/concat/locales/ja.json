@@ -91,6 +91,7 @@
   "captions.splitOneWord": "1語ずつ",
   "captions.splitShort": "短い1行",
   "captions.splitTwoLines": "2行",
+  "captions.splitWords": "{0}語",
   "captions.subRipSubtitles": "SubRip 字幕",
   "captions.transcribeClipVoice": "カスタム音声を文字起こし",
   "captions.transcribing": "文字起こし中",

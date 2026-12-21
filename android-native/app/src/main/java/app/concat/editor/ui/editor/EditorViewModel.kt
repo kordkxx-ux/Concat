@@ -507,6 +507,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.common_speed)) { apply(Commands.setClipSpeed(clip.id, speed)) }
     }
 
+    fun setSpeedCurve(points: List<Pair<Double, Double>>) {
+        val clip = selectedClip() ?: return
+        change(t(R.string.speedRamp_curve)) { apply(Commands.setClipSpeedCurve(clip.id, points)) }
+    }
+
     fun setVolume(volume: Double) {
         val clip = selectedClip() ?: return
         change(t(R.string.phoneCommon_volume)) { apply(Commands.updateClip(clip.id, JSONObject().put("volume", volume))) }

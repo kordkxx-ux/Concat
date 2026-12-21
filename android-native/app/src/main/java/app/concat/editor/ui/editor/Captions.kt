@@ -104,14 +104,18 @@ private val CAPTION_STYLE_NAMES: Map<String, Int> = mapOf(
 val CAPTION_LAYOUTS: List<Pair<String, Int>> = listOf(
     "style" to R.string.captions_asTheStyle, "short" to R.string.captions_splitShort,
     "twoLines" to R.string.captions_splitTwoLines, "oneWord" to R.string.captions_splitOneWord,
+    "words3" to R.string.captions_splitWords, "words4" to R.string.captions_splitWords, "words5" to R.string.captions_splitWords,
 )
+
+/** How many words a "wordsN" choice holds a caption to; null for the others. */
+private fun wordsOf(choice: String): Int? = choice.removePrefix("words").takeIf { it != choice }?.toIntOrNull()
 
 /** The layout a words-on-screen choice lays over the style's; null keeps the style's. */
 fun captionLayout(choice: String): JSONObject? = when (choice) {
     "short" -> JSONObject().put("charsPerLine", 32).put("linesPerScreen", 1).put("wordsPerLine", 0)
     "twoLines" -> JSONObject().put("charsPerLine", 42).put("linesPerScreen", 2).put("wordsPerLine", 0)
     "oneWord" -> JSONObject().put("charsPerLine", 32).put("linesPerScreen", 1).put("wordsPerLine", 1)
-    else -> null
+    else -> wordsOf(choice)?.let { JSONObject().put("charsPerLine", 42).put("linesPerScreen", 1).put("wordsPerLine", it) }
 }
 
 data class CaptionsUi(
@@ -292,7 +296,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     SectionLabel(stringResource(R.string.textPanel_style))
                     CaptionStyleCards(ui.styles, ui.style, captions::chooseStyle)
                     SectionLabel(stringResource(R.string.captions_wordsOnScreen))
-                    ChoiceChips(CAPTION_LAYOUTS, CAPTION_LAYOUTS.first { it.first == ui.layout }, { stringResource(it.second) }) { captions.chooseLayout(it.first) }
+                    ChoiceChips(CAPTION_LAYOUTS, CAPTION_LAYOUTS.first { it.first == ui.layout }, { choice -> wordsOf(choice.first)?.let { stringResource(choice.second, it.toString()) } ?: stringResource(choice.second) }) { captions.chooseLayout(it.first) }
                     Button(
                         onClick = captions::transcribe,
                         enabled = ui.clipId != null && models.info.transcribers.any { it.id == ui.model && it.downloaded },
