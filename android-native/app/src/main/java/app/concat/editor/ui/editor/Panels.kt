@@ -259,7 +259,8 @@ fun PackagePanel(
     val clip = editorUi.view?.clip(editorUi.selected)
     val kinds = shelf.kinds(clip)
     LaunchedEffect(Unit) { catalogue.load() }
-    val offered = state.packages.filter { it.kind in kinds }
+    // OverFlow's own first.
+    val offered = state.packages.filter { it.kind in kinds }.sortedBy { !it.id.startsWith("overflow.") }
     // The chain's links this shelf owns, as (field, index, link).
     val links = clip?.let { c ->
         buildList {
@@ -303,6 +304,7 @@ fun PackagePanel(
             items(offered, key = { it.id }) { pkg ->
                 PackageTileSmall(
                     name = pkg.name,
+                    id = pkg.id,
                     tint = tileColour(pkg),
                     selected = pkg.id in applied,
                     enabled = clip != null || shelf == Shelf.Transitions,
@@ -353,7 +355,7 @@ private fun LinkStrength(
 private fun tileColour(pkg: PackageInfo): Brush = SolidColor(ConcatColors.launchRaised)
 
 @Composable
-private fun PackageTileSmall(name: String, tint: Brush?, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun PackageTileSmall(name: String, tint: Brush?, selected: Boolean, enabled: Boolean, id: String? = null, onClick: () -> Unit) {
     Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         val shape = RoundedCornerShape(Radii.md)
         Box(
@@ -363,6 +365,7 @@ private fun PackageTileSmall(name: String, tint: Brush?, selected: Boolean, enab
                 .clickable(enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
+            if (id != null) PackagePicture(id, name, Modifier.size(64.dp))
             if (tint == null) {
                 ConcatIcon(ConcatIcons.EyeOff, tint = ConcatColors.fgMuted, size = 22.dp)
             } else if (selected) {

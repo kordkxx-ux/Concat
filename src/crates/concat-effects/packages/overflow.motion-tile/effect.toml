@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.motion-tile"
+name = "Motion Tile"
+kind = "effect"
+category = "Motion"
+order = 0
+description = "The frame repeated and mirrored past its edges, so it can be shrunk, turned or run sideways with no black showing."
+
+[[param]]
+key = "zoom"
+label = "Zoom Out"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "across"
+label = "Run Across"
+unit = "%"
+min = -300
+max = 300
+step = 1
+default = 0
+
+[[param]]
+key = "down"
+label = "Run Down"
+unit = "%"
+min = -300
+max = 300
+step = 1
+default = 0
+
+[[param]]
+key = "turn"
+label = "Turn"
+unit = "°"
+min = -180
+max = 180
+step = 1
+default = 0
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "mirror"
+label = "Edges"
+type = "enum"
+values = [0, 1]
+labels = ["Mirror", "Repeat"]
+default = 0
+min = 0
+max = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

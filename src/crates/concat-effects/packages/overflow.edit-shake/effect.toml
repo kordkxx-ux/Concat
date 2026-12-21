@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.edit-shake"
+name = "Edit Shake"
+kind = "effect"
+category = "Shake"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "A hand-made edit shake: the frame thrown about, tilted and zoomed, its edges mirrored, with real motion blur and a colour split. Settle fades it out after the cut; at 0 it never stops."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "/s"
+min = 1
+max = 40
+step = 1
+default = 16
+
+[[param]]
+key = "tilt"
+label = "Tilt"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "push"
+label = "Zoom"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "settle"
+label = "Settle"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 0
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[[param]]
+key = "seed"
+label = "Variation"
+min = 1
+max = 50
+step = 1
+default = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.13

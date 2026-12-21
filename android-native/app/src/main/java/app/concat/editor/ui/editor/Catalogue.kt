@@ -50,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -136,7 +138,7 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
     var category by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { catalogue.load() }
 
-    val offered = state.packages.filter { it.kind in kinds }
+    val offered = state.packages.filter { it.kind in kinds }.sortedBy { !it.id.startsWith("overflow.") }
     val shown = offered.filter { pkg ->
         (category == null || pkg.category == category) &&
             (query.isBlank() || listOf(pkg.name, pkg.category, pkg.description).any { it.contains(query.trim(), ignoreCase = true) })
@@ -194,18 +196,14 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
 
 @Composable
 private fun PackageTile(pkg: PackageInfo, enabled: Boolean, onClick: () -> Unit) {
-    val hue = (pkg.id.hashCode() and 0xff) * 360f / 256f
     Column(
         Modifier.clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled, onClick = onClick).padding(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
-                .background(Color.hsv(hue, 0.45f, if (enabled) 0.55f else 0.3f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(pkg.name.take(2), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        }
+                .alpha(if (enabled) 1f else 0.45f),
+        ) { PackagePicture(pkg.id, pkg.name, Modifier.fillMaxSize()) }
         Spacer(Modifier.height(4.dp))
         Text(pkg.name, color = Palette.text, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }

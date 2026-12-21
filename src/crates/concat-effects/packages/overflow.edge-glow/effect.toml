@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.edge-glow"
+name = "Edge Glow"
+kind = "effect"
+category = "Stylize"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Glowing outlines traced over a darkened picture, in one colour or running through all of them."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 85
+
+[[param]]
+key = "width"
+label = "Line Width"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "glow"
+label = "Glow"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "dark"
+label = "Darken Picture"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "hue"
+label = "Colour"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 74
+
+[[param]]
+key = "cycle"
+label = "Colour Speed"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "detail"
+label = "Detail"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

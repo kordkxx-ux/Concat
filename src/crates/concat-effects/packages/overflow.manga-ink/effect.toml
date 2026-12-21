@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.manga-ink"
+name = "Manga Ink"
+kind = "effect"
+category = "Stylize"
+order = 0
+intensity = "amount"
+description = "The picture inked like a manga page: hard blacks, drawn outlines and dots of tone in the greys."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "level"
+label = "Black Level"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 34
+
+[[param]]
+key = "lines"
+label = "Outlines"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "tone"
+label = "Tone Dots"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "size"
+label = "Dot Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "colour"
+label = "Colour Left"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

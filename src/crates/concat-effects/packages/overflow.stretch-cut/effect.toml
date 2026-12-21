@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.stretch-cut"
+name = "Stretch Cut"
+kind = "transition"
+category = "Distort"
+order = 0
+description = "The edge of one shot is pulled across the frame in streaks and the next one comes out of them."
+
+[[param]]
+key = "streak"
+label = "Streaks"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 80
+
+[[param]]
+key = "way"
+label = "Direction"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Left", "Right", "Up", "Down"]
+default = 0
+min = 0
+max = 3
+
+[[param]]
+key = "ragged"
+label = "Raggedness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

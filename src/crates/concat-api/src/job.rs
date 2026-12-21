@@ -104,6 +104,7 @@ impl Book {
             }
             Event::ExportFailed { error, .. }
             | Event::CaptionsFailed { error, .. }
+            | Event::BeatsFailed { error, .. }
             | Event::ModelsFailed { error, .. }
             | Event::SpeechFailed { error, .. }
             | Event::ReverseFailed { error, .. } => {
@@ -120,7 +121,7 @@ impl Book {
                 status.stage = Some(stage.clone());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
-            Event::CaptionsDone { .. } | Event::ModelsDone { .. } => {
+            Event::CaptionsDone { .. } | Event::BeatsDone { .. } | Event::ModelsDone { .. } => {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
             }

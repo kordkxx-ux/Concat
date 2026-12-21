@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Zakk Media
+
+package app.concat.editor.ui.editor
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.concat.editor.R
+import app.concat.editor.api.ClipKind
+import app.concat.editor.ui.components.ChoiceChip
+import app.concat.editor.ui.components.PanelLabel
+import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.theme.ConcatColors
+import app.concat.editor.ui.theme.ConcatType
+import app.concat.editor.ui.theme.Radii
+import app.concat.editor.ui.theme.Spacing
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** A one-tap look: a package, and its knobs besides the strength. */
+class Hit(val id: String, val name: String, val onCuts: Boolean = true, val levels: List<Double> = listOf(35.0, 60.0, 95.0), val with: Map<String, Double> = emptyMap())
+
+/** Smart Cut's Impact tab for the phone, and what an edit to the beat can put on each cut. */
+val HITS: List<Hit> = listOf(
+    Hit("overflow.cut-hit", "Cut Hit"),
+    Hit("overflow.edit-shake", "Shake", with = mapOf("settle" to 12.0)),
+    Hit("overflow.colour-hit", "RGB"),
+    Hit("overflow.block-glitch", "Glitch", with = mapOf("settle" to 8.0)),
+    Hit("overflow.slice-shift", "Slices"),
+    Hit("overflow.swing", "Swing"),
+    Hit("overflow.negative-flash", "Negative", levels = listOf(50.0, 80.0, 100.0)),
+    Hit("overflow.twitch", "Twitch"),
+    Hit("overflow.pixel-melt", "Melt", onCuts = false),
+    Hit("overflow.deep-glow", "Deep Glow", onCuts = false),
+    Hit("overflow.edge-glow", "Edge Glow", onCuts = false, levels = listOf(45.0, 75.0, 100.0)),
+    Hit("overflow.manga-ink", "Manga", onCuts = false, levels = listOf(60.0, 85.0, 100.0)),
+    Hit("overflow.edit-sharp", "4K Sharp", onCuts = false),
+)
+
+/** The effects' pictures, bundled under assets/cards. */
+private object Cards {
+    private val held = LruCache<String, ImageBitmap>(160)
+    private var names: Set<String>? = null
+
+    fun load(context: Context, id: String): ImageBitmap? {
+        held.get(id)?.let { return it }
+        val all = names ?: context.assets.list("cards").orEmpty().toSet().also { names = it }
+        val file = "$id.webp"
+        if (file !in all) return null
+        return context.assets.open("cards/$file").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()?.also { held.put(id, it) }
+    }
+}
+
+/** What a package looks like: its picture, or its letters on a colour of its own. */
+@Composable
+fun PackagePicture(id: String, name: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var picture by remember(id) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(id) { picture = withContext(Dispatchers.IO) { runCatching { Cards.load(context, id) }.getOrNull() } }
+    val shown = picture
+    if (shown != null) {
+        Image(shown, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+    } else {
+        val hue = 210f + (id.hashCode() and 0xff) * 120f / 256f
+        Box(
+            modifier.background(Brush.linearGradient(listOf(Color.hsv(hue, 0.6f, 0.62f), Color.hsv((hue + 40f) % 360f, 0.7f, 0.34f)))),
+            contentAlignment = Alignment.Center,
+        ) { Text(name.take(2), style = ConcatType.title, color = Color.White) }
+    }
+}
+
+/** One tap, one hit: on the selected clip, or on every clip of its track. */
+@Composable
+fun HitsPanel(editor: EditorViewModel, onClose: () -> Unit) {
+    val ui by editor.ui.collectAsStateWithLifecycle()
+    val clip = ui.view?.clip(ui.selected)
+    var level by rememberSaveable { mutableIntStateOf(1) }
+    var all by rememberSaveable { mutableStateOf(false) }
+    val usable = clip != null && clip.kind != ClipKind.Transition && clip.kind != ClipKind.Audio
+    val on = clip?.videoEffects?.map { it.id }?.toSet().orEmpty()
+    ToolPanel(stringResource(R.string.phoneHits_title), onClose = onClose, onConfirm = onClose) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            for ((index, name) in listOf(R.string.phoneHits_light, R.string.phoneHits_medium, R.string.phoneHits_hard).withIndex()) {
+                ChoiceChip(stringResource(name), selected = level == index, onClick = { level = index })
+            }
+            Spacer(Modifier.weight(1f))
+            ChoiceChip(stringResource(R.string.phoneHits_allClips), selected = all, onClick = { all = !all })
+        }
+        if (!usable) PanelLabel(stringResource(R.string.phoneCatalogue_selectToApply))
+        for (row in HITS.chunked(4)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                for (hit in row) {
+                    val lit = hit.id in on
+                    val shape = RoundedCornerShape(Radii.md)
+                    Column(Modifier.weight(1f).alpha(if (usable) 1f else 0.4f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(1.25f).clip(shape)
+                                .border(if (lit) 2.dp else 1.dp, if (lit) ConcatColors.accent else ConcatColors.line, shape)
+                                .clickable(enabled = usable && !ui.busy) { editor.toggleHit(hit, hit.levels[level], all) },
+                        ) { PackagePicture(hit.id, hit.name, Modifier.fillMaxSize()) }
+                        Text(
+                            hit.name,
+                            style = ConcatType.caption,
+                            color = if (lit) ConcatColors.accent else ConcatColors.fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        PanelLabel(stringResource(R.string.phoneHits_note))
+    }
+}

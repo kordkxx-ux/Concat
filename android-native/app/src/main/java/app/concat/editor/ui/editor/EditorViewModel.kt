@@ -391,6 +391,32 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.common_remove)) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
+    /**
+     * [hit] at [amount] put on the selected clip, or on every picture of
+     * its track: off again when the selected clip has it at that strength.
+     */
+    fun toggleHit(hit: Hit, amount: Double, everywhere: Boolean) {
+        val clip = selectedClip() ?: return
+        val view = _ui.value.view ?: return
+        val off = clip.videoEffects.any { it.id == hit.id && it.params["amount"] == amount }
+        val clips = if (everywhere) {
+            view.clips.filter { it.trackId == clip.trackId && (it.kind == ClipKind.Video || it.kind == ClipKind.Image) }
+        } else {
+            listOf(clip)
+        }
+        val commands = clips.map { one ->
+            val chain = one.videoEffects.filter { it.id != hit.id }.map { it.raw }.toMutableList()
+            if (!off) {
+                val params = JSONObject().put("amount", amount)
+                hit.with.forEach { (key, value) -> params.put(key, value) }
+                chain += JSONObject().put("id", hit.id).put("params", params).put("enabled", true)
+            }
+            Commands.setChain(one.id, "videoEffects", chain)
+        }
+        if (commands.isEmpty()) return
+        change(hit.name) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+    }
+
     fun undo() = change(t(R.string.studio_undo)) { api.undo(path) }
     fun redo() = change(t(R.string.studio_redo)) { api.redo(path) }
 

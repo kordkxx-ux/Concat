@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.negative-flash"
+name = "Negative Flash"
+kind = "effect"
+category = "Flash"
+order = 0
+intensity = "amount"
+description = "The frame flips to its negative, to hard black and white, or to a hot two-tone for a frame or two at a time."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "look"
+label = "Look"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Negative", "Black & White", "Red", "Take Turns"]
+default = 0
+min = 0
+max = 3
+
+[[param]]
+key = "rate"
+label = "Speed"
+unit = "/s"
+min = 1
+max = 30
+step = 1
+default = 12
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 8
+
+[[param]]
+key = "level"
+label = "Threshold"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 48
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.02

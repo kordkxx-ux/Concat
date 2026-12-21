@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.deep-glow"
+name = "Deep Glow"
+kind = "effect"
+category = "Light"
+order = 0
+intensity = "amount"
+description = "A wide, soft glow that falls off the way light does, from the brightest parts of the picture, with a little colour at its rim."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "radius"
+label = "Radius"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "level"
+label = "Threshold"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "warm"
+label = "Colour Fringe"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[[param]]
+key = "pulse"
+label = "Pulse"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "rate"
+label = "Pulse Speed"
+unit = "/s"
+min = 0
+max = 10
+step = 0.5
+default = 2
+
+[wgsl]
+entry = "effect.wgsl"

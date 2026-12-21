@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.shake-cut"
+name = "Shake Cut"
+kind = "transition"
+category = "Shake"
+order = 0
+description = "One shot shaken into the next: the shake builds, peaks on the cut and settles, blurred all the way."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "zoom"
+label = "Zoom"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "flash"
+label = "Flash"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 20
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

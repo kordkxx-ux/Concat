@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.edit-sharp"
+name = "Edit Sharp"
+kind = "effect"
+category = "Basic"
+order = 0
+intensity = "amount"
+description = "The crisp \"4K\" finish of a TikTok edit: fine detail, punch in the middle tones and livelier colour."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "detail"
+label = "Detail"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "clarity"
+label = "Clarity"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "vibrance"
+label = "Vibrance"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "contrast"
+label = "Contrast"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 20
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

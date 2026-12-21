@@ -54,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import app.concat.editor.ui.theme.nightLights
+import app.concat.editor.ui.theme.Glow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -273,7 +275,7 @@ fun ProjectsScreen(
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding(),
+        modifier = Modifier.fillMaxSize().nightLights().safeDrawingPadding(),
         contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
@@ -292,8 +294,8 @@ fun ProjectsScreen(
         item(span = { GridItemSpan(maxLineSpan) }) { NewProjectCard { creating = "" } }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                QuickAction(ConcatIcons.Wand, stringResource(R.string.beats_title), Modifier.weight(1f)) { creating = "beats" }
                 QuickAction(ConcatIcons.Rows, stringResource(R.string.mediaPane_autoCaptions), Modifier.weight(1f)) { creating = "captions" }
-                QuickAction(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), Modifier.weight(1f)) { creating = "speech" }
                 QuickAction(ConcatIcons.Slot, stringResource(R.string.mediaPane_templates), Modifier.weight(1f)) { templates = true }
             }
         }
@@ -386,14 +388,14 @@ fun ProjectsScreen(
 private fun NewProjectCard(onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(Radii.xl))
-            .background(ConcatColors.launchRaised)
-            .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.xl))
+            .background(Brush.linearGradient(listOf(Glow.violet.copy(alpha = 0.42f), Glow.magenta.copy(alpha = 0.22f), ConcatColors.launchRaised)))
+            .border(1.dp, Brush.linearGradient(listOf(ConcatColors.lineStrong, Color.Transparent)), RoundedCornerShape(Radii.xl))
             .clickable(onClickLabel = stringResource(R.string.start_newProject), onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(horizontal = Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(ConcatColors.accent), contentAlignment = Alignment.Center) {
-                ConcatIcon(ConcatIcons.Plus, tint = ConcatColors.onAccent, size = 28.dp)
+            Box(Modifier.size(56.dp).clip(CircleShape).background(Glow.button), contentAlignment = Alignment.Center) {
+                ConcatIcon(ConcatIcons.Plus, tint = Color.White, size = 28.dp)
             }
             Spacer(Modifier.width(Spacing.lg))
             Column {

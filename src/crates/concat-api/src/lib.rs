@@ -28,6 +28,7 @@
 //! once and the job reports through the [`EventSink`] the API was made
 //! with, from that thread, which is why the sink must be `Send + Sync`.
 
+mod beats;
 #[cfg(feature = "schema")]
 mod contract;
 mod job;
@@ -536,6 +537,15 @@ impl Api {
             } => Ok(Reply::Started(
                 self.transcribe(&path, &clip_id, model, language)?,
             )),
+            Request::BeatsFind { path, clip_id } => {
+                Ok(Reply::Started(self.find_beats(&path, &clip_id)?))
+            }
+            Request::BeatsLay {
+                path,
+                clip_id,
+                beats,
+                plan,
+            } => view(self.lay_beats(&path, &clip_id, &beats, &plan)?),
             Request::CaptionsPlace {
                 path,
                 clip_id,
@@ -4033,5 +4043,134 @@ mod tests {
             "{}",
             refused.message
         );
+    }
+
+    /// A song's beats, heard and laid: each piece on a beat, the velocity
+    /// leaving where it starts and ends alone, a hit on each, and one undo.
+    #[test]
+    fn the_pictures_are_laid_on_the_beats_with_velocity_and_hits_in_one_step() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Beaten");
+        let made = |name: &str, args: &[&str]| {
+            let file = scratch.path().join(name).to_string_lossy().into_owned();
+            let ran = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y"])
+                .args(args)
+                .arg(&file)
+                .status();
+            ran.is_ok_and(|status| status.success()).then_some(file)
+        };
+        // 120 a minute: a click every half second.
+        let song = made(
+            "song.wav",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "aevalsrc='0.9*sin(2*PI*90*t)*exp(-18*mod(t,0.5))+0.4*sin(2*PI*2400*t)*exp(-60*mod(t,0.5))':d=12",
+            ],
+        );
+        let video = made(
+            "clip.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=160x90:rate=30:duration=8",
+                "-pix_fmt",
+                "yuv420p",
+            ],
+        );
+        let (Some(song), Some(video)) = (song, video) else {
+            return; // no ffmpeg on this machine
+        };
+        for file in [&video, &song] {
+            let item = media::probe(file).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+        }
+        let media_ids: Vec<(String, String)> = api
+            .session(&path)
+            .unwrap()
+            .document()
+            .media
+            .iter()
+            .map(|(id, media)| (media.path.clone(), id.to_string()))
+            .collect();
+        let of = |file: &str| media_ids.iter().find(|(p, _)| p == file).unwrap().1.clone();
+        for (file, start) in [(&video, 0.0), (&video, 8.0), (&song, 0.0)] {
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id: of(file),
+                    start,
+                }),
+            }));
+        }
+        let held = clips(&api, &path);
+        let song_id = held
+            .iter()
+            .find(|(_, item)| {
+                matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == of(&song))
+            })
+            .expect("the song")
+            .0
+            .to_string();
+        ok(api.dispatch(Request::BeatsFind {
+            path: path.clone(),
+            clip_id: song_id.clone(),
+        }));
+        api.finish();
+        let (beats, tempo) = events
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|event| match event {
+                Event::BeatsDone { beats, tempo, .. } => Some((beats.clone(), *tempo)),
+                Event::BeatsFailed { error, .. } => panic!("{error}"),
+                _ => None,
+            })
+            .expect("heard");
+        assert!(beats.len() > 15, "{} beats", beats.len());
+        assert!((tempo.expect("steady") - 120.0).abs() < 3.0, "{tempo:?}");
+        ok(api.dispatch(Request::BeatsLay {
+            path: path.clone(),
+            clip_id: song_id.clone(),
+            beats: beats.clone(),
+            plan: message::BeatPlan {
+                pace: Some("beat".into()),
+                shuffle: 3,
+                velocity: 80.0,
+                hit: Some("overflow.cut-hit".into()),
+                hit_amount: Some(60.0),
+            },
+        }));
+        let laid: Vec<_> = clips(&api, &path)
+            .into_iter()
+            .filter(|(id, item)| id.to_string() != song_id && secs(item.start) < 11.5)
+            .collect();
+        assert!(laid.len() > 15, "{} pieces", laid.len());
+        for (_, item) in &laid {
+            let start = secs(item.start);
+            assert!(
+                start < 0.01 || beats.iter().any(|beat| (beat.time - start).abs() < 0.04),
+                "{start} is on no beat"
+            );
+            assert_eq!(item.effects.iter().filter_map(dm::Entry::known).count(), 1);
+        }
+        let curved = laid.iter().filter(|(_, item)| {
+            matches!(&item.content, dm::Content::Media(cut) if !matches!(cut.time, dm::TimeMap::Linear { .. }))
+        });
+        assert!(curved.count() > 15, "each runs on a curve");
+        let mut ends: Vec<(f64, f64)> = laid
+            .iter()
+            .map(|(_, item)| (secs(item.start), secs(item.start + item.len)))
+            .collect();
+        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for two in ends.windows(2) {
+            assert!((two[0].1 - two[1].0).abs() < 0.04, "a gap: {two:?}");
+        }
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert_eq!(clips(&api, &path).len(), 3, "one undo takes it all back");
     }
 }

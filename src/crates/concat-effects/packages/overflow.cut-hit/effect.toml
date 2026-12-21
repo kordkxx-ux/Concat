@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.cut-hit"
+name = "Cut Hit"
+kind = "effect"
+category = "Shake"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Everything a cut on the beat wants, in one: a zoom punch, a shake, a white flash, a colour split and a blur that all settle together after the cut."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "fr"
+min = 2
+max = 60
+step = 1
+default = 10
+
+[[param]]
+key = "punch"
+label = "Zoom Punch"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "shake"
+label = "Shake"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "flash"
+label = "Flash"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "blur"
+label = "Zoom Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.06

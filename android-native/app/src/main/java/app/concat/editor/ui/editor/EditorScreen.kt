@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -103,16 +104,17 @@ import app.concat.editor.ui.theme.Dimens
 import app.concat.editor.ui.theme.Motion
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
+import app.concat.editor.ui.theme.nightLights
 import kotlinx.coroutines.delay
 
 /** Which row of tools shows when nothing is selected. */
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
-private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters)
+private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Hits)
 
 /** One tool of the bottom toolbar. */
 private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val onClick: () -> Unit)
@@ -144,6 +146,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "$path#$session#voiceover",
         factory = viewModelFactory { initializer { VoiceoverViewModel(application) } },
     )
+    val beats: BeatsViewModel = viewModel(
+        key = "$path#$session#beats",
+        factory = viewModelFactory { initializer { BeatsViewModel(application, path) } },
+    )
     val catalogue: CatalogueViewModel = viewModel(
         key = "catalogue",
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
@@ -155,6 +161,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         mutableStateOf(
             when (startTool) {
                 "captions" -> Panel.Captions
+                "beats" -> Panel.Beats
                 "speech" -> Panel.Speech
                 else -> null
             },
@@ -241,7 +248,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         if (selected != null && panel == Panel.TextNew) panel = null
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().nightLights().safeDrawingPadding()) {
         val total = maxHeight
         val imeVisible = WindowInsets.isImeVisible
         val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * Dimens.PREVIEW_SHARE
@@ -396,6 +403,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Captions -> CaptionsSheet(captions, model, preferClip = selected?.id, onDismiss = close)
                                 Panel.Speech -> SpeechSheet(speech, model, onDismiss = close)
                                 Panel.Voiceover -> VoiceoverSheet(voiceover, model, onDismiss = close)
+                                Panel.Beats -> BeatsPanel(
+                                    beats, model,
+                                    preferClip = selected?.id,
+                                    onAddSong = { pickAudio.launch(arrayOf("audio/*")) },
+                                    onClose = close,
+                                )
+                                Panel.Hits -> HitsPanel(model, close)
                                 null -> Unit
                             }
                         }
@@ -569,7 +583,7 @@ private fun Transport(
 
 @Composable
 private fun Toolbar(tools: List<Tool>, key: String) {
-    Box(Modifier.fillMaxWidth().height(Dimens.toolbar).background(ConcatColors.launchPanel)) {
+    Box(Modifier.fillMaxWidth().height(Dimens.toolbar).background(Brush.verticalGradient(listOf(ConcatColors.launchRaised, ConcatColors.launchPanel)))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(ConcatColors.line))
         // Keyed by what is selected, not by the tools' states, so a tool
         // lighting up does not swap the row (and lose its scroll).
@@ -626,6 +640,11 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         return when (menu) {
             Menu.Root -> listOf(
                 Tool(ConcatIcons.Razor, stringResource(R.string.titleBar_edit), onClick = a.selectMain),
+                Tool(ConcatIcons.Wand, stringResource(R.string.beats_title), active = panel == Panel.Beats, onClick = open(Panel.Beats)),
+                Tool(ConcatIcons.Sun, stringResource(R.string.phoneHits_title), active = panel == Panel.Hits) {
+                    a.selectMain()
+                    a.openPanel(Panel.Hits)
+                },
                 Tool(ConcatIcons.Music, stringResource(R.string.common_audio)) { a.setMenu(Menu.Audio) },
                 Tool(ConcatIcons.TextMark, stringResource(R.string.common_text)) { a.setMenu(Menu.Text) },
                 Tool(ConcatIcons.Sticker, stringResource(R.string.mediaPane_stickers), active = panel == Panel.Stickers, onClick = open(Panel.Stickers)),
@@ -680,6 +699,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         add(back)
         if (selected.kind == ClipKind.Text) add(Tool(ConcatIcons.TextMark, stringResource(R.string.titleBar_edit), active = panel == Panel.TextEdit, onClick = open(Panel.TextEdit)))
         add(Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split))
+        if (picture) add(Tool(ConcatIcons.Sun, stringResource(R.string.phoneHits_title), active = panel == Panel.Hits, onClick = open(Panel.Hits)))
+        if (selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Wand, stringResource(R.string.beats_title), active = panel == Panel.Beats, onClick = open(Panel.Beats)))
         if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed)))
         if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume)))
         if (sound) add(Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade)))

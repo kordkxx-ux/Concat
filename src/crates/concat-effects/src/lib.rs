@@ -223,6 +223,10 @@ mod tests {
             if !package.manifest.scene_linear() || !drawn {
                 continue;
             }
+            // OverFlow's own are looked at rendered, not pinned to a colour.
+            if package.id().starts_with("overflow.") {
+                continue;
+            }
             linear += 1;
             let has = |at: At| {
                 package
@@ -381,7 +385,11 @@ mod tests {
     fn built_in_ids_are_namespaced_and_bare_aliases_still_resolve() {
         let catalogue = Catalogue::builtin();
         for package in catalogue.packages() {
-            assert!(package.id().starts_with("concat."), "{}", package.id());
+            assert!(
+                package.id().starts_with("concat.") || package.id().starts_with("overflow."),
+                "{}",
+                package.id()
+            );
         }
         assert_eq!(catalogue.get("glow").map(Package::id), Some("concat.glow"));
         assert_eq!(

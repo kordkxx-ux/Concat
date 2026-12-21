@@ -327,6 +327,29 @@ pub enum Request {
         /// The job [`Started`] named.
         job: String,
     },
+    /// Hears the beats of a clip's sound as a job, ending in
+    /// [`Event::BeatsDone`] or [`Event::BeatsFailed`]. Nothing is changed:
+    /// [`Request::BeatsLay`] edits to them.
+    #[serde(rename = "beats.find")]
+    BeatsFind {
+        /// The project folder.
+        path: String,
+        /// The clip whose sound is heard: a song, or a video with one.
+        clip_id: String,
+    },
+    /// Edits the pictures over a song to its beats, in one undo step.
+    #[serde(rename = "beats.lay")]
+    BeatsLay {
+        /// The project folder.
+        path: String,
+        /// The song, as it was heard.
+        clip_id: String,
+        /// What [`Event::BeatsDone`] gave.
+        beats: Vec<BeatInfo>,
+        /// How to edit.
+        #[serde(default)]
+        plan: BeatPlan,
+    },
     /// A strip of `count` pictures from a video file, side by side at
     /// `height` pixels, evenly across `from`..`to` seconds of it (the whole
     /// file when absent): what a clip's body on a timeline is tiled with.
@@ -1447,6 +1470,30 @@ pub enum Event {
         /// went wrong.
         error: ApiError,
     },
+    /// A sound's beats were heard. The job is over.
+    #[serde(rename = "beats.done")]
+    BeatsDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip that was heard.
+        clip_id: String,
+        /// Every beat of its file, in order; empty when it has none.
+        beats: Vec<BeatInfo>,
+        /// Beats a minute, when there is a steady one.
+        tempo: Option<f64>,
+    },
+    /// A sound's beats could not be heard. The job is over.
+    #[serde(rename = "beats.failed")]
+    BeatsFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// A model's download moved on.
     #[serde(rename = "models.progress")]
     ModelsProgress {
@@ -1577,6 +1624,8 @@ impl Event {
             | Event::CaptionsProgress { job, .. }
             | Event::CaptionsDone { job, .. }
             | Event::CaptionsFailed { job, .. }
+            | Event::BeatsDone { job, .. }
+            | Event::BeatsFailed { job, .. }
             | Event::ModelsProgress { job, .. }
             | Event::ModelsDone { job, .. }
             | Event::ModelsFailed { job, .. }
@@ -1588,4 +1637,36 @@ impl Event {
             | Event::ReverseFailed { job, .. } => job,
         }
     }
+}
+
+/// One beat of a file's sound.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BeatInfo {
+    /// Seconds into the file.
+    pub time: f64,
+    /// Whether it starts a bar.
+    pub bar: bool,
+}
+
+/// How [`Request::BeatsLay`] edits.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BeatPlan {
+    /// How often the picture changes: "auto" (the default) follows the
+    /// song and how many clips there are; "bar", "second", "beat", and
+    /// "half" for twice a beat.
+    pub pace: Option<String>,
+    /// Another number, another order of the same moments; 0 keeps the
+    /// clips in theirs.
+    pub shuffle: u32,
+    /// How hard each piece runs fast at its cuts and slow between, 0 to
+    /// 100. Its length and the moment it shows stay as they are.
+    pub velocity: f64,
+    /// An effect package for every piece, as "overflow.cut-hit".
+    pub hit: Option<String>,
+    /// That effect's `amount`.
+    pub hit_amount: Option<f64>,
 }

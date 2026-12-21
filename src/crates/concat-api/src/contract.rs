@@ -76,6 +76,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "media.import"
         | "template.instantiate"
         | "captions.place"
+        | "beats.lay"
         | "captions.import"
         | "clips.freeze"
         | "clips.replace"
@@ -94,6 +95,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "template.save" => of::<TemplateInfo>(generator),
         "export.run"
         | "captions.transcribe"
+        | "beats.find"
         | "models.download"
         | "speech.speak"
         | "clips.reverse" => of::<Started>(generator),

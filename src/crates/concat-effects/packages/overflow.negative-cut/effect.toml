@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.negative-cut"
+name = "Negative Cut"
+kind = "transition"
+category = "Flash"
+order = 0
+description = "The two shots flicker against each other and their negatives before the new one holds."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 80
+
+[[param]]
+key = "flickers"
+label = "Flickers"
+min = 2
+max = 16
+step = 1
+default = 7
+
+[[param]]
+key = "zoom"
+label = "Zoom"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

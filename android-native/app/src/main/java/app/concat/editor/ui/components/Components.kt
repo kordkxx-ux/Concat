@@ -40,6 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import app.concat.editor.ui.theme.Glow
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -94,13 +97,13 @@ fun AccentButton(
         modifier
             .height(height)
             .clip(RoundedCornerShape(height / 2))
-            .background(if (enabled) ConcatColors.accent else ConcatColors.raised)
+            .background(if (enabled) Glow.button else SolidColor(ConcatColors.raised))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        val ink = if (enabled) ConcatColors.onAccent else ConcatColors.fgDim
+        val ink = if (enabled) Color.White else ConcatColors.fgDim
         if (icon != null) {
             ConcatIcon(icon, tint = ink, size = 18.dp)
             Spacer(Modifier.width(Spacing.xs + 2.dp))
@@ -205,7 +208,8 @@ fun ToolPanel(
         modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl))
-            .background(ConcatColors.launchPanel)
+            .background(Brush.verticalGradient(listOf(ConcatColors.launchRaised, ConcatColors.launchPanel)))
+            .border(1.dp, Brush.verticalGradient(listOf(ConcatColors.lineStrong, Color.Transparent)), RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl))
             // Taps on the panel stay on the panel, never reaching the timeline below.
             .clickable(remember { MutableInteractionSource() }, indication = null) {},
     ) {

@@ -4,6 +4,7 @@
 package app.concat.editor
 
 import android.util.Log
+import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.Commands
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.export.ExportQuality
@@ -45,7 +46,10 @@ object Smoke {
                 val path = app.api.createProject(app.projectsDir.absolutePath, "smoke", 1080, 1920, 30)
                 val imported = app.api.import(path, clip.absolutePath)
                 val media = imported.media.firstOrNull { it.path == clip.absolutePath } ?: imported.media.first()
-                app.api.apply(path, Commands.addClipsInSequence(listOf(media.id), 0.0))
+                val placed = app.api.apply(path, Commands.addClipsInSequence(listOf(media.id), 0.0))
+                // OverFlow's own effects, drawn on the way.
+                val effects = listOf("overflow.cut-hit", "overflow.block-glitch", "overflow.deep-glow")
+                app.api.apply(path, Commands.setChain(placed.clips.first().id, "videoEffects", effects.map(AppliedEffect::fresh)))
                 app.api.save(path)
                 app.exports.start(path, "smoke", 1080, 1920, ExportChoice(720, null, ExportQuality.Smaller)).getOrThrow()
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {

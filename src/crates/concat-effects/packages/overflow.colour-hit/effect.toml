@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.colour-hit"
+name = "RGB Hit"
+kind = "effect"
+category = "Glitch"
+order = 0
+intensity = "amount"
+description = "Red and blue fly off the green and snap back after the cut. Around the middle it blooms outwards instead of sideways."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "angle"
+label = "Angle"
+unit = "°"
+min = -180
+max = 180
+step = 1
+default = 0
+
+[[param]]
+key = "round"
+label = "From the Middle"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "settle"
+label = "Settle"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 8
+
+[[param]]
+key = "ghost"
+label = "Ghosts"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.05

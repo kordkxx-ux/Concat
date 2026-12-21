@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.cinema-bars"
+name = "Black Bars"
+kind = "effect"
+category = "Split & Mirror"
+order = 0
+description = "Black bars that slide in from the edges, as wide as you like, level or at a slant."
+
+[[param]]
+key = "size"
+label = "Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 24
+
+[[param]]
+key = "slide"
+label = "Slide In"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 12
+
+[[param]]
+key = "slant"
+label = "Slant"
+unit = "°"
+min = -45
+max = 45
+step = 1
+default = 0
+
+[[param]]
+key = "side"
+label = "Bars"
+type = "enum"
+values = [0, 1]
+labels = ["Top & Bottom", "Left & Right"]
+default = 0
+min = 0
+max = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.5

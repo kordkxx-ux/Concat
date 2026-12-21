@@ -14,6 +14,10 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -32,34 +36,61 @@ import app.concat.editor.api.ClipKind
 
 /** Surfaces, text, accent and status: dark.slint's values. */
 object ConcatColors {
-    val page = Color(0xFF0E0E10)
-    val launchPanel = Color(0xFF161619)
-    val launchRaised = Color(0xFF1E1E22)
-    val launchField = Color(0xFF26262B)
-    val fieldActive = Color(0xFF313138)
-    val panel = Color(0xFF212123)
-    val raised = Color(0xFF2B2B2E)
-    val well = Color(0xFF19191B)
-    val line = Color(0x1AFFFFFF)
-    val lineStrong = Color(0x33FFFFFF)
+    val page = Color(0xFF080B1A)
+    val launchPanel = Color(0xFF11162E)
+    val launchRaised = Color(0xFF1A2042)
+    val launchField = Color(0xFF222A52)
+    val fieldActive = Color(0xFF313B6B)
+    val panel = Color(0xFF161C39)
+    val raised = Color(0xFF232B52)
+    val well = Color(0xFF0D122A)
+    val line = Color(0x1FFFFFFF)
+    val lineStrong = Color(0x3DFFFFFF)
 
-    val fg = Color(0xFFF5F5F7)
-    val fgMuted = Color(0xFFA1A1A6)
-    val fgDim = Color(0xFF6E6E73)
+    val fg = Color(0xFFEEF1FF)
+    val fgMuted = Color(0xFFAAB2D6)
+    val fgDim = Color(0xFF7C85B0)
     val fgHot = Color(0xFFFFFFFF)
 
-    val accent = Color(0xFFCBF53F)
-    val accentHover = Color(0xFFD9FF63)
-    val accentSoft = Color(0x33CBF53F)
+    val accent = Color(0xFFB49BFF)
+    val accentHover = Color(0xFFCDBBFF)
+    val accentSoft = Color(0x33A583FF)
     /** Ink on the accent: text and icons on a lime button. */
-    val onAccent = Color(0xFF15220A)
+    val onAccent = Color(0xFF160B38)
 
-    val green = Color(0xFF30D158)
+    val green = Color(0xFF7CF5C4)
     val warn = Color(0xFFFFB340)
-    val danger = Color(0xFFFF453A)
+    val danger = Color(0xFFFF6B8B)
     val meterLow = Color(0xFF34C759)
     val meterMid = Color(0xFFFFD60A)
     val meterHigh = Color(0xFFFF453A)
+}
+
+/** Smart Cut's lights: what the primary buttons and the page glow with. */
+object Glow {
+    val violet = Color(0xFF7D4DFF)
+    val magenta = Color(0xFFC247E8)
+    val blue = Color(0xFF2D7DFF)
+    val button = Brush.linearGradient(listOf(violet, magenta))
+}
+
+/** The page: night, with three soft lights far behind the glass. */
+fun Modifier.nightLights(): Modifier = drawWithCache {
+    val far = maxOf(size.width, size.height)
+    fun light(color: Color, x: Float, y: Float, reach: Float, strength: Float) = Brush.radialGradient(
+        listOf(color.copy(alpha = strength), Color.Transparent),
+        center = Offset(size.width * x, size.height * y),
+        radius = far * reach,
+    )
+    val lights = listOf(
+        light(Glow.violet, 0.95f, 0.05f, 0.42f, 0.34f),
+        light(Glow.blue, 0f, 0.55f, 0.42f, 0.22f),
+        light(Glow.magenta, 0.9f, 1f, 0.32f, 0.16f),
+    )
+    onDrawBehind {
+        drawRect(ConcatColors.page)
+        lights.forEach { drawRect(it) }
+    }
 }
 
 /** A clip kind's colour and the darker well its body sits in. */
