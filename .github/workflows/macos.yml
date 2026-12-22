@@ -27,7 +27,10 @@ permissions:
   contents: read
 
 jobs:
+  # By hand only: Homebrew builds nothing for these Macs any more, and the
+  # libraries took an hour to compile and then did not link.
   intel:
+    if: github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/mac-app.yml
     with: { os: macos-15-intel, arch: x86_64, target: x86_64-apple-darwin }
 
@@ -57,4 +60,4 @@ jobs:
           git add -A
           git -c user.name=screens -c user.email=noreply@users.noreply.github.com commit -q --allow-empty -m "macOS screens of ${GITHUB_SHA}"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screens-macos
-# Asked for: 5
+# Asked for: 6
