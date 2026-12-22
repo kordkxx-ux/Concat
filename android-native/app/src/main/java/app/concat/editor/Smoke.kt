@@ -91,13 +91,13 @@ object Smoke {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")
-            delay(1_500)
+            delay(4_000)
         }
         for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "home")) {
             show.value = "" to page
             delay(2_000)
             Log.i(TAG, "smoke: shot: $page")
-            delay(1_500)
+            delay(4_000)
         }
         show.value = null
         delay(1_000)

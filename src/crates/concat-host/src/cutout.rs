@@ -80,6 +80,15 @@ pub struct Cutouts {
     object: Mutex<Option<Arc<Segmenter>>>,
 }
 
+/// Counts the analyses that ended: a preview planned before the last one
+/// does not know of its masks.
+static MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// See [`MADE`].
+pub(crate) fn made() -> u64 {
+    MADE.load(std::sync::atomic::Ordering::Acquire)
+}
+
 impl Cutouts {
     /// A service with nothing loaded yet, keeping its models under `data`.
     pub fn new(data: &Path) -> Cutouts {
@@ -241,6 +250,16 @@ impl Cutouts {
     /// run it on its own thread; `progress` is called as it goes. Returns
     /// how many masks were written.
     pub fn analyse(
+        &self,
+        request: &AnalyseRequest,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<usize, Halt> {
+        let made = self.analysed(request, progress);
+        MADE.fetch_add(1, std::sync::atomic::Ordering::Release);
+        made
+    }
+
+    fn analysed(
         &self,
         request: &AnalyseRequest,
         progress: &mut dyn FnMut(Progress),

@@ -82,7 +82,7 @@ pub use store::{MaskStore, mask_dir, region_dir};
 /// Masks are found this many times a second of source. Ten is where a
 /// person's outline stops visibly lagging their movement, and where a
 /// minute of footage is six hundred inferences rather than eighteen hundred.
-pub const MASK_RATE: u32 = 10;
+pub const MASK_RATE: u32 = 20;
 
 /// The compiled-in person model's input and output edge, in pixels.
 pub const MODEL_SIZE: u32 = 256;

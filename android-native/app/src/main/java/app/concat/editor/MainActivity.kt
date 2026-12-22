@@ -116,10 +116,13 @@ class MainActivity : ComponentActivity() {
                         onSettings = { settings = true },
                     )
                 } else {
-                    EditorScreen(path, session, onClosed = {
-                        open = null
-                        tool = null
-                    }, startTool = tool)
+                    // Another opening is another screen: nothing of the last one's stays up.
+                    key(session) {
+                        EditorScreen(path, session, onClosed = {
+                            open = null
+                            tool = null
+                        }, startTool = tool)
+                    }
                 }
                 }
             }

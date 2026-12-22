@@ -167,10 +167,10 @@ class Library private constructor(private val context: Context) {
 enum class LibraryTab(val title: Int, val kind: String?) {
     Effects(R.string.common_effects, "effect"),
     Presets(R.string.phoneLibrary_presets, null),
+    Layer(R.string.phoneLibrary_onLayer, null),
     Transitions(R.string.mediaPane_transitions, "transition"),
     Filters(R.string.mediaPane_filters, "filter"),
     Sound(R.string.phoneLibrary_sound, "audio"),
-    Layer(R.string.phoneLibrary_onLayer, null),
 }
 
 /** Where a tap puts what it is on. */
@@ -272,7 +272,7 @@ fun LibraryScreen(
                     else -> {
                         val page = if (tab == LibraryTab.Presets) presets else packages.filter { it.pkg?.kind == tab.kind }
                         when (category) {
-                            null -> page.sortedBy { !it.card.startsWith("overflow.") && it.preset == null }
+                            null -> page.sortedWith(compareBy({ !it.card.startsWith("overflow.") && it.preset == null }, { rank(it.category) }))
                             HEARTS -> page.filter { it.card in library.hearts }
                             RECENT -> library.recent.mapNotNull { id -> page.firstOrNull { it.card == id } }
                             else -> page.filter { it.category == category }
@@ -292,7 +292,7 @@ fun LibraryScreen(
                     ChoiceChip("${stringResource(R.string.common_all)} ${page.size}", category == null, { category = null })
                     ChoiceChip("$HEARTS ${stringResource(R.string.phoneLibrary_hearts)}", category == HEARTS, { category = HEARTS })
                     ChoiceChip("$RECENT ${stringResource(R.string.phoneLibrary_recent)}", category == RECENT, { category = RECENT })
-                    for ((name, count) in counts.entries.sortedBy { CATEGORY_ORDER.indexOf(it.key).let { at -> if (at < 0) 99 else at } }) {
+                    for ((name, count) in counts.entries.sortedBy { rank(it.key) }) {
                         ChoiceChip("${categoryLabel(name)} $count", category == name, { category = name })
                     }
                 }
@@ -471,6 +471,8 @@ fun LibraryTile(card: String, name: String, picked: Boolean, heart: Boolean, kin
 private val CATEGORY_ORDER = listOf(
     "Own", "Shake", "Glitch", "Impact", "Flash", "Motion", "Light", "Glow", "Color", "Colour", "Cutout", "Distort", "Blur", "Stylize", "Style", "Split & Mirror", "Retro", "Film", "Basic",
 )
+
+private fun rank(category: String): Int = CATEGORY_ORDER.indexOf(category).let { if (it < 0) 99 else it }
 
 /** A category's name in the app's language, or its own. */
 @Composable

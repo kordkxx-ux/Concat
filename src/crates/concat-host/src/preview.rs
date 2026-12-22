@@ -82,6 +82,8 @@ struct PlanEntry {
     rate: (i64, i64),
     color_space: ColorSpace,
     canvas: [u8; 4],
+    /// The masks there were: [`crate::cutout::made`].
+    masks: u64,
     plan: Arc<concat_export::PreviewPlan>,
 }
 
@@ -299,11 +301,13 @@ impl Monitor {
             i64::from(settings.rate.num()),
             i64::from(settings.rate.den()),
         );
+        let masks = crate::cutout::made();
         let mut slot = self
             .plan
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(entry) = slot.as_ref()
+            && entry.masks == masks
             && entry.width == spec.width
             && entry.height == spec.height
             && entry.rate == rate
@@ -329,6 +333,7 @@ impl Monitor {
             rate,
             color_space: spec.color_space,
             canvas: spec.canvas,
+            masks,
             plan: Arc::clone(&plan),
         });
         plan
