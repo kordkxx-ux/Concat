@@ -184,6 +184,11 @@ if [ -n "$runnable" ] && [ "$runnable" != "$primary" ]; then
   echo "the app runs as $runnable through the device's translation for $primary"
 fi
 
+# The emulator's own apps now and then stop answering; their notice would
+# lie over the app in every picture. The app's own failures are read off
+# the log, not off a dialog.
+adb shell settings put global hide_error_dialogs 1 < /dev/null || true
+
 if [ "$install" = 1 ]; then
   say "install"
   # -g grants every runtime permission the manifest asks for, so no

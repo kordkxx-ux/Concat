@@ -120,7 +120,7 @@ private val DETAIL = listOf(
 
 /** Colour: ready looks, light, colour and detail by hand, and the colour of a picture somebody liked. */
 @Composable
-fun ColourPanel(editor: EditorViewModel, onPickPicture: () -> Unit, onMore: () -> Unit, onClose: () -> Unit) {
+fun ColourPanel(editor: EditorViewModel, onPickPicture: () -> Unit, onPickLut: () -> Unit, onMore: () -> Unit, onClose: () -> Unit) {
     val ui by editor.ui.collectAsStateWithLifecycle()
     val library = Library.of(LocalContext.current)
     val clip = ui.view?.clip(ui.selected)?.takeIf { it.kind != ClipKind.Audio && it.kind != ClipKind.Transition }
@@ -132,7 +132,7 @@ fun ColourPanel(editor: EditorViewModel, onPickPicture: () -> Unit, onMore: () -
         held.clear()
         link?.params?.let(held::putAll)
     }
-    LaunchedEffect(Unit) { editor.chooseVideo() }
+    LaunchedEffect(ui.view != null) { editor.chooseVideo() }
 
     ToolPanel(stringResource(R.string.phoneLibrary_colour), onClose = onClose, onConfirm = onClose, actions = {
         GhostButton(stringResource(R.string.phoneHits_allClips), { clip?.let { c -> editor.copyChainToAll(c.id) { it == ADJUST || it == MATCH || it in LOOKS_BY_ID } } }, enabled = clip != null, height = 30.dp)
@@ -157,7 +157,10 @@ fun ColourPanel(editor: EditorViewModel, onPickPicture: () -> Unit, onMore: () -
                         }
                     }
                 }
-                GhostButton(stringResource(R.string.phoneColour_moreLooks), onMore, icon = ConcatIcons.Filter, height = 34.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    GhostButton(stringResource(R.string.phoneColour_moreLooks), onMore, icon = ConcatIcons.Filter, height = 34.dp)
+                    GhostButton(stringResource(R.string.phoneColour_lut), onPickLut, icon = ConcatIcons.Import, height = 34.dp)
+                }
             }
             4 -> {
                 PanelLabel(stringResource(R.string.phoneColour_matchNote))

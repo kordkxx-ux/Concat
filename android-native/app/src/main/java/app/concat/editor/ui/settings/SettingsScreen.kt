@@ -287,7 +287,7 @@ private fun AccountCard(accounts: Accounts, provider: Provider) {
             Box(
                 Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Glow.button else SolidColor(ConcatColors.raised)),
                 contentAlignment = Alignment.Center,
-            ) { Text(provider.title.take(1), style = ConcatType.title, color = Color.White) }
+            ) { Text(when (provider) { Provider.Claude -> "C"; Provider.OpenAi -> "GPT"; Provider.Gemini -> "G"; Provider.Other -> "+" }, style = ConcatType.title, color = Color.White) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(provider.title, style = ConcatType.heading, color = ConcatColors.fg)

@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -68,9 +69,18 @@ fun CutoutPanel(editor: EditorViewModel, onClose: () -> Unit) {
     var everywhere by rememberSaveable { mutableStateOf(false) }
     val cutting = ui.cutting
     ReelClock()
-    LaunchedEffect(Unit) { editor.chooseVideo() }
+    LaunchedEffect(ui.view != null) { editor.chooseVideo() }
 
-    ToolPanel(stringResource(R.string.phoneCutout_title), onClose = onClose, onConfirm = onClose) {
+    ToolPanel(stringResource(R.string.phoneCutout_title), onClose = onClose, actions = {
+        // In the header, so it is there however short the panel is.
+        AccentButton(
+            stringResource(R.string.phoneCutout_go),
+            { editor.separate(subject, cutoutLook(look, library), cutoutBehind(behind), everywhere) },
+            modifier = Modifier.padding(end = Spacing.sm),
+            enabled = cutting == null && !ui.busy && ui.view?.clips.orEmpty().any { it.isPicture() },
+            icon = ConcatIcons.Razor, height = 34.dp,
+        )
+    }) {
         if (cutting != null) {
             PanelLabel(stringResource(if (cutting.first) R.string.phoneCutout_fetching else R.string.phoneCutout_working, (cutting.second * 100).toInt()))
             LinearProgressIndicator(progress = { cutting.second }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
@@ -93,12 +103,6 @@ fun CutoutPanel(editor: EditorViewModel, onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (one in BEHIND) ChoiceChip(stringResource(one.label), behind == one.id, { behind = one.id })
         }
-        AccentButton(
-            stringResource(R.string.phoneCutout_go),
-            { editor.separate(subject, cutoutLook(look, library), cutoutBehind(behind), everywhere) },
-            enabled = !ui.busy && ui.view?.clips.orEmpty().any { it.isPicture() },
-            icon = ConcatIcons.Razor, modifier = Modifier.fillMaxWidth(),
-        )
         GhostButton(
             stringResource(if (clip?.cutout == true) R.string.phoneCutout_giveBack else R.string.phoneCutout_onlyRemove),
             { editor.setCutout(if (clip?.cutout == true) null else subject) },

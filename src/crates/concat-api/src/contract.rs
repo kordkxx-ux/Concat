@@ -95,7 +95,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         }),
         "media.probe" => of::<MediaSummary>(generator),
         "project.cover" => of::<Written>(generator),
-        "catalogue.list" => of::<Vec<PackageInfo>>(generator),
+        "catalogue.list" | "looks.import" => of::<Vec<PackageInfo>>(generator),
         "template.list" => of::<Vec<TemplateInfo>>(generator),
         "template.save" => of::<TemplateInfo>(generator),
         "export.run"

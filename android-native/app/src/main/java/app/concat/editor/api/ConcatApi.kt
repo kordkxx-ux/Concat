@@ -326,6 +326,9 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun smoothCancel(job: String) = request(method("smooth.cancel").put("job", job))
 
+    /** A filter made of a `.cube` table from a PC, kept from now on. */
+    suspend fun looksImport(file: String) = request(method("looks.import").put("file", file))
+
     /** Finds the masks the timeline's cutouts are missing; the job's name. `cutout.done` says they are there. */
     suspend fun cutoutPrepare(path: String): String = (request(method("cutout.prepare").put("path", path)) as JSONObject).getString("job")
 

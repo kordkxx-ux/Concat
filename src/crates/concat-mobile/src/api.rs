@@ -101,8 +101,13 @@ impl EditorApi {
         // phone's MediaCodec, which takes files its CPU would not.
         #[cfg(target_os = "android")]
         concat_media::set_hardware_decode(true);
+        let api = Api::with_dirs(dirs, sink);
+        // The looks imported before now.
+        for refused in api.install_packages() {
+            log::warn!("effects: a package was not loaded: {refused}");
+        }
         Arc::new(EditorApi {
-            api: Arc::new(Mutex::new(Api::with_dirs(dirs, sink))),
+            api: Arc::new(Mutex::new(api)),
         })
     }
 

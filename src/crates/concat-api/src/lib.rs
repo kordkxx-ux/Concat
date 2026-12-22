@@ -340,6 +340,21 @@ impl Api {
         }
     }
 
+    /// Puts the packages the person imported beside the built-in ones, for
+    /// the whole process: for a transport with no window to have done it.
+    /// The ones that would not load come back, in words.
+    pub fn install_packages(&self) -> Vec<String> {
+        Catalogue::install(&concat_effects::Sources {
+            own: &self.dirs.effects(),
+            library: &concat_host::packs::effects(&self.dirs),
+            carried: None,
+            recalled: &concat_host::packs::recalled(&self.dirs),
+        })
+        .all()
+        .map(ToString::to_string)
+        .collect()
+    }
+
     /// The directories this API works under.
     pub fn dirs(&self) -> &AppDirs {
         &self.dirs
@@ -557,6 +572,14 @@ impl Api {
                 back,
             } => {
                 view(self.boomerang(&path, &clip_id, &file, source_start, covered, &out, &back)?)
+            }
+            Request::LooksImport { file } => {
+                concat_effects::looks::import(&self.dirs.effects(), Path::new(&file))
+                    .map_err(ApiError::invalid)?;
+                if let Some(refused) = self.install_packages().first() {
+                    return Err(ApiError::invalid(refused.clone()));
+                }
+                Ok(Reply::Packages(catalogue(Some("filter"))?))
             }
             Request::CutoutPrepare { path } => Ok(Reply::Started(self.prepare_cutouts(&path)?)),
             Request::CutoutCancel { job } => {

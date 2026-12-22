@@ -467,8 +467,12 @@ mod tests {
         assert_eq!(reopened.nearest_millis(9.0), None);
         assert_eq!(reopened.mask_at(0.21).map(|m| m.at(0, 0)), Some(30));
 
-        assert_eq!(reopened.missing(0.0, 0.2), Vec::<u64>::new());
-        assert_eq!(reopened.missing(0.0, 0.45), vec![300, 400]);
+        // The grid is one mask in fifty milliseconds.
+        assert_eq!(reopened.missing(0.0, 0.2), vec![50, 150]);
+        assert_eq!(
+            reopened.missing(0.0, 0.45),
+            vec![50, 150, 250, 300, 350, 400, 450]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

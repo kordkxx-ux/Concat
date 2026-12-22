@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.concat.editor.BuildConfig
 import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
@@ -206,7 +207,7 @@ fun LibraryScreen(
     var target by rememberSaveable { mutableStateOf(Target.Clip) }
     /** The last thing put on: its knob is offered at once. */
     var last by remember { mutableStateOf<String?>(null) }
-    var opened by remember { mutableStateOf<String?>(null) }
+    var opened by remember { mutableStateOf(if (BuildConfig.SMOKE) "overflow.shake-in" else null) }
     LaunchedEffect(Unit) { catalogue.load() }
     ReelClock()
 
@@ -272,7 +273,7 @@ fun LibraryScreen(
                     else -> {
                         val page = if (tab == LibraryTab.Presets) presets else packages.filter { it.pkg?.kind == tab.kind }
                         when (category) {
-                            null -> page.sortedWith(compareBy({ !it.card.startsWith("overflow.") && it.preset == null }, { rank(it.category) }))
+                            null -> page.sortedWith(compareBy({ !it.card.startsWith("overflow.") && !it.card.startsWith("user.") && it.preset == null }, { rank(it.category) }))
                             HEARTS -> page.filter { it.card in library.hearts }
                             RECENT -> library.recent.mapNotNull { id -> page.firstOrNull { it.card == id } }
                             else -> page.filter { it.category == category }
@@ -469,7 +470,7 @@ fun LibraryTile(card: String, name: String, picked: Boolean, heart: Boolean, kin
 }
 
 private val CATEGORY_ORDER = listOf(
-    "Own", "Shake", "Glitch", "Impact", "Flash", "Motion", "Light", "Glow", "Color", "Colour", "Cutout", "Distort", "Blur", "Stylize", "Style", "Split & Mirror", "Retro", "Film", "Basic",
+    "Own", "Imported", "Shake", "Glitch", "Impact", "Flash", "Motion", "Light", "Glow", "Color", "Colour", "Cutout", "Distort", "Blur", "Stylize", "Style", "Split & Mirror", "Retro", "Film", "Basic",
 )
 
 private fun rank(category: String): Int = CATEGORY_ORDER.indexOf(category).let { if (it < 0) 99 else it }
@@ -478,6 +479,7 @@ private fun rank(category: String): Int = CATEGORY_ORDER.indexOf(category).let {
 @Composable
 fun categoryLabel(name: String): String = when (name) {
     "Own" -> stringResource(R.string.phoneLibrary_own)
+    "Imported" -> stringResource(R.string.phoneLibrary_luts)
     "Shake" -> stringResource(R.string.phoneLibrary_shake)
     "Glitch" -> stringResource(R.string.phoneLibrary_glitch)
     "Impact" -> stringResource(R.string.phoneLibrary_impact)

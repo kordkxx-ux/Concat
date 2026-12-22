@@ -251,6 +251,17 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val pickColour = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         model.matchColour(uri)
     }
+    val pickLut = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            catalogue.importLuts(uris) { made ->
+                model.say(if (made > 0) application.getString(R.string.phoneColour_lutDone, made) else application.getString(R.string.phoneColour_lutBad))
+                if (made > 0) {
+                    panel = null
+                    library = LibraryTab.Filters
+                }
+            }
+        }
+    }
     val pickReplacementSound = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         model.replace(uri)
     }
@@ -432,6 +443,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Colour -> ColourPanel(
                                     model,
                                     onPickPicture = { pickColour.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                    onPickLut = { pickLut.launch(arrayOf("*/*")) },
                                     onMore = {
                                         panel = null
                                         library = LibraryTab.Filters
@@ -819,7 +831,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val split = Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split)
     val delete = Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete)
     val duplicate = Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate)
-    val effects = Tool(ConcatIcons.Sparkle, stringResource(R.string.common_effects), strong = true) { a.library(if (audio) LibraryTab.Sound else LibraryTab.Effects) }
+    val effects = Tool(ConcatIcons.Brush, stringResource(R.string.common_effects), strong = true) { a.library(if (audio) LibraryTab.Sound else LibraryTab.Effects) }
     val presets = Tool(ConcatIcons.Sun, stringResource(R.string.phoneLibrary_presets)) { a.library(LibraryTab.Presets) }
     val onLayer = Tool(ConcatIcons.Sliders, stringResource(R.string.phoneLibrary_onLayer) + if (laid > 0) " $laid" else "", active = laid > 0) { a.library(LibraryTab.Layer) }
     val filters = Tool(ConcatIcons.Filter, stringResource(R.string.mediaPane_filters)) { a.library(LibraryTab.Filters) }

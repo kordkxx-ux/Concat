@@ -342,6 +342,14 @@ pub enum Request {
         #[serde(default)]
         watch: bool,
     },
+    /// Makes a filter of a grading tool's `.cube` table, kept with the
+    /// person's own and there from now on; one of the same name is
+    /// replaced. The filters come back, the new one among them.
+    #[serde(rename = "looks.import")]
+    LooksImport {
+        /// The table's file.
+        file: String,
+    },
     /// Finds the masks the active timeline's cutouts are missing, as a job,
     /// so the preview cuts them out now and not only the export:
     /// [`Event::CutoutProgress`] as it goes, ending in
