@@ -112,6 +112,9 @@ pub struct Clip {
     /// first frame shown for the length of the dissolve, where other
     /// editors show "repeated frames".
     pub hold: bool,
+    /// Pieces of the clip shown more than once, when they are. See
+    /// [`Repeat`].
+    pub repeat: Option<Repeat>,
     /// The masks that keep part of the picture, top first, each with the
     /// keys its numbers ride. Empty keeps all of it.
     pub masks: Vec<RidingMask>,
@@ -250,6 +253,36 @@ impl Default for Transform {
     }
 }
 
+/// The clip cut into pieces of a few frames, each shown several times over
+/// before the next: a stutter. The pieces that would have played meanwhile
+/// are passed over, so what follows is where it always was, in time with
+/// its sound. Pieces of one frame are a picture that holds and jumps.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Repeat {
+    /// How long a piece is.
+    pub piece: Rational,
+    /// How many times each is shown; one is once, as shot.
+    pub times: u32,
+    /// How far into the clip it goes on for; None is all of it.
+    pub until: Option<Rational>,
+}
+
+impl Repeat {
+    /// The moment of the clip on screen `local` seconds into it.
+    pub fn shown(&self, local: Rational) -> Rational {
+        if self.times < 2
+            || self.piece <= Rational::ZERO
+            || local < Rational::ZERO
+            || self.until.is_some_and(|until| local >= until)
+        {
+            return local;
+        }
+        let piece = (local / self.piece).floor();
+        let first = piece - piece.rem_euclid(i64::from(self.times));
+        local - self.piece * Rational::from_int(piece - first)
+    }
+}
+
 /// A moment of a clip: `local` seconds into it, of `length`. See
 /// [`Clip::frozen`].
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -290,6 +323,7 @@ impl Clip {
             frozen: None,
             blend: Blend::Normal,
             hold: false,
+            repeat: None,
             masks: Vec::new(),
             overscan: 1.0,
         }
@@ -402,6 +436,10 @@ impl Clip {
         if self.hold {
             return Some(self.source_start);
         }
+        let time = match &self.repeat {
+            Some(repeat) => self.start + repeat.shown(time - self.start),
+            None => time,
+        };
         let forward = match &self.retime {
             // The area under the curve, in fractions of the clip's length,
             // scaled back to seconds. Approximated to a rational at the end
@@ -427,10 +465,10 @@ impl Clip {
     }
 
     /// Whether a decoder can be paced at one rate for this clip: false when
-    /// the speed changes over it, or when it holds one frame, in which case
+    /// the speed changes over it, or when it holds or repeats frames, in which case
     /// every frame has to be sought by its own source time.
     pub fn is_paced(&self) -> bool {
-        self.retime.is_none() && !self.hold
+        self.retime.is_none() && !self.hold && self.repeat.is_none()
     }
 }
 
@@ -718,6 +756,41 @@ mod tests {
         assert!((at(&clip, 9) - 10.5).abs() < 1e-3);
         assert!((clip.source_duration().as_f64() - 12.5).abs() < 1e-6);
         assert!(!clip.is_paced());
+    }
+
+    #[test]
+    fn a_repeated_piece_comes_back_and_the_clip_stays_in_time() {
+        let tick = |n: i64| Rational::new(n, 30);
+        let mut clip = Clip::new(MediaRef::new("a.mp4"), seconds(2), seconds(4));
+        clip.repeat = Some(Repeat {
+            piece: tick(2),
+            times: 3,
+            until: Some(tick(12)),
+        });
+        let shown: Vec<i64> = (0..15)
+            .map(|n| (clip.source_time_at(seconds(2) + tick(n)).unwrap() * seconds(30)).floor())
+            .collect();
+        assert_eq!(shown, [0, 1, 0, 1, 0, 1, 6, 7, 6, 7, 6, 7, 12, 13, 14]);
+        assert!(!clip.is_paced(), "each frame is sought by its own time");
+        // One frame held: a picture that stands still, then catches up.
+        clip.repeat = Some(Repeat {
+            piece: tick(1),
+            times: 10,
+            until: Some(tick(10)),
+        });
+        assert_eq!(
+            clip.source_time_at(seconds(2) + tick(9)),
+            Some(Rational::ZERO)
+        );
+        assert_eq!(clip.source_time_at(seconds(2) + tick(10)), Some(tick(10)));
+        // It repeats what the speed shows, not the file.
+        clip.speed = seconds(2);
+        clip.repeat = Some(Repeat {
+            piece: tick(1),
+            times: 2,
+            until: None,
+        });
+        assert_eq!(clip.source_time_at(seconds(2) + tick(3)), Some(tick(4)));
     }
 
     #[test]

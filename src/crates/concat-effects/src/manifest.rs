@@ -53,6 +53,10 @@ pub struct Manifest {
     /// The two-input backend, when the package is a transition.
     #[serde(default)]
     pub transition: Option<Transition>,
+    /// Which knobs say how the clip's frames are shown over again, when the
+    /// package does that; see [`Repeats`].
+    #[serde(default)]
+    pub repeat: Option<Repeats>,
     /// A look-up table the package ships: the shader reads it through
     /// `lut()`, and a chain names its file as `{lut}`.
     #[serde(default)]
@@ -65,6 +69,22 @@ pub struct Manifest {
     /// become this one's; see [`Replaces`].
     #[serde(default, rename = "replaces")]
     pub replaces: Vec<Replaces>,
+}
+
+/// The `[repeat]` table: a package that shows a clip's frames over again
+/// names the knobs that say how. A shader is given one frame and cannot
+/// reach another, so this is done where the frame is chosen; the shader, if
+/// the package has one, draws on what comes. A layer has no frames of its
+/// own, and repeats none.
+#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Repeats {
+    /// The knob for how many thirtieths of a second a piece is.
+    pub frames: String,
+    /// The knob for how many times each is shown.
+    pub times: String,
+    /// The knob for how many thirtieths it goes on for; 0 is all the clip.
+    pub length: String,
 }
 
 /// A `[[replaces]]` table: a retired package this one stands in for. A
@@ -525,6 +545,13 @@ impl Manifest {
                         "[[replaces]] {}: {knob} = {source:?}: {}",
                         replaced.id, error.0
                     )));
+                }
+            }
+        }
+        if let Some(repeat) = &self.repeat {
+            for knob in [&repeat.frames, &repeat.times, &repeat.length] {
+                if self.param(knob).is_none() {
+                    return Err(self.invalid(format!("[repeat]: {knob} is not a knob here")));
                 }
             }
         }

@@ -4145,6 +4145,46 @@ mod tests {
         }
     }
 
+    /// Frame Repeat is done where the frame is chosen, so the preview and
+    /// the export, which both plan from this timeline, repeat the same ones;
+    /// switched off it leaves the clip paced as footage is.
+    #[test]
+    fn a_clip_that_repeats_its_frames_seeks_them() {
+        let mut one = clip("video", 0, 0.0, 2.0, 0.0);
+        let mut link = AppliedFilter::new("overflow.frame-repeat");
+        link.params = [("frames", 2.0), ("times", 3.0), ("length", 12.0)]
+            .map(|(key, value)| (key.to_owned(), value))
+            .into();
+        one.effects = vec![link];
+        let shown = |one: &ExportClip, frame: i64| {
+            let clips = std::slice::from_ref(one);
+            let plan = preview_plan(clips, 64, 36, 30, 1, ColorSpace::default(), [0, 0, 0, 255]);
+            let time = Rational::new(frame, 30);
+            let layer = concat_render::plan::plan_frame(&plan.built.timeline, time)
+                .layers
+                .remove(0);
+            (layer.source_time, layer.paced)
+        };
+        for (frame, source) in [
+            (0, 0),
+            (1, 1),
+            (2, 0),
+            (5, 1),
+            (6, 6),
+            (9, 7),
+            (12, 12),
+            (20, 20),
+        ] {
+            assert_eq!(
+                shown(&one, frame),
+                (Rational::new(source, 30), false),
+                "{frame}"
+            );
+        }
+        one.effects[0].enabled = false;
+        assert_eq!(shown(&one, 5), (Rational::new(5, 30), true));
+    }
+
     /// A transition clip of `kind`, `duration` long from `start`, on `lane`.
     fn transition_clip(kind: &str, start: f64, duration: f64, lane: usize) -> ExportClip {
         ExportClip {

@@ -1467,6 +1467,26 @@ impl Catalogue {
             .filter(move |package| package.matches_category(category))
     }
 
+    /// How a clip's chain shows its frames over again: the length of a piece
+    /// and how far it goes on, in thirtieths of a second, with the times
+    /// each is shown between. The first enabled entry that repeats decides;
+    /// None when none does. Read once for the clip, not along its keys.
+    pub fn repeat_of(&self, effects: &[AppliedFilter]) -> Option<(u32, u32, u32)> {
+        effects.iter().filter(|one| one.enabled).find_map(|one| {
+            let package = self.get(&one.id)?;
+            let repeat = package.manifest.repeat.as_ref()?;
+            let values = package.resolve(&one.params);
+            let whole = |knob: &str| {
+                values
+                    .get(knob)
+                    .filter(|value| value.is_finite())
+                    .map_or(0, |value| value.round().clamp(0.0, 1e6) as u32)
+            };
+            let (frames, times) = (whole(&repeat.frames).max(1), whole(&repeat.times));
+            (times > 1).then(|| (frames, times, whole(&repeat.length)))
+        })
+    }
+
     /// The shader passes of a clip's chain, in applied order: one per enabled
     /// entry whose package has a shader. A filter's intensity rides along;
     /// an effect is always whole. `reveal_map` is a title's baked per-word

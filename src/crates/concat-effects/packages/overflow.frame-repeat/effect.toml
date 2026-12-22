@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.frame-repeat"
+name = "Frame Repeat"
+kind = "effect"
+category = "Glitch"
+order = 12
+intensity = "kick"
+description = "A few frames shown over and over before the clip jumps on, still in time with its sound. One frame shown many times is a freeze. Each repeat can kick in closer and flash."
+
+[[param]]
+key = "frames"
+label = "Piece"
+unit = "fr"
+min = 1
+max = 30
+step = 1
+default = 2
+
+[[param]]
+key = "times"
+label = "Repeats"
+min = 1
+max = 60
+step = 1
+default = 3
+
+[[param]]
+key = "length"
+label = "Duration"
+unit = "fr"
+min = 0
+max = 300
+step = 1
+default = 0
+
+[[param]]
+key = "kick"
+label = "Zoom Kick"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[[param]]
+key = "flash"
+label = "Flash"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 15
+
+[repeat]
+frames = "frames"
+times = "times"
+length = "length"
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.09

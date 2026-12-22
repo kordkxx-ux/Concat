@@ -57,4 +57,4 @@ jobs:
           git add -A
           git -c user.name=screens -c user.email=noreply@users.noreply.github.com commit -q --allow-empty -m "macOS screens of ${GITHUB_SHA}"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screens-macos
-# Asked for: 4
+# Asked for: 5

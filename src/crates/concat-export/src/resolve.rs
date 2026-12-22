@@ -327,6 +327,15 @@ pub(crate) fn build_timeline(
             engine_clip.speed =
                 Rational::approximate(audio::clamp_speed(clip.speed)).unwrap_or(Rational::ONE);
             engine_clip.retime = clip.engine_curve();
+            let thirtieths = |count: u32| Rational::new(i64::from(count), 30);
+            engine_clip.repeat =
+                Catalogue::builtin()
+                    .repeat_of(&clip.effects)
+                    .map(|(frames, times, length)| concat_core::timeline::Repeat {
+                        piece: thirtieths(frames),
+                        times,
+                        until: (length > 0).then(|| thirtieths(length)),
+                    });
         }
         engine_clip.animation = animation_of(&clip.animation);
         engine_clip.motion = clip.motion.filter(|motion| !motion.is_empty());
