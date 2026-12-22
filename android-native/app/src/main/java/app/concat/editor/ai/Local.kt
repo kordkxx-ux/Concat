@@ -309,12 +309,12 @@ object LocalEngine {
             val text = heard.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }.trim()
             if (text.isNotEmpty()) words = text
             val done = heard.toolCalls.filter { call -> ends.any { it.name == call.name } }
-            if (done.isNotEmpty()) return Answer(EditTools.gathered(done.map { it.name to JSONObject(it.arguments) }, words), words)
+            if (done.isNotEmpty()) return Answer(EditTools.gathered(done.map { it.name to EditTools.input(it.arguments) }, words), words)
             if (heard.toolCalls.isEmpty()) return Answer(null, words)
             val answers = heard.toolCalls.map { call ->
                 looked(call.name)
                 val found = if (looks.none { it.name == call.name }) "There is no tool of that name." else try {
-                    read(call.name, JSONObject(call.arguments))
+                    read(call.name, EditTools.input(call.arguments))
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {

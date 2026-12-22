@@ -101,6 +101,8 @@ dependencies {
     // Runs a language model on the phone; the models are downloaded, never packed.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
     testImplementation("junit:junit:4.13.2")
+    // The JDK has no org.json, and Android's in a unit test only throws.
+    testImplementation("org.json:json:20250517")
 }
 
 // The app's words: the same locale files the desktop reads

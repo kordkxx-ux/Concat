@@ -31,7 +31,7 @@ private val ASKS = listOf(
     Ask("вырежи человека и размой фон", "cutout, blur") { _, a -> a.one("cutout") { it.optString("behind") == "blur" } },
     Ask("разверни клип задом наперёд", "reverse") { _, a -> a.one("reverse") },
     Ask("ускорь все клипы в полтора раза и добавь свечение", "two things: speed 1.5, a glow") { _, a -> a.one("speed") { it.optDouble("value") == 1.5 } && a.one("add_preset") { "glow" in it.optString("id") } },
-    Ask("убери все эффекты", "clear_effects on all") { _, a -> a.one("clear_effects") { it.optString("scope", "all") == "all" } },
+    Ask("убери все эффекты со всех клипов", "clear_effects on all") { _, a -> a.one("clear_effects") { it.optString("scope", "all") == "all" } },
     Ask("make everything black and white", "colour, no saturation") { _, a -> a.one("colour") { it.optDouble("saturation", 0.0) <= -80 } || a.one("add_effect") || a.one("add_preset") },
 )
 
@@ -70,7 +70,7 @@ fun main(args: Array<String>) {
                         said = heard.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
                         val done = heard.toolCalls.filter { call -> ends.any { it.name == call.name } }
                         if (done.isNotEmpty()) {
-                            val call = EditTools.gathered(done.map { it.name to JSONObject(it.arguments) }, said)
+                            val call = EditTools.gathered(done.map { it.name to EditTools.input(it.arguments) }, said)
                             said = call.optString("say")
                             actions = call.optJSONArray("actions")?.let { all -> (0 until all.length()).mapNotNull(all::optJSONObject) }.orEmpty()
                             break

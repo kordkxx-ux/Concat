@@ -146,6 +146,21 @@ object EditTools {
         tool(ANSWER, "Tells the person something and changes nothing. Use it after check_project when asked what is wrong or what to improve.", listOf("text"), "text" to kind("string", "One to three short sentences in the person's language.")),
     )
 
+    /**
+     * What a model called a tool with, as JSON. Its numbers come in a type
+     * of the runtime's own, which `JSONObject(map)` turns into nothing.
+     */
+    fun input(given: Map<String, Any?>): JSONObject = JSONObject().apply { for ((key, value) in given) put(key, plain(value)) }
+
+    private fun plain(value: Any?): Any = when (value) {
+        null -> JSONObject.NULL
+        is Boolean, is String -> value
+        is Number -> value.toDouble().let { if (it % 1.0 == 0.0 && kotlin.math.abs(it) < 1e9) it.toInt() else it }
+        is Map<*, *> -> JSONObject().apply { for ((key, one) in value) put(key.toString(), plain(one)) }
+        is Iterable<*> -> JSONArray().apply { for (one in value) put(plain(one)) }
+        else -> value.toString()
+    }
+
     /** Its calls as the [EDIT] tool's input, which is what the app carries out. */
     fun gathered(calls: List<Pair<String, JSONObject>>, words: String): JSONObject {
         var say = words
