@@ -1,0 +1,688 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Zakk Media
+
+//! What the OverFlow page's buttons do to the timeline: presets on clips
+//! or on a layer, a beat edit laid, a cutout on a lane of its own, speed
+//! graphs, Reverse Remap, smooth slow motion and a colour match. Each is
+//! one command, so one undo step. The page itself is `panes::flow`.
+
+use std::sync::Arc;
+
+use concat_api::hands;
+use concat_api::message::{BeatInfo, BeatPlan, CurvePoint};
+use concat_api::wire;
+use concat_core::Halt;
+use concat_doc::commands::{self, Command, ItemPatch, speed_from_decimal};
+use concat_doc::model::{Content, Effect, Item, ItemId, Subject};
+use concat_doc::{Origin, Revision};
+
+use super::{Studio, vision::covered_seconds};
+use crate::doc_view::{self, Kind};
+use crate::flow::{self, Link};
+use crate::host::{on_ui_in_project, spawn_long_in_project};
+use crate::i18n::t;
+use crate::panes::{Msg, flow::FlowMsg};
+
+fn effect_of(link: &Link) -> Effect {
+    let mut effect = doc_view::new_effect(&link.id);
+    for (key, value) in &link.params {
+        doc_view::set_param(&mut effect, key, *value);
+    }
+    effect
+}
+
+fn effects(chain: Vec<Effect>) -> ItemPatch {
+    ItemPatch {
+        effects: Some(chain),
+        ..ItemPatch::default()
+    }
+}
+
+impl Studio {
+    /// The document's revision: whether anything was edited since.
+    pub(crate) fn flow_revision(&self) -> Revision {
+        self.document.revision()
+    }
+
+    /// The clips an edit is about: the ones selected, or the one under the
+    /// playhead when none is, or every picture of the busiest lane.
+    pub(crate) fn flow_pictures(&self, everywhere: bool) -> Vec<String> {
+        let picture = |item: &Item| {
+            matches!(self.kind(item), Kind::Video | Kind::Image) && !self.lane_locked(item.lane)
+        };
+        let chosen: Vec<String> = self
+            .selection
+            .iter()
+            .filter(|id| self.clip(id).is_some_and(picture))
+            .cloned()
+            .collect();
+        if !everywhere && !chosen.is_empty() {
+            return chosen;
+        }
+        let lanes = doc_view::lanes(self.doc());
+        let lane = chosen
+            .first()
+            .and_then(|id| self.clip(id))
+            .map(|item| item.lane)
+            .or_else(|| {
+                let shown = |lane| -> f64 {
+                    doc_view::on_lane(self.doc(), lane)
+                        .filter(|(_, item)| picture(item))
+                        .map(|(_, item)| doc_view::len_s(item))
+                        .sum()
+                };
+                lanes
+                    .into_iter()
+                    .map(|lane| (lane, shown(lane)))
+                    .filter(|(_, long)| *long > 0.0)
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(lane, _)| lane)
+            });
+        let Some(lane) = lane else {
+            return Vec::new();
+        };
+        let at = f64::from(self.playhead);
+        let mut clips: Vec<(f64, String)> = doc_view::on_lane(self.doc(), lane)
+            .filter(|(_, item)| picture(item))
+            .filter(|(_, item)| {
+                everywhere || (at >= doc_view::start_s(item) && at < doc_view::end_s(item))
+            })
+            .map(|(id, item)| (doc_view::start_s(item), id.to_string()))
+            .collect();
+        clips.sort_by(|a, b| a.0.total_cmp(&b.0));
+        clips.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// [`Studio::flow_pictures`], the videos alone.
+    fn flow_videos(&self, everywhere: bool) -> Vec<String> {
+        let mut ids = self.flow_pictures(everywhere);
+        ids.retain(|id| self.kind_by(id) == Kind::Video);
+        ids
+    }
+
+    /// Applies these as one step; whether there was anything to.
+    fn flow_apply(&mut self, mut commands: Vec<Command>) -> bool {
+        let command = match commands.len() {
+            0 => return false,
+            1 => commands.remove(0),
+            _ => Command::Batch { commands },
+        };
+        self.apply(command);
+        self.request_preview();
+        true
+    }
+
+    /// Applies what the engine worked out, or says why it could not.
+    fn flow_made(&mut self, made: Result<Command, concat_api::ApiError>) -> bool {
+        match made {
+            Ok(command) => self.flow_apply(vec![command]),
+            Err(error) => {
+                self.notify(&error.to_string(), true);
+                false
+            }
+        }
+    }
+
+    /// Puts a chain on the clips, over the same effects already there.
+    pub(crate) fn flow_put(&mut self, links: &[Link], everywhere: bool) -> bool {
+        let commands: Vec<Command> = self
+            .flow_pictures(everywhere)
+            .iter()
+            .filter_map(|id| {
+                let mut chain = doc_view::chain_owned(&self.clip(id)?.effects);
+                chain.retain(|held| !links.iter().any(|link| link.id == held.package));
+                chain.extend(links.iter().map(effect_of));
+                Some(Command::UpdateClip {
+                    item: doc_view::parse(id)?,
+                    patch: effects(chain),
+                })
+            })
+            .collect();
+        if commands.is_empty() {
+            self.notify(&t("studio.selectClipTimelineFirst"), true);
+            return false;
+        }
+        self.flow_apply(commands)
+    }
+
+    /// Puts a chain on a layer of its own over everything, at the playhead.
+    pub(crate) fn flow_layer(&mut self, name: &str, links: &[Link]) -> bool {
+        let Some(first) = links.first() else {
+            return false;
+        };
+        let add = Command::AddLayerClip {
+            start: doc_view::tick(f64::from(self.playhead.max(0.0))),
+            len: None,
+            package: first.id.clone(),
+            name: name.to_owned(),
+            sound: false,
+            lane: None,
+        };
+        // Its id is known by making it on the side first, so the layer and
+        // its effects are one step.
+        let made = commands::run(&self.document, &add, Origin::default())
+            .ok()
+            .and_then(|trial| trial.applied.created)
+            .and_then(|id| id.typed::<ItemId>());
+        let Some(item) = made else {
+            return false;
+        };
+        let chain = links.iter().map(effect_of).collect();
+        let done = self.flow_apply(vec![
+            add,
+            Command::UpdateClip {
+                item,
+                patch: effects(chain),
+            },
+        ]);
+        self.selection = vec![item.to_string()];
+        done
+    }
+
+    /// Takes every effect off the clips.
+    pub(crate) fn flow_clear(&mut self, everywhere: bool) -> bool {
+        let commands = self
+            .flow_pictures(everywhere)
+            .iter()
+            .filter(|id| self.clip(id).is_some_and(|clip| !clip.effects.is_empty()))
+            .filter_map(|id| {
+                Some(Command::UpdateClip {
+                    item: doc_view::parse(id)?,
+                    patch: effects(Vec::new()),
+                })
+            })
+            .collect();
+        self.flow_apply(commands)
+    }
+
+    /// A transition on the cut into each of the clips, where there is none.
+    pub(crate) fn flow_transitions(&mut self, id: &str, seconds: f64, everywhere: bool) -> bool {
+        let Some(name) = concat_effects::Catalogue::builtin()
+            .get(id)
+            .map(|package| package.manifest.effect.name.clone())
+        else {
+            return false;
+        };
+        let wanted = self.flow_pictures(everywhere);
+        let lane: Vec<(f64, f64, bool)> = self
+            .flow_pictures(true)
+            .iter()
+            .filter_map(|id| {
+                let clip = self.clip(id)?;
+                Some((
+                    doc_view::start_s(clip),
+                    doc_view::end_s(clip),
+                    wanted.contains(id),
+                ))
+            })
+            .collect();
+        let held: Vec<(f64, f64)> = doc_view::items(self.doc())
+            .iter()
+            .filter(|(_, item)| self.kind(item) == Kind::Transition)
+            .map(|(_, item)| (doc_view::start_s(item), doc_view::end_s(item)))
+            .collect();
+        let mut commands = Vec::new();
+        for pair in lane.windows(2) {
+            let ((from, end, _), (start, to, chosen)) = (pair[0], pair[1]);
+            let taken = held
+                .iter()
+                .any(|(a, b)| start > a - 0.05 && start < b + 0.05);
+            if !chosen || taken || (end - start).abs() > 0.02 {
+                continue;
+            }
+            let long = seconds.min((end - from) * 0.9).min((to - start) * 0.9);
+            if long < 0.1 {
+                continue;
+            }
+            commands.push(Command::AddTransitionClip {
+                start: doc_view::tick((start - long / 4.0).max(0.0)),
+                len: Some(doc_view::len(long)),
+                package: id.to_owned(),
+                name: name.clone(),
+                lane: None,
+            });
+        }
+        self.flow_apply(commands)
+    }
+
+    /// One pace for the clips.
+    pub(crate) fn flow_speed(&mut self, speed: f64, everywhere: bool) -> bool {
+        let Some(speed) = speed_from_decimal(speed.clamp(0.1, 10.0)) else {
+            return false;
+        };
+        let commands = self
+            .flow_videos(everywhere)
+            .iter()
+            .filter_map(|id| {
+                Some(Command::SetClipSpeed {
+                    item: doc_view::parse(id)?,
+                    speed,
+                    ripple: false,
+                })
+            })
+            .collect();
+        self.flow_apply(commands)
+    }
+
+    /// A speed graph by its shape on the clips.
+    pub(crate) fn flow_shape(&mut self, curve: &[CurvePoint], everywhere: bool) -> bool {
+        let ids = self.flow_videos(everywhere);
+        if ids.is_empty() {
+            self.notify(&t("studio.selectClipTimelineFirst"), true);
+            return false;
+        }
+        let made = hands::shape_speed(&self.document, &ids, curve);
+        self.flow_made(made)
+    }
+
+    /// The character of the clips on a layer of its own.
+    pub(crate) fn flow_separate(
+        &mut self,
+        subject: wire::Subject,
+        look: &[Link],
+        behind: &[Link],
+        everywhere: bool,
+    ) -> bool {
+        let ids = self.flow_pictures(everywhere);
+        if ids.is_empty() {
+            self.notify(&t("studio.selectClipTimelineFirst"), true);
+            return false;
+        }
+        let plan = |links: &[Link]| links.iter().map(Link::plan).collect::<Vec<_>>();
+        let made = hands::separate(&self.document, &ids, subject, &plan(look), &plan(behind));
+        // An analysis that failed before is tried again: it was asked for.
+        self.failed_analyses.clear();
+        let done = self.flow_made(made);
+        self.ensure_cutouts();
+        done
+    }
+
+    /// The background taken off the clips where they are, or given back
+    /// when the first has it off already.
+    pub(crate) fn flow_only_remove(&mut self, object: bool, everywhere: bool) {
+        let ids = self.flow_pictures(everywhere);
+        let off = ids
+            .first()
+            .and_then(|id| self.clip(id))
+            .is_some_and(|clip| clip.picture.cutout.is_some());
+        let commands: Vec<Command> = ids
+            .iter()
+            .filter_map(|id| {
+                let mut cutout = doc_view::cutout_auto();
+                cutout.subject = if object {
+                    Subject::Object
+                } else {
+                    Subject::Person
+                };
+                Some(Command::SetClipCutout {
+                    item: doc_view::parse(id)?,
+                    cutout: (!off).then_some(cutout),
+                })
+            })
+            .collect();
+        if commands.is_empty() {
+            self.notify(&t("studio.selectClipTimelineFirst"), true);
+            return;
+        }
+        self.failed_analyses.clear();
+        self.flow_apply(commands);
+        self.ensure_cutouts();
+    }
+
+    /// How far the cutout running has got, and whether that is the model
+    /// arriving.
+    pub(crate) fn flow_cutting(&self) -> Option<(bool, f32)> {
+        self.cutout_jobs.values().next().copied()
+    }
+
+    /// Asks the running cutout to stop.
+    pub(crate) fn flow_stop_cutting(&mut self) {
+        self.host.cutouts.cancel();
+    }
+
+    /// The song a beat edit goes to: the one named, or the longest sound.
+    pub(crate) fn flow_songs(&self) -> Vec<(String, String)> {
+        let mut songs: Vec<(bool, f64, String, String)> = doc_view::items(self.doc())
+            .into_iter()
+            .filter(|(_, item)| {
+                matches!(self.kind(item), Kind::Audio | Kind::Video)
+                    && doc_view::has_sound(self.doc(), item)
+            })
+            .map(|(id, item)| {
+                let name = doc_view::media_of(self.doc(), item)
+                    .map(|media| media.name.clone())
+                    .unwrap_or_default();
+                let sound = self.kind(item) == Kind::Audio;
+                (sound, doc_view::len_s(item), id.to_string(), name)
+            })
+            .collect();
+        songs.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+        songs
+            .into_iter()
+            .map(|(_, _, id, name)| (id, name))
+            .collect()
+    }
+
+    /// What a song is heard under: its file, and with `watch` the videos
+    /// looked through with it.
+    pub(crate) fn flow_heard_as(&self, song: &str, watch: bool) -> Option<String> {
+        let media = doc_view::media_id(self.clip(song)?)?.to_string();
+        if !watch {
+            return Some(media);
+        }
+        let mut videos: Vec<String> = doc_view::items(self.doc())
+            .into_iter()
+            .filter(|(_, item)| self.kind(item) == Kind::Video)
+            .filter_map(|(_, item)| Some(doc_view::media_id(item)?.to_string()))
+            .collect();
+        videos.sort();
+        videos.dedup();
+        Some(format!("{media}|{}", videos.join("|")))
+    }
+
+    /// Hears the song, and looks through the videos with `watch`; the page
+    /// is told as it goes.
+    pub(crate) fn flow_listen(
+        &mut self,
+        song: &str,
+        watch: bool,
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<(), String> {
+        let listening =
+            hands::listen(&self.document, song, watch).map_err(|error| error.to_string())?;
+        let dirs = self.host.dirs.clone();
+        let epoch = crate::host::project_epoch();
+        spawn_long_in_project(
+            move || {
+                let mut last = ("", -1.0_f32);
+                listening.run(&dirs, &cancel, &mut |stage, fraction| {
+                    if stage != last.0 || fraction - last.1 >= 0.01 {
+                        last = (stage, fraction);
+                        on_ui_in_project(epoch, move |studio, _, _| {
+                            studio.handle(Msg::Flow(FlowMsg::Hearing(stage, fraction)));
+                        });
+                    }
+                })
+            },
+            |studio, _, _, heard| studio.handle(Msg::Flow(FlowMsg::Heard(heard))),
+        );
+        Ok(())
+    }
+
+    /// Lays the beat edit, in the place of the last one when nothing was
+    /// done since.
+    pub(crate) fn flow_lay(
+        &mut self,
+        song: &str,
+        beats: &[BeatInfo],
+        plan: &BeatPlan,
+        last: Option<Revision>,
+    ) -> bool {
+        if last == Some(self.document.revision()) {
+            self.undo();
+        }
+        let made = hands::lay_beats(&self.host.dirs, &self.document, song, beats, plan);
+        self.flow_made(made)
+    }
+
+    /// Where the playhead is in the song's file, when it is over the song.
+    pub(crate) fn flow_in_song(&self, song: &str) -> Option<f64> {
+        let clip = self.clip(song)?;
+        let at = f64::from(self.playhead);
+        (at >= doc_view::start_s(clip) && at <= doc_view::end_s(clip))
+            .then(|| doc_view::source_second(clip, at))
+    }
+
+    /// The one video Reverse Remap and smooth slow motion work on.
+    pub(crate) fn flow_video(&mut self) -> Option<String> {
+        let found = self.flow_videos(false).into_iter().next();
+        if found.is_none() {
+            self.notify(&t("studio.selectClipTimelineFirst"), true);
+        }
+        found
+    }
+
+    /// Points the clip there and back at the reversed copy: fast to slow,
+    /// then slow to fast backwards.
+    pub(super) fn flow_adopt_boomerang(
+        &mut self,
+        id: &str,
+        path: &std::path::Path,
+        start: f64,
+        covered: f64,
+    ) {
+        let [out, back, ..] = flow::graphs();
+        let made = hands::boomerang(
+            &self.document,
+            id,
+            &path.to_string_lossy(),
+            start,
+            covered,
+            &out,
+            &back,
+        );
+        self.flow_made(made);
+    }
+
+    /// Whether the clip shows a copy with more frames.
+    pub(crate) fn flow_is_smooth(&self, id: &str) -> bool {
+        self.clip(id).is_some_and(|clip| {
+            matches!(&clip.content, Content::Media(cut) if cut.enhanced.as_ref().is_some_and(|held| held.on))
+        })
+    }
+
+    /// Frames drawn between the clip's frames, or the plain clip again.
+    /// Whether a copy is being written.
+    pub(crate) fn flow_smooth(&mut self, id: &str) -> bool {
+        if self.flow_is_smooth(id) {
+            if let Some(item) = doc_view::parse(id) {
+                self.flow_apply(vec![Command::SetClipEnhanced { item, on: false }]);
+            }
+            return false;
+        }
+        let Some(project) = self
+            .session
+            .as_ref()
+            .map(|session| std::path::PathBuf::from(session.path()))
+        else {
+            return false;
+        };
+        let request = match hands::smoothing(&self.document, &project, id) {
+            Ok(request) => request,
+            Err(error) => {
+                self.notify(&error.to_string(), true);
+                return false;
+            }
+        };
+        let smoothers = Arc::clone(&self.host.smoothers);
+        let epoch = crate::host::project_epoch();
+        let id = id.to_owned();
+        spawn_long_in_project(
+            move || {
+                let mut last = -1.0_f32;
+                let result = smoothers.smooth(&request, &mut |fraction| {
+                    if fraction - last >= 0.01 {
+                        last = fraction;
+                        on_ui_in_project(epoch, move |studio, _, _| {
+                            studio.handle(Msg::Flow(FlowMsg::Smoothing(fraction)));
+                        });
+                    }
+                });
+                (id, request.start, request.duration, result)
+            },
+            |studio, _, _, (id, start, covered, result)| {
+                studio.handle(Msg::Flow(FlowMsg::Smoothed));
+                match result {
+                    Ok(path) => {
+                        let file = path.to_string_lossy().into_owned();
+                        let made = hands::use_smooth(&studio.document, &id, &file, start, covered);
+                        studio.flow_made(made);
+                    }
+                    Err(Halt::Cancelled) => {}
+                    Err(Halt::Failed(error)) => studio.notify(&error, true),
+                }
+            },
+        );
+        true
+    }
+
+    /// Asks the smoothing under way to stop.
+    pub(crate) fn flow_stop_smoothing(&self) {
+        self.host.smoothers.cancel();
+    }
+
+    /// Brings the clip's colour to the picture at `file`.
+    pub(crate) fn flow_match(&mut self, file: std::path::PathBuf) {
+        let Some(id) = self.flow_pictures(false).into_iter().next() else {
+            self.notify(&t("studio.selectClipTimelineFirst"), true);
+            return;
+        };
+        // An earlier match comes off first, or this one would be measured
+        // through it.
+        if let (Some(clip), Some(item)) = (self.clip(&id), doc_view::parse(&id)) {
+            let mut chain = doc_view::chain_owned(&clip.effects);
+            let held = chain.len();
+            chain.retain(|effect| effect.package != flow::MATCH);
+            if chain.len() != held {
+                self.flow_apply(vec![Command::UpdateClip {
+                    item,
+                    patch: effects(chain),
+                }]);
+            }
+        }
+        let Some((start, end)) = self
+            .clip(&id)
+            .map(|clip| (doc_view::start_s(clip), doc_view::end_s(clip)))
+        else {
+            return;
+        };
+        let Some((clips, settings)) = self.preview_clips() else {
+            return;
+        };
+        let now = f64::from(self.playhead);
+        let (wide, high) = self.output_size();
+        let width = (240 * wide / high.max(1)).clamp(16, 960) / 2 * 2;
+        let frame = doc_view::sequence(self.doc()).map(|sequence| sequence.frame.clone());
+        let (color_space, canvas) =
+            frame.map_or((concat_export::ColorSpace::Sdr, [0, 0, 0, 255]), |f| {
+                (
+                    concat_export::ColorSpace::of(&f.color),
+                    [f.canvas.r, f.canvas.g, f.canvas.b, f.canvas.a],
+                )
+            });
+        let spec = concat_host::preview::FrameSpec {
+            time: if now >= start && now < end {
+                now
+            } else {
+                (start + end) / 2.0
+            },
+            width,
+            height: 240,
+            moving: false,
+            proxy: false,
+            color_space,
+            canvas,
+            nearest: false,
+        };
+        let monitor = self.host.monitor.clone();
+        spawn_long_in_project(
+            move || -> Result<Link, String> {
+                let wanted = image::open(&file)
+                    .map_err(|error| error.to_string())?
+                    .into_rgba8();
+                let pixels = monitor.frame(clips, &settings, spec)?;
+                let shown = image::RgbaImage::from_raw(width, 240, pixels)
+                    .ok_or_else(|| "the frame came back the wrong size".to_owned())?;
+                Ok(flow::ColourStats::of(&shown).toward(&flow::ColourStats::of(&wanted)))
+            },
+            move |studio, _, _, made| match made {
+                Ok(link) => {
+                    let Some(clip) = studio.clip(&id) else {
+                        return;
+                    };
+                    // Under everything else, so a look on the clip is a
+                    // look on the colour it was brought to.
+                    let mut chain = doc_view::chain_owned(&clip.effects);
+                    chain.insert(0, effect_of(&link));
+                    if let Some(item) = doc_view::parse(&id) {
+                        studio.flow_apply(vec![Command::UpdateClip {
+                            item,
+                            patch: effects(chain),
+                        }]);
+                    }
+                }
+                Err(error) => studio.notify(&error, true),
+            },
+        );
+    }
+
+    /// The chain on the clip selected, as a preset would hold it.
+    pub(crate) fn flow_chain(&self) -> Vec<Link> {
+        self.selection
+            .first()
+            .and_then(|id| self.clip(id))
+            .map(|clip| {
+                doc_view::chain(&clip.effects)
+                    .into_iter()
+                    .filter(|effect| effect.enabled)
+                    .map(|effect| Link {
+                        id: effect.package.clone(),
+                        params: doc_view::plain_params(effect),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// What is on the timeline, in numbers, for a request in words.
+    pub(crate) fn flow_state(&self) -> serde_json::Value {
+        let all = doc_view::items(self.doc());
+        let count = |kind: Kind| {
+            all.iter()
+                .filter(|(_, item)| self.kind(item) == kind)
+                .count()
+        };
+        let (wide, high) = self.output_size();
+        let selected = self.selection.first().and_then(|id| self.clip(id));
+        serde_json::json!({
+            "frame": format!("{wide}x{high}"),
+            "seconds": doc_view::secs(doc_view::duration(self.doc())),
+            "videos": count(Kind::Video),
+            "pictures": count(Kind::Image),
+            "song": count(Kind::Audio) > 0,
+            "playhead": self.playhead,
+            "selected": selected.map(|clip| serde_json::json!({
+                "seconds": doc_view::len_s(clip),
+                "speed": doc_view::speed(clip),
+            })),
+            "effectsOnSelected": self.flow_chain().into_iter().map(|link| link.id).collect::<Vec<_>>(),
+        })
+    }
+
+    /// Reverses the clip, there and back for a Reverse Remap.
+    pub(crate) fn flow_reverse(&mut self, remap: bool) -> bool {
+        let Some(id) = self.flow_video() else {
+            return false;
+        };
+        self.reverse_into(&id, remap);
+        true
+    }
+
+    /// Whether the reversed copy still covers what the clip shows, or a
+    /// word that it does not.
+    pub(super) fn flow_still_covers(&mut self, id: &str, start: f64, covered: f64) -> bool {
+        let holds = self.clip(id).is_some_and(|clip| {
+            (doc_view::in_point_s(clip) - start).abs() < 1e-6
+                && (covered_seconds(clip) - covered).abs() < 1e-6
+        });
+        if !holds {
+            self.notify(&t("studio.clipChangedWhileBeing"), true);
+        }
+        holds
+    }
+
+    /// How far a reverse under way has got.
+    pub(crate) fn flow_reversing(&self) -> Option<f32> {
+        self.reverse_jobs.values().next().copied()
+    }
+}

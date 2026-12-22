@@ -74,6 +74,7 @@ mod consolidate;
 #[cfg(test)]
 mod copy_tests;
 mod edit;
+mod flow;
 mod gestures;
 mod inspector;
 mod keyboard;
@@ -894,6 +895,7 @@ pub struct Models {
     pub caption_rows: Rc<VecModel<crate::ui::CaptionRowData>>,
     /// The Transcript page's lines, the rows they were made from and the
     /// laying out they are of.
+    pub flow: crate::panes::flow::FlowModels,
     pub transcript_lines: Rc<VecModel<crate::ui::TranscriptLineData>>,
     pub transcript_shorts: Rc<VecModel<crate::ui::TranscriptShortData>>,
     pub transcript_rows: RefCell<(u64, Vec<crate::panes::transcript::Row>)>,
@@ -976,6 +978,7 @@ impl Models {
             font_matches: Rc::new(VecModel::default()),
             caption_cards: Rc::new(VecModel::default()),
             caption_rows: Rc::new(VecModel::default()),
+            flow: crate::panes::flow::FlowModels::default(),
             transcript_lines: Rc::new(VecModel::default()),
             transcript_shorts: Rc::new(VecModel::default()),
             transcript_rows: RefCell::default(),
@@ -1358,6 +1361,7 @@ pub struct Studio {
     pub captions: crate::panes::captions::CaptionsPane,
     /// The library's Transcript page.
     pub transcript: crate::panes::transcript::TranscriptPane,
+    pub flow: crate::panes::flow::FlowPane,
     pub speech: crate::panes::speech::SpeechPane,
     /// The library's Audio page: the user's own sounds.
     pub sounds: crate::panes::sounds::SoundsPane,
@@ -1628,6 +1632,19 @@ fn bundled_card(id: &str) -> Option<slint::Image> {
     ))
 }
 
+/// One frame of the moving picture the phone's library shows for `id`, for
+/// a package that ships no still: well into it, where most effects are at
+/// their strongest.
+fn reel_card(id: &str) -> Option<slint::Image> {
+    let reel = crate::flow::reel(id)?;
+    let side = reel.height();
+    let frames = (reel.width() / side.max(1)).max(1);
+    let still = image::imageops::crop_imm(&reel, side * (frames / 3), 0, side, side).to_image();
+    Some(slint::Image::from_rgba8(
+        slint::SharedPixelBuffer::clone_from_slice(still.as_raw(), side, side),
+    ))
+}
+
 /// The card a package shows on a shelf: an author's own still from the
 /// package's folder, else the card drawn for it by its own shader, else the
 /// one it shipped with; read once and kept.
@@ -1647,6 +1664,7 @@ fn package_art(
                 .and_then(|folder| image_at(&folder.join("preview.png")))
                 .or_else(|| image_at(card_paths.get(id)?))
                 .or_else(|| bundled_card(id))
+                .or_else(|| reel_card(id))
                 .unwrap_or_default()
         })
         .clone()
@@ -3143,6 +3161,7 @@ impl Studio {
             project_sheet: crate::panes::project::ProjectPane::default(),
             captions: crate::panes::captions::CaptionsPane::default(),
             transcript: crate::panes::transcript::TranscriptPane::default(),
+            flow: crate::panes::flow::FlowPane::open(&host.dirs),
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),
             sounds: crate::panes::sounds::SoundsPane::open(&host.dirs),
             source: None,
@@ -3491,6 +3510,11 @@ mod tests {
     fn every_built_in_picture_package_ships_a_card() {
         for package in concat_effects::Catalogue::builtin().packages() {
             if !package.kind().is_visual() || package.id() == super::ADJUST_ID {
+                continue;
+            }
+            // The app's own come with the phone's moving pictures.
+            if package.id().starts_with("overflow.") {
+                assert!(super::reel_card(package.id()).is_some(), "{}", package.id());
                 continue;
             }
             let card = super::bundled_card(package.id())

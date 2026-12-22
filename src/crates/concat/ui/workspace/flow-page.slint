@@ -1,0 +1,872 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Zakk Media
+
+// The library's OverFlow page: presets, an edit to the beat, the cutout,
+// Time Remap, and asking for an edit in words. One global holds what it
+// shows and the four things it can say; see `panes::flow` for what each
+// name does.
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Button, CopyChip, Field, Progress } from "../primitives/modal.slint";
+import { SegmentedControl } from "../primitives/segmented-control.slint";
+import { Note, Param, SearchField, Subhead, SwitchRow } from "../inspector/controls.slint";
+import { PaneScroll } from "pane.slint";
+
+/// A card with a picture: the frames of it side by side, each a square.
+export struct FlowCard {
+    id: string,
+    name: string,
+    art: image,
+    on: bool,
+}
+
+/// A choice among a few.
+export struct FlowChip {
+    id: string,
+    label: string,
+    on: bool,
+}
+
+export global Flow {
+    callback shown(on: bool);
+    /// Something done to a choice, by name.
+    callback act(what: string, id: string);
+    callback set(what: string, value: float);
+    callback typed(what: string, text: string);
+    /// The system's picker, for a picture to take the colour of.
+    callback match-picture();
+
+    // presets
+    in property <[FlowChip]> categories;
+    in property <[FlowCard]> presets;
+    in property <string> to: "clip";
+    in property <bool> own-shelf;
+    in property <string> query;
+    in property <string> name;
+    in property <string> pasted;
+    /// The picked preset as text, when it is one of the person's own.
+    in property <string> sent;
+
+    // the edit to the beat
+    in property <[FlowChip]> songs;
+    in property <[FlowCard]> styles;
+    in property <[FlowChip]> lengths;
+    in property <[FlowChip]> paces;
+    in property <[FlowChip]> hits;
+    in property <[FlowChip]> strong;
+    in property <[FlowChip]> transitions;
+    in property <[FlowChip]> looks-on;
+    in property <float> velocity;
+    in property <float> density;
+    in property <float> strength: 100;
+    in property <bool> smart;
+    in property <bool> fill;
+    in property <bool> lead;
+    in property <bool> calm;
+    in property <bool> own-style;
+    in property <bool> drop-by-hand;
+    in property <string> drop-note;
+    in property <bool> hearing;
+    in property <string> hearing-note;
+    in property <float> hearing-done;
+
+    // the cutout
+    in property <bool> object;
+    in property <bool> everywhere;
+    in property <[FlowCard]> looks;
+    in property <[FlowChip]> behind;
+    in property <bool> cutting;
+    in property <string> cutting-note;
+    in property <float> cutting-done;
+    in property <bool> background-off;
+
+    // Time Remap
+    in property <bool> smooth;
+    in property <bool> smoothing;
+    in property <string> smoothing-note;
+    in property <float> smoothing-done;
+    in property <bool> reversing;
+    in property <float> reversing-done;
+
+    // in words
+    in property <bool> answering;
+    in property <string> who;
+    in property <[FlowChip]> providers;
+    in property <[FlowChip]> models;
+    in property <bool> connecting;
+    in property <string> connecting-who;
+    in property <bool> connecting-other;
+    in property <bool> has-site;
+    in property <string> key;
+    in property <string> address;
+    in property <bool> checking;
+    in property <string> request;
+    in property <bool> busy;
+    in property <string> thinking;
+    in property <string> said;
+    in property <string> error;
+}
+
+// Choices in as many columns as fit.
+component Chips inherits Rectangle {
+    in property <[FlowChip]> items;
+    in property <length> least: 84px;
+    callback picked(id: string);
+
+    property <length> gap: 6px;
+    property <int> columns: Math.max(1, Math.floor((self.width - 2 * Theme.pad + root.gap) / (root.least + root.gap)));
+    property <length> w: (self.width - 2 * Theme.pad - (root.columns - 1) * root.gap) / root.columns;
+    height: Math.ceil(root.items.length / root.columns) * 32px - 6px;
+
+    for item[i] in root.items: Rectangle {
+        x: Theme.pad + Math.mod(i, root.columns) * (root.w + root.gap);
+        y: Math.floor(i / root.columns) * 32px;
+        width: root.w;
+        height: 26px;
+        border-radius: Theme.r-sm;
+        background: item.on ? Theme.accent-soft : touch.has-hover ? Theme.field-hover : Theme.field;
+        border-width: item.on ? 1px : 0px;
+        border-color: Theme.accent;
+
+        Text {
+            x: 6px;
+            width: parent.width - 12px;
+            height: parent.height;
+            text: item.label;
+            color: item.on ? Theme.fg : Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.picked(item.id); }
+        }
+    }
+}
+
+// Cards in as many columns as fit. The one under the pointer moves.
+component Cards inherits Rectangle {
+    in property <[FlowCard]> items;
+    in property <length> least: 92px;
+    callback picked(id: string);
+
+    property <length> gap: 8px;
+    property <int> columns: Math.max(2, Math.floor((self.width - 2 * Theme.pad + root.gap) / (root.least + root.gap)));
+    property <length> w: (self.width - 2 * Theme.pad - (root.columns - 1) * root.gap) / root.columns;
+    property <length> h: root.w + 22px;
+    height: Math.max(0px, Math.ceil(root.items.length / root.columns) * (root.h + root.gap) - root.gap);
+
+    for item[i] in root.items: Rectangle {
+        property <int> side: item.art.height;
+        property <int> frames: Math.max(1, Math.floor(item.art.width / Math.max(1, self.side)));
+        // The clock is read only under the pointer: read at all, it has
+        // the window drawn on every frame.
+        property <int> frame: touch.has-hover
+            ? Math.mod(Math.floor(animation-tick() / 90ms), self.frames)
+            : Math.floor(self.frames / 3);
+
+        x: Theme.pad + Math.mod(i, root.columns) * (root.w + root.gap);
+        y: Math.floor(i / root.columns) * (root.h + root.gap);
+        width: root.w;
+        height: root.h;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.width;
+            border-radius: Theme.r;
+            background: Theme.well;
+            clip: true;
+
+            Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                source: item.art;
+                source-clip-x: frame * side;
+                source-clip-y: 0;
+                source-clip-width: side;
+                source-clip-height: side;
+                image-fit: cover;
+            }
+
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                border-radius: Theme.r;
+                border-width: item.on ? 2px : touch.has-hover ? 1px : 0px;
+                border-color: item.on ? Theme.accent : Theme.line-strong;
+            }
+        }
+
+        Text {
+            x: 0;
+            y: parent.width + 4px;
+            width: parent.width;
+            height: 16px;
+            text: item.name;
+            color: item.on || touch.has-hover ? Theme.fg : Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.picked(item.id); }
+        }
+    }
+}
+
+component Head inherits Text {
+    color: Theme.fg;
+    font-size: Theme.fs;
+    font-weight: 600;
+    vertical-alignment: center;
+    height: 18px;
+    x: Theme.pad;
+}
+
+component Row inherits HorizontalLayout {
+    padding-left: Theme.pad;
+    padding-right: Theme.pad;
+    spacing: 6px;
+}
+
+// A job under way: what, how far, and a way to stop it.
+component Job inherits VerticalLayout {
+    in property <string> note;
+    in property <float> done;
+    in property <bool> can-stop: true;
+    callback stop();
+
+    padding-left: Theme.pad;
+    padding-right: Theme.pad;
+    spacing: 6px;
+
+    Text {
+        text: root.note;
+        color: Theme.fg-muted;
+        font-size: Theme.fs;
+        wrap: word-wrap;
+    }
+    Progress { value: root.done; live: true; }
+    if root.can-stop: Button {
+        label: I18n.t("common.cancel");
+        clicked => { root.stop(); }
+    }
+}
+
+// A speed graph as a button: how fast, over the clip.
+component Graph inherits Rectangle {
+    in property <string> line;
+    callback clicked();
+
+    height: 54px;
+    horizontal-stretch: 1;
+    border-radius: Theme.r;
+    background: touch.has-hover ? Theme.field-hover : Theme.field;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.accent : Theme.line;
+
+    Path {
+        x: 8px;
+        y: 10px;
+        width: parent.width - 16px;
+        height: parent.height - 20px;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: root.line;
+        stroke: Theme.accent;
+        stroke-width: 2px;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PresetsPage inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 16px;
+    spacing: 10px;
+
+    Row {
+        SearchField {
+            horizontal-stretch: 1;
+            placeholder: I18n.t("phoneLibrary.search");
+            edited(text) => { Flow.typed("query", text); }
+        }
+    }
+    Row {
+        SegmentedControl {
+            options: [
+                I18n.t("phoneLibrary.toClip"),
+                I18n.t("phoneHits.allClips"),
+                I18n.t("phoneLibrary.asLayer"),
+            ];
+            current: Flow.to == "all" ? 1 : Flow.to == "layer" ? 2 : 0;
+            changed(at) => { Flow.act("to", at == 1 ? "all" : at == 2 ? "layer" : "clip"); }
+        }
+    }
+    Chips {
+        items: Flow.categories;
+        picked(id) => { Flow.act("category", id); }
+    }
+    Cards {
+        items: Flow.presets;
+        picked(id) => { Flow.act("preset", id); }
+    }
+
+    if Flow.own-shelf: VerticalLayout {
+        spacing: 8px;
+        if Flow.sent != "": Row {
+            VerticalLayout {
+                alignment: center;
+                CopyChip { text: Flow.sent; }
+            }
+            Text {
+                text: I18n.t("phoneFlow.sendNote");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+            }
+            Button {
+                label: I18n.t("common.delete");
+                danger: true;
+                clicked => { Flow.act("remove-preset", ""); }
+            }
+        }
+        Row {
+            Field {
+                value: Flow.name;
+                placeholder: I18n.t("phoneFlow.presetName");
+                edited(text) => { Flow.typed("name", text); }
+            }
+            Button {
+                label: I18n.t("phoneLibrary.savePreset");
+                enabled: Flow.name != "";
+                clicked => { Flow.act("save-preset", ""); }
+            }
+        }
+        Row {
+            Field {
+                value: Flow.pasted;
+                placeholder: "OVERFLOW-PRESET:…";
+                technical: true;
+                edited(text) => { Flow.typed("pasted", text); }
+            }
+            Button {
+                label: I18n.t("phoneLibrary.paste");
+                enabled: Flow.pasted != "";
+                clicked => { Flow.act("take-preset", ""); }
+            }
+        }
+    }
+
+    Row {
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            glyph: Glyph.pipette;
+            label: I18n.t("phoneColour.match");
+            clicked => { Flow.match-picture(); }
+        }
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            glyph: Glyph.reset;
+            label: I18n.t("phoneFlow.clearEffects");
+            clicked => { Flow.act("clear", ""); }
+        }
+    }
+    Note { text: I18n.t("phoneColour.matchNote"); }
+}
+
+component BeatPage inherits VerticalLayout {
+    property <bool> fine;
+
+    padding-top: 10px;
+    padding-bottom: 16px;
+    spacing: 10px;
+
+    if Flow.songs.length == 0: Note { text: I18n.t("phoneBeats.needSong"); }
+    if Flow.songs.length > 1: Chips {
+        items: Flow.songs;
+        least: 150px;
+        picked(id) => { Flow.act("song", id); }
+    }
+    Cards {
+        items: Flow.styles;
+        picked(id) => { Flow.act("style", id); }
+    }
+
+    if Flow.hearing: Job {
+        note: Flow.hearing-note;
+        done: Flow.hearing-done;
+        stop => { Flow.act("stop-hearing", ""); }
+    }
+    if !Flow.hearing: Row {
+        Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.sparkle;
+            label: I18n.t("phoneBeats.make");
+            enabled: Flow.songs.length > 0;
+            clicked => { Flow.act("make", ""); }
+        }
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            label: I18n.t("phoneBeats.shuffle");
+            enabled: Flow.songs.length > 0;
+            clicked => { Flow.act("shuffle", ""); }
+        }
+    }
+
+    Head { text: I18n.t("phoneBeats.length"); }
+    Chips {
+        items: Flow.lengths;
+        least: 64px;
+        picked(id) => { Flow.act("length", id); }
+    }
+    Head { text: I18n.t("phoneBeats.pace"); }
+    Chips {
+        items: Flow.paces;
+        picked(id) => { Flow.act("pace", id); }
+    }
+    Param {
+        label: "Velocity";
+        rail: true;
+        value: Flow.velocity;
+        minimum: 0;
+        maximum: 100;
+        default-value: 75;
+        changed(v) => { Flow.set("velocity", v); }
+    }
+    Param {
+        label: I18n.t("phoneHits.strength");
+        rail: true;
+        value: Flow.strength;
+        minimum: 0;
+        maximum: 150;
+        default-value: 100;
+        changed(v) => { Flow.set("strength", v); }
+    }
+    Param {
+        label: I18n.t("phoneBeats.density");
+        rail: true;
+        value: Flow.density;
+        minimum: 0;
+        maximum: 100;
+        default-value: 100;
+        changed(v) => { Flow.set("density", v); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneBeats.smart");
+        checked: Flow.smart;
+        toggled => { Flow.act("smart", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneBeats.fill");
+        checked: Flow.fill;
+        toggled => { Flow.act("fill", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneBeats.buildUp");
+        checked: Flow.calm;
+        toggled => { Flow.act("calm", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneBeats.leadToDrop");
+        checked: Flow.lead;
+        toggled => { Flow.act("lead", ""); }
+    }
+    Row {
+        Text {
+            horizontal-stretch: 1;
+            text: Flow.drop-note;
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        Button {
+            label: I18n.t("phoneBeats.dropHere");
+            clicked => { Flow.act("drop-here", ""); }
+        }
+        if Flow.drop-by-hand: Button {
+            label: I18n.t("phoneBeats.auto");
+            clicked => { Flow.act("drop-auto", ""); }
+        }
+    }
+
+    Row {
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            ghost: true;
+            glyph: root.fine ? Glyph.chevron-down : Glyph.chevron-right;
+            label: I18n.t("phoneBeats.fine");
+            clicked => { root.fine = !root.fine; }
+        }
+    }
+    if root.fine: VerticalLayout {
+        spacing: 10px;
+        Head { text: I18n.t("phoneBeats.ordinary"); }
+        Chips { items: Flow.hits; picked(id) => { Flow.act("hits", id); } }
+        Head { text: I18n.t("phoneBeats.strong"); }
+        Chips { items: Flow.strong; picked(id) => { Flow.act("strong", id); } }
+        Head { text: I18n.t("mediaPane.transitions"); }
+        Chips { items: Flow.transitions; picked(id) => { Flow.act("transitions", id); } }
+        Head { text: I18n.t("phoneBeats.look"); }
+        Chips { items: Flow.looks-on; picked(id) => { Flow.act("look", id); } }
+        Row {
+            Field {
+                value: Flow.name;
+                placeholder: I18n.t("phoneFlow.styleName");
+                edited(text) => { Flow.typed("name", text); }
+            }
+            Button {
+                label: I18n.t("phoneFlow.save");
+                enabled: Flow.name != "";
+                clicked => { Flow.act("save-style", ""); }
+            }
+            if Flow.own-style: Button {
+                label: I18n.t("common.delete");
+                danger: true;
+                clicked => { Flow.act("remove-style", ""); }
+            }
+        }
+    }
+}
+
+component CutoutPage inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 16px;
+    spacing: 10px;
+
+    Row {
+        SegmentedControl {
+            options: [I18n.t("phoneCutout.person"), I18n.t("phoneCutout.object")];
+            current: Flow.object ? 1 : 0;
+            changed(at) => { Flow.act("subject", at == 1 ? "object" : "person"); }
+        }
+    }
+    if Flow.object: Note { text: I18n.t("phoneCutout.slow"); }
+    if !Flow.object: Note { text: I18n.t("phoneCutout.note"); }
+    SwitchRow {
+        label: I18n.t("phoneHits.allClips");
+        checked: Flow.everywhere;
+        toggled => { Flow.act("everywhere", ""); }
+    }
+    Cards {
+        items: Flow.looks;
+        picked(id) => { Flow.act("cutout-look", id); }
+    }
+    Head { text: I18n.t("phoneCutout.behind"); }
+    Chips {
+        items: Flow.behind;
+        picked(id) => { Flow.act("behind", id); }
+    }
+    if Flow.cutting: Job {
+        note: Flow.cutting-note;
+        done: Flow.cutting-done;
+        stop => { Flow.act("stop-cutting", ""); }
+    }
+    Row {
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            primary: true;
+            label: I18n.t("phoneCutout.go");
+            clicked => { Flow.act("cut-out", ""); }
+        }
+    }
+    Row {
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            label: Flow.background-off ? I18n.t("phoneCutout.giveBack") : I18n.t("phoneCutout.onlyRemove");
+            clicked => { Flow.act("only-remove", ""); }
+        }
+    }
+}
+
+component RemapPage inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 16px;
+    spacing: 10px;
+
+    // Up is fast. Drawn as they play: flat where they start and end.
+    Row {
+        Graph { line: "M 0 8 C 45 8 55 92 100 92"; clicked => { Flow.act("graph", "0"); } }
+        Graph { line: "M 0 92 C 45 92 55 8 100 8"; clicked => { Flow.act("graph", "1"); } }
+        Graph { line: "M 0 8 C 22 8 28 92 50 92 C 72 92 78 8 100 8"; clicked => { Flow.act("graph", "2"); } }
+    }
+    Row {
+        Graph { line: "M 0 92 C 22 92 28 8 50 8 C 72 8 78 92 100 92"; clicked => { Flow.act("graph", "3"); } }
+        Graph { line: "M 0 50 L 100 50"; clicked => { Flow.act("graph", "4"); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    SwitchRow {
+        label: I18n.t("phoneHits.allClips");
+        checked: Flow.everywhere;
+        toggled => { Flow.act("everywhere", ""); }
+    }
+    Note { text: I18n.t("phoneFlow.remapNote"); }
+
+    if Flow.reversing: Job {
+        note: I18n.t("common.reverse");
+        done: Flow.reversing-done;
+        can-stop: false;
+    }
+    if !Flow.reversing: Row {
+        Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.reverse;
+            label: "Reverse Remap";
+            clicked => { Flow.act("reverse-remap", ""); }
+        }
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            label: I18n.t("common.reverse");
+            clicked => { Flow.act("reverse", ""); }
+        }
+    }
+
+    if Flow.smoothing: Job {
+        note: Flow.smoothing-note;
+        done: Flow.smoothing-done;
+        stop => { Flow.act("stop-smoothing", ""); }
+    }
+    if !Flow.smoothing: SwitchRow {
+        label: I18n.t("phoneRemap.smooth");
+        checked: Flow.smooth;
+        toggled => { Flow.act("smooth", ""); }
+    }
+    Note { text: I18n.t("phoneRemap.smoothNote"); }
+}
+
+component WordsPage inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 16px;
+    spacing: 10px;
+
+    if Flow.answering: VerticalLayout {
+        spacing: 8px;
+        Rectangle {
+            height: 92px;
+            Rectangle {
+                x: Theme.pad;
+                width: parent.width - 2 * Theme.pad;
+                border-radius: Theme.r;
+                background: Theme.field;
+                border-width: 1px;
+                border-color: input.has-focus ? Theme.accent : Theme.line;
+                clip: true;
+
+                TouchArea {
+                    mouse-cursor: text;
+                    clicked => { input.focus(); }
+                }
+                input := TextInput {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    height: parent.height - 16px;
+                    text: Flow.request;
+                    wrap: word-wrap;
+                    single-line: false;
+                    color: Theme.fg;
+                    font-size: Theme.fs-prose;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: Theme.on-accent;
+                    edited => { Flow.typed("request", self.text); }
+                    key-pressed(event) => {
+                        if (event.text == Key.Return && !event.modifiers.shift) {
+                            Flow.act("ask", "");
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+                if input.text == "": Text {
+                    x: 10px;
+                    y: 8px;
+                    width: parent.width - 20px;
+                    text: I18n.t("phoneAi.example");
+                    color: Theme.fg-dim;
+                    font-size: Theme.fs-prose;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        Row {
+            Button {
+                horizontal-stretch: 1;
+                block: true;
+                large: true;
+                primary: true;
+                glyph: Glyph.sparkle;
+                label: Flow.busy ? Flow.thinking : I18n.t("phoneFlow.ask");
+                enabled: !Flow.busy;
+                clicked => { Flow.act("ask", ""); }
+            }
+        }
+        if Flow.hearing: Job {
+            note: Flow.hearing-note;
+            done: Flow.hearing-done;
+            stop => { Flow.act("stop-hearing", ""); }
+        }
+        if Flow.said != "": Note { text: Flow.said; }
+        Note { text: I18n.t("phoneAi.note"); }
+    }
+
+    if !Flow.answering: Note { text: I18n.t("phoneAi.connectNote"); }
+    if Flow.error != "": Rectangle {
+        height: words.preferred-height;
+        words := Text {
+            x: Theme.pad;
+            width: parent.width - 2 * Theme.pad;
+            text: Flow.error;
+            color: Theme.danger;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+        }
+    }
+
+    Head { text: I18n.t("phoneSettings.ai"); }
+    Chips {
+        items: Flow.providers;
+        least: 100px;
+        picked(id) => { Flow.act("provider", id); }
+    }
+    if Flow.connecting: VerticalLayout {
+        spacing: 8px;
+        if Flow.connecting-other: Row {
+            Field {
+                value: Flow.address;
+                technical: true;
+                placeholder: I18n.t("phoneAi.address");
+                edited(text) => { Flow.typed("address", text); }
+            }
+        }
+        Row {
+            Field {
+                value: Flow.key;
+                secret: true;
+                technical: true;
+                placeholder: I18n.t1("phoneFlow.keyOf", Flow.connecting-who);
+                edited(text) => { Flow.typed("key", text); }
+            }
+            Button {
+                primary: true;
+                label: Flow.checking ? I18n.t("phoneAi.checking") : I18n.t("phoneAi.keepKey");
+                enabled: Flow.key != "" && !Flow.checking;
+                clicked => { Flow.act("keep-key", ""); }
+            }
+        }
+        Row {
+            if Flow.has-site: Button {
+                label: I18n.t("phoneAi.getKey");
+                clicked => { Flow.act("site", ""); }
+            }
+            Button {
+                ghost: true;
+                label: I18n.t("common.cancel");
+                clicked => { Flow.act("connect", ""); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Note { text: I18n.t("phoneFlow.keyNote"); }
+    }
+    if Flow.answering && !Flow.connecting: VerticalLayout {
+        spacing: 10px;
+        Head { text: I18n.t("phoneFlow.model"); }
+        Chips {
+            items: Flow.models;
+            least: 140px;
+            picked(id) => { Flow.act("model", id); }
+        }
+        Row {
+            Button {
+                label: I18n.t("phoneAi.disconnect");
+                danger: true;
+                clicked => { Flow.act("disconnect", ""); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+
+export component FlowPage inherits Rectangle {
+    property <int> page;
+
+    init => { Flow.shown(true); }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 44px;
+        HorizontalLayout {
+            padding: 8px;
+            SegmentedControl {
+                tabs: true;
+                options: [
+                    I18n.t("phoneLibrary.presets"),
+                    I18n.t("phoneFlow.beat"),
+                    I18n.t("phoneCutout.title"),
+                    "Time Remap",
+                    I18n.t("phoneAi.title"),
+                ];
+                current: root.page;
+                changed(at) => { root.page = at; }
+            }
+        }
+    }
+
+    // A page each, so turning to one starts it at its top.
+    if root.page == 0: PaneScroll {
+        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+        PresetsPage { }
+    }
+    if root.page == 1: PaneScroll {
+        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+        BeatPage { }
+    }
+    if root.page == 2: PaneScroll {
+        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+        CutoutPage { }
+    }
+    if root.page == 3: PaneScroll {
+        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+        RemapPage { }
+    }
+    if root.page == 4: PaneScroll {
+        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+        WordsPage { }
+    }
+}

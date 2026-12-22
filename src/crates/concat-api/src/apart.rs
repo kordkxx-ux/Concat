@@ -110,7 +110,7 @@ impl Api {
 }
 
 /// The whole of it as one command.
-fn apart(
+pub(crate) fn apart(
     document: &Document<dm::Model>,
     clip_ids: &[String],
     subject: wire::Subject,

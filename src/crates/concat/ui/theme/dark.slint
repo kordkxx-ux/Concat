@@ -127,8 +127,7 @@ export global Dark {
     // every activated tool, and both are the accent.
     //
     // Six to choose from, and Settings › Appearance picks one. The first,
-        { accent: #b49bff, hover: #c6b0ff, soft: #b49bff33, on: #1d0f3d },   // violet
-    // lime, is the default. Each is legible against near-black and
+    // violet, is the default. Each is legible against near-black and
     // near-white alike, which is what a selection has to be: it lands on
     // whatever happens to be underneath it. What sits *on* them therefore
     // has to be dark ink, and is fixed with it: `on` is a deep shade of the
@@ -137,6 +136,7 @@ export global Dark {
     // The same order as `light.slint` and as `accent-names` in theme.slint,
     // which is where each one's name lives.
     out property <[Accent]> accents: [
+        { accent: #b49bff, hover: #c6b0ff, soft: #b49bff33, on: #1d0f3d },   // violet
         { accent: #cbf53f, hover: #d9ff63, soft: #cbf53f33, on: #15220a },   // lime
         { accent: #5fb8ff, hover: #82c9ff, soft: #5fb8ff33, on: #061c33 },   // sky
         { accent: #ff6fa3, hover: #ff8fb8, soft: #ff6fa333, on: #38091c },   // rose

@@ -1,0 +1,617 @@
+[
+ {
+  "name": "Velocity",
+  "card": "overflow.shake-in",
+  "pace": "beat",
+  "velocity": 85.0,
+  "density": 40.0,
+  "hits": [
+   {
+    "package": "overflow.shake-in",
+    "params": {
+     "amount": 35.0,
+     "vary": 60.0
+    }
+   }
+  ],
+  "strong": [
+   {
+    "package": "overflow.shake-in",
+    "params": {
+     "amount": 65.0,
+     "vary": 100.0
+    }
+   },
+   {
+    "package": "overflow.cut-hit",
+    "params": {
+     "amount": 60.0
+    }
+   }
+  ],
+  "transitions": [
+   {
+    "package": "overflow.smash-cut",
+    "params": {}
+   }
+  ],
+  "look": [
+   {
+    "package": "overflow.edit-sharp",
+    "params": {
+     "amount": 35.0
+    }
+   }
+  ],
+  "dropHit": {
+   "package": "overflow.spin-in",
+   "params": {
+    "amount": 100.0
+   }
+  },
+  "buildUp": true,
+  "curve": [
+   {
+    "at": 0.0,
+    "speed": 2.6,
+    "slope": 0.0
+   },
+   {
+    "at": 0.5,
+    "speed": 0.18,
+    "slope": 0.0
+   },
+   {
+    "at": 1.0,
+    "speed": 2.6,
+    "slope": 0.0
+   }
+  ]
+ },
+ {
+  "name": "Strips",
+  "card": "overflow.strips-cut",
+  "pace": "beat",
+  "velocity": 80.0,
+  "density": 60.0,
+  "hits": [
+   {
+    "package": "overflow.stretch-frame",
+    "params": {
+     "amount": 45.0
+    }
+   },
+   {
+    "package": "overflow.shake-in",
+    "params": {
+     "amount": 45.0,
+     "vary": 100.0
+    }
+   }
+  ],
+  "strong": [
+   {
+    "package": "overflow.grid",
+    "params": {
+     "amount": 100.0,
+     "count": 3.0
+    }
+   },
+   {
+    "package": "overflow.spin-in",
+    "params": {
+     "amount": 90.0
+    }
+   }
+  ],
+  "transitions": [
+   {
+    "package": "overflow.strips-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.lens-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.spin-cut",
+    "params": {}
+   }
+  ],
+  "look": [],
+  "dropHit": {
+   "package": "overflow.blink",
+   "params": {
+    "amount": 100.0,
+    "times": 2.0
+   }
+  },
+  "buildUp": true,
+  "curve": [
+   {
+    "at": 0.0,
+    "speed": 2.6,
+    "slope": 0.0
+   },
+   {
+    "at": 0.5,
+    "speed": 0.18,
+    "slope": 0.0
+   },
+   {
+    "at": 1.0,
+    "speed": 2.6,
+    "slope": 0.0
+   }
+  ]
+ },
+ {
+  "name": "Glitch",
+  "card": "overflow.block-glitch",
+  "pace": "beat",
+  "velocity": 70.0,
+  "density": 80.0,
+  "hits": [
+   {
+    "package": "overflow.slice-shift",
+    "params": {
+     "amount": 60.0
+    }
+   },
+   {
+    "package": "overflow.colour-hit",
+    "params": {
+     "amount": 60.0
+    }
+   },
+   {
+    "package": "overflow.twitch",
+    "params": {
+     "amount": 60.0
+    }
+   },
+   {
+    "package": "overflow.stretch-frame",
+    "params": {
+     "amount": 40.0
+    }
+   }
+  ],
+  "strong": [
+   {
+    "package": "overflow.block-glitch",
+    "params": {
+     "amount": 65.0,
+     "settle": 8.0
+    }
+   },
+   {
+    "package": "overflow.negative-flash",
+    "params": {
+     "amount": 80.0
+    }
+   },
+   {
+    "package": "overflow.grid",
+    "params": {
+     "amount": 100.0
+    }
+   }
+  ],
+  "transitions": [
+   {
+    "package": "overflow.strips-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.smash-cut",
+    "params": {}
+   }
+  ],
+  "look": [],
+  "dropHit": {
+   "package": "overflow.blink",
+   "params": {
+    "amount": 100.0,
+    "times": 3.0
+   }
+  },
+  "buildUp": true,
+  "curve": [
+   {
+    "at": 0.0,
+    "speed": 2.6,
+    "slope": 0.0
+   },
+   {
+    "at": 0.5,
+    "speed": 0.18,
+    "slope": 0.0
+   },
+   {
+    "at": 1.0,
+    "speed": 2.6,
+    "slope": 0.0
+   }
+  ]
+ },
+ {
+  "name": "Dream",
+  "card": "overflow.dream-glow",
+  "pace": "beat",
+  "velocity": 85.0,
+  "density": 50.0,
+  "hits": [
+   {
+    "package": "overflow.shake-in",
+    "params": {
+     "amount": 40.0,
+     "vary": 100.0
+    }
+   }
+  ],
+  "strong": [
+   {
+    "package": "overflow.shake-in",
+    "params": {
+     "amount": 75.0,
+     "vary": 100.0
+    }
+   },
+   {
+    "package": "overflow.spin-in",
+    "params": {
+     "amount": 60.0
+    }
+   }
+  ],
+  "transitions": [
+   {
+    "package": "overflow.spin-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.lens-cut",
+    "params": {}
+   }
+  ],
+  "look": [
+   {
+    "package": "overflow.dream-glow",
+    "params": {
+     "amount": 50.0
+    }
+   }
+  ],
+  "dropHit": {
+   "package": "overflow.spin-in",
+   "params": {
+    "amount": 100.0
+   }
+  },
+  "buildUp": true,
+  "curve": [
+   {
+    "at": 0.0,
+    "speed": 2.6,
+    "slope": 0.0
+   },
+   {
+    "at": 0.5,
+    "speed": 0.18,
+    "slope": 0.0
+   },
+   {
+    "at": 1.0,
+    "speed": 2.6,
+    "slope": 0.0
+   }
+  ]
+ },
+ {
+  "name": "Manga",
+  "card": "overflow.manga-ink",
+  "pace": "beat",
+  "velocity": 70.0,
+  "density": 60.0,
+  "hits": [
+   {
+    "package": "overflow.twitch",
+    "params": {
+     "amount": 55.0
+    }
+   },
+   {
+    "package": "overflow.shake-in",
+    "params": {
+     "amount": 50.0,
+     "vary": 100.0
+    }
+   }
+  ],
+  "strong": [
+   {
+    "package": "overflow.negative-flash",
+    "params": {
+     "amount": 100.0
+    }
+   },
+   {
+    "package": "overflow.grid",
+    "params": {
+     "amount": 100.0,
+     "count": 2.0
+    }
+   }
+  ],
+  "transitions": [
+   {
+    "package": "overflow.strips-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.smash-cut",
+    "params": {}
+   }
+  ],
+  "look": [
+   {
+    "package": "overflow.manga-ink",
+    "params": {
+     "amount": 90.0
+    }
+   }
+  ],
+  "dropHit": {
+   "package": "overflow.blink",
+   "params": {
+    "amount": 100.0,
+    "times": 2.0,
+    "look": 1.0
+   }
+  },
+  "buildUp": true,
+  "curve": [
+   {
+    "at": 0.0,
+    "speed": 2.6,
+    "slope": 0.0
+   },
+   {
+    "at": 0.5,
+    "speed": 0.18,
+    "slope": 0.0
+   },
+   {
+    "at": 1.0,
+    "speed": 2.6,
+    "slope": 0.0
+   }
+  ]
+ },
+ {
+  "name": "3D",
+  "card": "overflow.cube",
+  "pace": "second",
+  "velocity": 65.0,
+  "density": 40.0,
+  "hits": [
+   {
+    "package": "overflow.shake-in",
+    "params": {
+     "amount": 45.0,
+     "vary": 100.0
+    }
+   }
+  ],
+  "strong": [
+   {
+    "package": "overflow.card",
+    "params": {
+     "amount": 100.0
+    }
+   },
+   {
+    "package": "overflow.cube",
+    "params": {
+     "amount": 100.0
+    }
+   }
+  ],
+  "transitions": [
+   {
+    "package": "overflow.flip-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.lens-cut",
+    "params": {}
+   }
+  ],
+  "look": [],
+  "dropHit": {
+   "package": "overflow.cube",
+   "params": {
+    "amount": 100.0,
+    "spin": 160.0
+   }
+  },
+  "buildUp": true,
+  "curve": [
+   {
+    "at": 0.0,
+    "speed": 2.6,
+    "slope": 0.0
+   },
+   {
+    "at": 0.5,
+    "speed": 0.18,
+    "slope": 0.0
+   },
+   {
+    "at": 1.0,
+    "speed": 2.6,
+    "slope": 0.0
+   }
+  ]
+ },
+ {
+  "name": "Chaos",
+  "card": "overflow.grid",
+  "pace": "half",
+  "velocity": 90.0,
+  "density": 100.0,
+  "hits": [
+   {
+    "package": "overflow.shake-in",
+    "params": {
+     "amount": 80.0,
+     "vary": 100.0
+    }
+   },
+   {
+    "package": "overflow.slice-shift",
+    "params": {
+     "amount": 75.0
+    }
+   },
+   {
+    "package": "overflow.colour-hit",
+    "params": {
+     "amount": 80.0
+    }
+   },
+   {
+    "package": "overflow.twitch",
+    "params": {
+     "amount": 80.0
+    }
+   },
+   {
+    "package": "overflow.swing",
+    "params": {
+     "amount": 70.0
+    }
+   },
+   {
+    "package": "overflow.stretch-frame",
+    "params": {
+     "amount": 60.0
+    }
+   }
+  ],
+  "strong": [
+   {
+    "package": "overflow.block-glitch",
+    "params": {
+     "amount": 85.0,
+     "settle": 8.0
+    }
+   },
+   {
+    "package": "overflow.grid",
+    "params": {
+     "amount": 100.0,
+     "count": 4.0
+    }
+   },
+   {
+    "package": "overflow.spin-in",
+    "params": {
+     "amount": 150.0
+    }
+   },
+   {
+    "package": "overflow.negative-flash",
+    "params": {
+     "amount": 100.0
+    }
+   }
+  ],
+  "transitions": [
+   {
+    "package": "overflow.strips-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.spin-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.smash-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.flip-cut",
+    "params": {}
+   },
+   {
+    "package": "overflow.lens-cut",
+    "params": {}
+   }
+  ],
+  "look": [],
+  "dropHit": {
+   "package": "overflow.blink",
+   "params": {
+    "amount": 100.0,
+    "times": 4.0
+   }
+  },
+  "buildUp": true,
+  "curve": [
+   {
+    "at": 0.0,
+    "speed": 2.6,
+    "slope": 0.0
+   },
+   {
+    "at": 0.5,
+    "speed": 0.18,
+    "slope": 0.0
+   },
+   {
+    "at": 1.0,
+    "speed": 2.6,
+    "slope": 0.0
+   }
+  ]
+ },
+ {
+  "name": "Clean",
+  "card": "overflow.edit-sharp",
+  "pace": "beat",
+  "velocity": 60.0,
+  "density": 100.0,
+  "hits": [],
+  "strong": [],
+  "transitions": [],
+  "look": [
+   {
+    "package": "overflow.edit-sharp",
+    "params": {
+     "amount": 35.0
+    }
+   }
+  ],
+  "dropHit": null,
+  "buildUp": false,
+  "curve": [
+   {
+    "at": 0.0,
+    "speed": 2.6,
+    "slope": 0.0
+   },
+   {
+    "at": 0.5,
+    "speed": 0.18,
+    "slope": 0.0
+   },
+   {
+    "at": 1.0,
+    "speed": 2.6,
+    "slope": 0.0
+   }
+  ]
+ }
+]

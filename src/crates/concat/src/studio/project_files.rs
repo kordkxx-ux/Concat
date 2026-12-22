@@ -618,6 +618,11 @@ impl Studio {
                 pane.update(msg, self);
                 self.transcript = pane;
             }
+            crate::panes::Msg::Flow(msg) => {
+                let mut pane = std::mem::take(&mut self.flow);
+                pane.update(msg, self);
+                self.flow = pane;
+            }
             crate::panes::Msg::Account(msg) => {
                 let mut pane = std::mem::take(&mut self.account);
                 pane.update(msg, self);

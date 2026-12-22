@@ -184,6 +184,46 @@ pub fn post_json(
     })
 }
 
+/// A request that carries a key of the person's: a POST of `body` as JSON
+/// when there is one, a GET when not, routed as [`get`] is. A redirect is
+/// not followed - it comes back as the 3xx it is - so the key reaches the
+/// address it is for and no other.
+pub fn keyed(
+    url: &str,
+    connect: Duration,
+    read: Duration,
+    headers: &[(&str, &str)],
+    body: Option<&str>,
+) -> Result<ureq::Response, Box<Failure>> {
+    through(url, &|route| {
+        let agent = builder(route, connect, read, Trust::System)
+            .redirects(0)
+            .build();
+        let mut request = match body {
+            Some(_) => agent.post(url).set("Content-Type", "application/json"),
+            None => agent.get(url),
+        };
+        for (name, value) in headers {
+            request = request.set(name, value);
+        }
+        match body {
+            Some(body) => request.send_string(body),
+            None => request.call(),
+        }
+    })
+}
+
+/// The status a request was refused with and what came with it, when there
+/// was an answer at all.
+pub fn status_of(failure: Failure) -> Option<(u16, String)> {
+    match failure.error {
+        ureq::Error::Status(status, response) => {
+            Some((status, response.into_string().unwrap_or_default()))
+        }
+        ureq::Error::Transport(_) => None,
+    }
+}
+
 /// `send` through the proxy named for `url`, and directly when there is
 /// none or it cannot carry the request.
 fn through(
@@ -219,6 +259,16 @@ fn through(
 
 /// An agent with these timeouts, through `route` when there is one.
 fn agent(route: Option<&Route>, connect: Duration, read: Duration, trust: Trust) -> ureq::Agent {
+    builder(route, connect, read, trust).build()
+}
+
+/// [`agent`], for more to be asked of it.
+fn builder(
+    route: Option<&Route>,
+    connect: Duration,
+    read: Duration,
+    trust: Trust,
+) -> ureq::AgentBuilder {
     let tls = match trust {
         Trust::System => tls(),
         Trust::Shipped => shipped_tls(),
@@ -230,7 +280,7 @@ fn agent(route: Option<&Route>, connect: Duration, read: Duration, trust: Trust)
     if let Some(route) = route {
         builder = builder.proxy(route.proxy.clone());
     }
-    builder.build()
+    builder
 }
 
 /// The class `error` falls in. `proxied` because a connection refused or a

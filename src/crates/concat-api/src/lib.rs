@@ -32,6 +32,7 @@ mod apart;
 mod beats;
 #[cfg(feature = "schema")]
 mod contract;
+pub mod hands;
 mod job;
 pub mod message;
 #[cfg(test)]

@@ -103,6 +103,36 @@ fn main() {
         std::fs::write(out, table).expect("write bundled_cards.rs");
     }
 
+    // The moving pictures the phone's library shows, eight frames side by
+    // side: the same files, for a shelf's card under the pointer, for a
+    // preset, and for a package that ships no still of its own.
+    {
+        let folder = "../../../android-native/app/src/main/assets/cards";
+        println!("cargo:rerun-if-changed={folder}");
+        let mut files: Vec<_> = std::fs::read_dir(folder)
+            .expect("read the phone's cards")
+            .filter_map(|entry| Some(entry.ok()?.path()))
+            .filter(|path| path.extension().is_some_and(|ext| ext == "webp"))
+            .map(|path| std::fs::canonicalize(path).expect("a card's path"))
+            .collect();
+        files.sort();
+        let mut table = String::from("pub static REELS: &[(&str, &[u8])] = &[\n");
+        for file in files {
+            let id = file
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .expect("a card's name");
+            table.push_str(&format!(
+                "    ({id:?}, include_bytes!({:?})),\n",
+                file.display().to_string()
+            ));
+        }
+        table.push_str("];\n");
+        let out =
+            std::path::PathBuf::from(std::env::var("OUT_DIR").expect("out dir")).join("reels.rs");
+        std::fs::write(out, table).expect("write reels.rs");
+    }
+
     // The .exe's icon. The window's own is set in app.slint, but Explorer,
     // the Start menu and a pinned taskbar button read the file's resources,
     // and without one they show Windows' generic program icon. Needs the

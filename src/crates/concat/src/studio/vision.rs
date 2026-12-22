@@ -38,7 +38,7 @@ fn subject_key(subject: &Subject) -> &str {
 
 /// The source an item covers, in seconds from its in-point: how much of
 /// its file it plays, however fast.
-fn covered_seconds(clip: &Item) -> f64 {
+pub(super) fn covered_seconds(clip: &Item) -> f64 {
     doc_view::covered(clip).map_or(0.0, |(_, span)| doc_view::dur_secs(span).abs())
 }
 
@@ -787,6 +787,12 @@ impl Studio {
     /// project's cache, and points the clip at the copy when it is there;
     /// see `concat_host::reverse`. The import is never touched.
     pub fn reverse_clip(&mut self, id: &str) {
+        self.reverse_into(id, false);
+    }
+
+    /// [`Studio::reverse_clip`]; with `remap`, there and back instead of
+    /// backwards alone.
+    pub(super) fn reverse_into(&mut self, id: &str, remap: bool) {
         if !self.reverse_jobs.is_empty() || self.host.reversers.is_busy() {
             self.notify(&t("studio.reverseAlreadyWorkOne"), true);
             return;
@@ -848,9 +854,14 @@ impl Studio {
                 });
                 (clip_id, start, covered, result)
             },
-            |studio, _, _, (clip_id, start, covered, result)| {
+            move |studio, _, _, (clip_id, start, covered, result)| {
                 studio.reverse_jobs.remove(&clip_id);
                 match result {
+                    Ok(path) if remap => {
+                        if studio.flow_still_covers(&clip_id, start, covered) {
+                            studio.flow_adopt_boomerang(&clip_id, &path, start, covered);
+                        }
+                    }
                     Ok(path) => studio.adopt_reversed(&clip_id, &path, start, covered),
                     Err(Halt::Cancelled) => {}
                     Err(Halt::Failed(error)) => {

@@ -393,7 +393,7 @@ pub struct Person {
 pub enum Store {
     /// The system's store.
     #[cfg(any(target_os = "macos", windows))]
-    System,
+    System(&'static str),
     /// This file.
     File(PathBuf),
 }
@@ -409,7 +409,7 @@ impl Store {
         #[cfg(any(target_os = "macos", windows))]
         {
             let _ = dirs;
-            Store::System
+            Store::System(KEPT_AS)
         }
         #[cfg(not(any(target_os = "macos", windows)))]
         {
@@ -417,11 +417,25 @@ impl Store {
         }
     }
 
+    /// The same store for another secret of the person's - a key to a
+    /// service of theirs - under `name`, which names the app too.
+    pub fn named(dirs: &crate::AppDirs, name: &'static str) -> Store {
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            let _ = dirs;
+            Store::System(name)
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            Store::File(dirs.config.join("keys").join(name))
+        }
+    }
+
     /// Keeps `token`, over any kept before.
     pub fn save(&self, token: &str) -> Result<(), String> {
         match self {
             #[cfg(any(target_os = "macos", windows))]
-            Store::System => system::save(token),
+            Store::System(name) => system::save(name, token),
             Store::File(path) => {
                 if let Some(folder) = path.parent() {
                     std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
@@ -435,7 +449,7 @@ impl Store {
     pub fn load(&self) -> Option<String> {
         let token = match self {
             #[cfg(any(target_os = "macos", windows))]
-            Store::System => system::load()?,
+            Store::System(name) => system::load(name)?,
             Store::File(path) => std::fs::read_to_string(path).ok()?,
         };
         let token = token.trim();
@@ -446,7 +460,7 @@ impl Store {
     pub fn forget(&self) {
         match self {
             #[cfg(any(target_os = "macos", windows))]
-            Store::System => system::forget(),
+            Store::System(name) => system::forget(name),
             Store::File(path) => {
                 let _ = std::fs::remove_file(path);
             }
@@ -478,29 +492,27 @@ fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 
 #[cfg(target_os = "macos")]
 mod system {
-    use super::KEPT_AS;
     use security_framework::passwords;
 
     const ACCOUNT: &str = "sign-in";
 
-    pub(super) fn save(token: &str) -> Result<(), String> {
-        passwords::set_generic_password(KEPT_AS, ACCOUNT, token.as_bytes())
+    pub(super) fn save(name: &str, token: &str) -> Result<(), String> {
+        passwords::set_generic_password(name, ACCOUNT, token.as_bytes())
             .map_err(|error| format!("the Keychain would not keep the sign-in: {error}"))
     }
 
-    pub(super) fn load() -> Option<String> {
-        let bytes = passwords::get_generic_password(KEPT_AS, ACCOUNT).ok()?;
+    pub(super) fn load(name: &str) -> Option<String> {
+        let bytes = passwords::get_generic_password(name, ACCOUNT).ok()?;
         String::from_utf8(bytes).ok()
     }
 
-    pub(super) fn forget() {
-        let _ = passwords::delete_generic_password(KEPT_AS, ACCOUNT);
+    pub(super) fn forget(name: &str) {
+        let _ = passwords::delete_generic_password(name, ACCOUNT);
     }
 }
 
 #[cfg(windows)]
 mod system {
-    use super::KEPT_AS;
     use windows_sys::Win32::Security::Credentials::{
         CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
         CredReadW, CredWriteW,
@@ -510,9 +522,9 @@ mod system {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    pub(super) fn save(token: &str) -> Result<(), String> {
-        let mut target = wide(KEPT_AS);
-        let mut user = wide("Concat");
+    pub(super) fn save(name: &str, token: &str) -> Result<(), String> {
+        let mut target = wide(name);
+        let mut user = wide("OverFlow");
         let mut blob = token.as_bytes().to_vec();
         let size = u32::try_from(blob.len()).map_err(|_| "the sign-in is too long".to_owned())?;
         // SAFETY: CREDENTIALW is plain data, and all-zero is its empty value.
@@ -535,8 +547,8 @@ mod system {
         Ok(())
     }
 
-    pub(super) fn load() -> Option<String> {
-        let target = wide(KEPT_AS);
+    pub(super) fn load(name: &str) -> Option<String> {
+        let target = wide(name);
         let mut found: *mut CREDENTIALW = std::ptr::null_mut();
         // SAFETY: `target` ends in a zero and `found` is written only on
         // success, with a buffer CredFree releases.
@@ -563,8 +575,8 @@ mod system {
         String::from_utf8(token).ok()
     }
 
-    pub(super) fn forget() {
-        let target = wide(KEPT_AS);
+    pub(super) fn forget(name: &str) {
+        let target = wide(name);
         // SAFETY: `target` ends in a zero.
         unsafe {
             CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0);

@@ -2015,6 +2015,7 @@ impl Studio {
             }
         }
         self.publish_transcript(app, models);
+        self.flow.publish(self, app, &models.flow);
         // The captions' look: the caption styles as cards, built-in and
         // installed, the same list the phone offers.
         let styles = concat_host::caption_styles::all(&self.host.dirs);

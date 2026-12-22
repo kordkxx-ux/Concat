@@ -132,17 +132,99 @@ impl Api {
         plan: &BeatPlan,
     ) -> Result<EditorView, ApiError> {
         let document = self.session(path)?.document();
-        let mut known: BTreeMap<String, Action> = BTreeMap::new();
-        if plan.smart {
-            let song = facts(&document, clip_id)?.id;
-            for video in videos(&document, song) {
-                if let Some(action) = Action::known(&self.dirs, Path::new(&video)) {
-                    known.insert(video, action);
-                }
+        let command = laid(&self.dirs, &document, clip_id, beats, plan)?;
+        self.apply_doc(path, command)
+    }
+}
+
+/// The edit to the beats as one command, looking up what is known of the
+/// clips' action when the plan is smart.
+pub(crate) fn laid(
+    dirs: &concat_host::AppDirs,
+    document: &Document<Model>,
+    clip_id: &str,
+    beats: &[BeatInfo],
+    plan: &BeatPlan,
+) -> Result<Command, ApiError> {
+    let mut known: BTreeMap<String, Action> = BTreeMap::new();
+    if plan.smart {
+        let song = facts(document, clip_id)?.id;
+        for video in videos(document, song) {
+            if let Some(action) = Action::known(dirs, Path::new(&video)) {
+                known.insert(video, action);
             }
         }
-        let command = edit(&document, clip_id, beats, plan, &known)?;
-        self.apply_doc(path, command)
+    }
+    edit(document, clip_id, beats, plan, &known)
+}
+
+/// A sound to hear, and the videos to look through with it.
+pub struct Listening {
+    file: String,
+    stream: Option<usize>,
+    videos: Vec<String>,
+}
+
+/// What was heard.
+#[derive(Clone, Debug)]
+pub struct HeardSong {
+    /// Every beat of the file, in order.
+    pub beats: Vec<BeatInfo>,
+    /// Beats a minute, when there is a steady one.
+    pub tempo: Option<f64>,
+    /// Seconds into the file where it drops.
+    pub drop: Option<f64>,
+}
+
+impl Listening {
+    /// The clip's sound; with `watch`, the videos an edit under it would
+    /// cut too.
+    pub(crate) fn of(
+        document: &Document<Model>,
+        clip_id: &str,
+        watch: bool,
+    ) -> Result<Listening, ApiError> {
+        let clip = facts(document, clip_id)?;
+        let media = clip
+            .media
+            .ok_or_else(|| ApiError::invalid(format!("clip {clip_id} has no file to hear")))?;
+        Ok(Listening {
+            file: media.path,
+            stream: clip.stream.map(|stream| stream as usize),
+            videos: if watch {
+                videos(document, clip.id)
+            } else {
+                Vec::new()
+            },
+        })
+    }
+
+    /// Hears it, then looks through the videos; on a thread that has the
+    /// minutes. `said` is told "listening" or "watching", and how far.
+    pub fn run(
+        self,
+        dirs: &concat_host::AppDirs,
+        cancel: &AtomicBool,
+        said: &mut dyn FnMut(&'static str, f32),
+    ) -> Result<HeardSong, concat_core::Halt> {
+        let song = hear(
+            dirs,
+            Path::new(&self.file),
+            self.stream,
+            cancel,
+            &mut |fraction| said("listening", fraction),
+        )?;
+        let count = self.videos.len().max(1) as f32;
+        for (index, video) in self.videos.iter().enumerate() {
+            let mut on = |fraction: f32| said("watching", (index as f32 + fraction) / count);
+            // One that cannot be looked through is edited blind.
+            let _ = Action::of(dirs, Path::new(video), 2, cancel, &mut on);
+        }
+        Ok(HeardSong {
+            beats: song.beats,
+            tempo: song.tempo,
+            drop: song.drop,
+        })
     }
 }
 

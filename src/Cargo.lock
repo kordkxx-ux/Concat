@@ -1154,6 +1154,7 @@ dependencies = [
 name = "concat"
 version = "0.2.14"
 dependencies = [
+ "base64 0.22.1",
  "concat-api",
  "concat-core",
  "concat-doc",
@@ -3394,6 +3395,7 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "image-webp",
  "moxcms",
  "num-traits",
  "png 0.18.1",

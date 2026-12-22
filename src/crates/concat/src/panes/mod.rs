@@ -17,6 +17,7 @@
 pub mod account;
 pub mod captions;
 pub mod export;
+pub mod flow;
 pub mod media_bin;
 pub mod monitor;
 pub mod pace;
@@ -60,6 +61,8 @@ pub enum Msg {
     Sounds(sounds::SoundsMsg),
     /// To the library's Transcript page.
     Transcript(transcript::TranscriptMsg),
+    /// To the library's OverFlow page.
+    Flow(flow::FlowMsg),
     /// To the account: who is signed in to the Hub.
     Account(account::AccountMsg),
 }
@@ -98,6 +101,7 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
         | Msg::Speech(SpeechMsg::Progress(_))
         // It says what it found and what it cut itself.
         | Msg::Transcript(_)
+        | Msg::Flow(_)
         | Msg::Settings(SettingsMsg::ModelProgress { .. } | SettingsMsg::InstallProgress { .. }) => {
             return None;
         }

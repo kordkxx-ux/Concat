@@ -35,6 +35,7 @@ mod batch_volume;
 mod chips;
 mod doc_view;
 mod dock;
+mod flow;
 mod fonts;
 mod format;
 mod gpu;
@@ -751,6 +752,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         styles.set_cards(ModelRc::from(models.caption_cards.clone()));
         app.global::<crate::ui::CaptionList>()
             .set_rows(ModelRc::from(models.caption_rows.clone()));
+        models.flow.bind(&app);
         let transcript = app.global::<crate::ui::Transcript>();
         transcript.set_lines(ModelRc::from(models.transcript_lines.clone()));
         transcript.set_shorts(ModelRc::from(models.transcript_shorts.clone()));
@@ -1934,6 +1936,40 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.global::<SourcePreview>().on_closed(on_window!(|state| {
         state.close_source();
     }));
+
+    // ── the library's OverFlow page ──
+    {
+        use crate::panes::flow::FlowMsg as M;
+        let page = app.global::<crate::ui::Flow>();
+        page.on_shown(on_window!(|state, on: bool| {
+            state.handle(Msg::Flow(M::Shown(on)));
+        }));
+        page.on_act(on_window!(|state, what: SharedString, on: SharedString| {
+            state.handle(Msg::Flow(M::Act(what.to_string(), on.to_string())));
+        }));
+        page.on_set(on_window!(|state, what: SharedString, value: f32| {
+            state.handle(Msg::Flow(M::Set(what.to_string(), f64::from(value))));
+        }));
+        page.on_typed(on_window!(
+            |state, what: SharedString, text: SharedString| {
+                state.handle(Msg::Flow(M::Typed(what.to_string(), text.to_string())));
+            }
+        ));
+        page.on_match_picture(|| {
+            host::pick_files_then(
+                i18n::t("phoneColour.pick"),
+                Some((
+                    i18n::t("mediaPane.images"),
+                    &concat_host::voices::PICTURE_EXTENSIONS,
+                )),
+                |studio, _, _, paths| {
+                    if let Some(path) = paths.into_iter().next() {
+                        studio.handle(Msg::Flow(M::Match(path)));
+                    }
+                },
+            );
+        });
+    }
 
     // ── the library's Audio page ──
     {
