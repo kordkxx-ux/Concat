@@ -107,9 +107,10 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
         asking = viewModelScope.launch {
             try {
                 if (packages.isEmpty()) packages = getApplication<Application>().concat.api.catalogue()
-                val question = "The project now: ${state(beats, editor)}\n\nThe request, to be carried out with the edit tool: ${request.trim().take(2000)}"
                 // The model on the phone is told less, and given simpler tools.
                 val small = accounts.provider == Provider.Local
+                val asked = if (small) "The request" else "The request, to be carried out with the edit tool"
+                val question = "The project now: ${state(beats, editor)}\n\n$asked: ${request.trim().take(2000)}"
                 val told = if (small) EditTools.shortWords(Library.of(getApplication()).presets.filter { it.category != "Cutout" }.map { it.id }) else systemWords()
                 val api = getApplication<Application>().concat.api
                 // What the check said last: its edits are asked for by number.
