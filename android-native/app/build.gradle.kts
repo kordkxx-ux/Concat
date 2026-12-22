@@ -61,7 +61,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        // LiteRT-LM is built by a newer Kotlin than this one; what it is used
+        // for here is plain classes and calls.
+        freeCompilerArgs += "-Xskip-metadata-version-check"
+    }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -93,6 +98,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // UniFFI's Kotlin calls the engine through JNA.
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+    // Runs a language model on the phone; the models are downloaded, never packed.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
     testImplementation("junit:junit:4.13.2")
 }
 

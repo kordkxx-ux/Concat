@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+#
+# Whether the model the phone downloads can still be had, and what it makes
+# of plain requests with the app's own tools. By hand: it is gigabytes.
+name: Local AI
+on:
+  push:
+    branches: [next]
+    paths: ["android-native/localcheck/**", ".github/workflows/local-ai.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: The models' pages, as the app asks them
+        run: |
+          for url in $(grep -o 'https://huggingface.co/[^"]*litertlm' android-native/app/src/main/java/app/concat/editor/ai/Local.kt); do
+            head=$(curl -sI "$url")
+            echo "::notice title=page::$(basename "$url") $(echo "$head" | head -1 | tr -d '\r') $(echo "$head" | grep -i 'x-linked' | tr -d '\r' | tr '\n' ' ')"
+          done
+      - name: The smaller model
+        run: |
+          url=$(grep -o 'https://huggingface.co/[^"]*E2B[^"]*litertlm' android-native/app/src/main/java/app/concat/editor/ai/Local.kt | head -1)
+          want=$(curl -sI "$url" | grep -i '^x-linked-etag' | grep -o '[0-9a-f]\{64\}')
+          curl -sL "$url" -o /tmp/model.litertlm
+          echo "$want  /tmp/model.litertlm" | sha256sum -c
+      - name: Ask it
+        run: |
+          export JAVA_HOME=$JAVA_HOME_21_X64
+          cd android-native
+          ./gradlew --no-daemon -p localcheck run --args="/tmp/model.litertlm $PWD/app/src/main/assets $PWD/../src/crates/concat-effects/packages"

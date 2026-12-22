@@ -5,6 +5,7 @@ package app.concat.editor
 
 import android.app.Application
 import android.content.Context
+import app.concat.editor.ai.LocalEngine
 import app.concat.editor.api.ConcatApi
 import app.concat.editor.engine.EngineBridge
 import app.concat.editor.engine.EngineFactory
@@ -16,6 +17,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** One editor per process: the API, and the export that outlives any screen. */
 class ConcatApplication : Application() {
@@ -23,6 +25,12 @@ class ConcatApplication : Application() {
 
     /** Work that belongs to the process, not to a screen: an export, a save on the way out. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** Out of sight and short of memory: the model on the phone is let go first. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) scope.launch { LocalEngine.close() }
+    }
 
     private val engine: Result<EngineBridge> by lazy { runCatching { EngineFactory.create(this) } }
 

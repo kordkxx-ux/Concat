@@ -34,7 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
 import app.concat.editor.ai.Accounts
-import app.concat.editor.ai.AiTool
+import app.concat.editor.ai.EditTools
 import app.concat.editor.ai.ConnectDialog
 import app.concat.editor.ai.Provider
 import app.concat.editor.api.ClipKind
@@ -56,6 +56,7 @@ import app.concat.editor.ui.theme.Spacing
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -92,24 +93,32 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
 
     private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
 
+    private var asking: Job? = null
+
+    /** Stops the question; what was already done stays, and can be undone. */
+    fun stop() {
+        asking?.cancel()
+        _ui.update { it.copy(busy = false, looking = false) }
+    }
+
     fun ask(request: String, beats: BeatsViewModel, editor: EditorViewModel) {
         if (_ui.value.busy || request.isBlank()) return
         _ui.update { it.copy(busy = true, error = null, said = null) }
-        viewModelScope.launch {
+        asking = viewModelScope.launch {
             try {
                 if (packages.isEmpty()) packages = getApplication<Application>().concat.api.catalogue()
                 val question = "The project now: ${state(beats, editor)}\n\nThe request, to be carried out with the edit tool: ${request.trim().take(2000)}"
-                val told = systemWords()
+                val told = if (accounts.provider == Provider.Local) shortWords() else systemWords()
                 val api = getApplication<Application>().concat.api
                 // What the check said last: its edits are asked for by number.
                 var checked: List<Suggestion> = emptyList()
                 val answer = withContext(Dispatchers.IO) { accounts.ask(
                     told,
                     question,
-                    LOOKS,
-                    AiTool("edit", "Carries out actions in the editor, in order.", INPUT),
+                    EditTools.LOOKS,
+                    EditTools.EDIT,
                     read = { name, input ->
-                        if (name == CHECK) {
+                        if (name == EditTools.CHECK) {
                             checked = api.projectCheck(path)
                             JSONArray().apply {
                                 checked.forEachIndexed { index, one ->
@@ -162,6 +171,12 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             .put("effectsOnSelected", JSONArray(selected?.videoEffects?.map { it.id }.orEmpty()))
             .put("lastBeatEdit", now.style.toJson().put("length", now.length ?: JSONObject.NULL))
     }
+
+    private fun shortWords(): String = EditTools.shortWords(
+        STYLES.map { it.name },
+        Library.of(getApplication()).presets.filter { it.category != "Cutout" }.map { it.id },
+        packages.filter { it.kind == "transition" && it.id.startsWith("overflow.") }.map { it.id },
+    )
 
     private fun systemWords(): String {
         fun named(kind: String) = packages.filter { it.kind == kind }.joinToString("; ") { "${it.id} (${it.name})" }
@@ -276,91 +291,7 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
     }
 
     private companion object {
-        fun kind(type: String, about: String) = JSONObject().put("type", type).put("description", about)
-        fun names(about: String) = JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", about)
-        fun one(of: List<String>, about: String) = kind("string", about).put("enum", JSONArray(of))
-
         const val WARMTH = 35.0
-        const val CHECK = "check_project"
-
-        /** What it may look at first. Each only reads. */
-        val LOOKS: List<AiTool> = run {
-            fun by(id: String) = JSONObject().put("type", "object").put("required", JSONArray(listOf("id"))).put("properties", JSONObject().put("id", kind("string", id)))
-            val clip = by("The clip's id, from the timeline.")
-            listOf(
-                AiTool("get_project_timeline", "The timeline: frame, lanes and every clip in time order with its id, place, speed, effects and which properties are keyed, all in seconds. Start here when the request is about particular clips.", null),
-                AiTool("get_track_details", "One lane and its clips.", by("The track's id, from the timeline.")),
-                AiTool("get_clip_properties", "One clip whole: place, footage, the stretch of its file it shows, speed along it, crop, masks.", clip),
-                AiTool("get_clip_keyframes", "One clip's keyframes by property, in the timeline's seconds.", clip),
-                AiTool("get_audio_beat_map", "A song clip's tempo, drop and beats with their force, in the timeline's seconds, once it has been listened to.", clip),
-                AiTool("get_scene_analysis", "Where the footage of a clip changes shot by itself, once it has been watched.", clip),
-                AiTool("get_motion_analysis", "How much moves in a clip along its length and where most, once it has been watched.", clip),
-                AiTool("get_effect_stack", "One clip's effects in order with every knob's value.", clip),
-                AiTool(CHECK, "What is wrong with the edit by the app's own check: cuts off the beat, black gaps, flashes of another shot, choppy slow motion and the like, numbered, with those the app can put right.", null),
-            )
-        }
-
-        val INPUT: JSONObject =
-                JSONObject().put("type", "object").put("required", JSONArray(listOf("say", "actions"))).put(
-                    "properties",
-                    JSONObject()
-                        .put("say", kind("string", "One or two short sentences for the person, in their language."))
-                        .put(
-                            "actions",
-                            JSONObject().put("type", "array").put(
-                                "items",
-                                JSONObject().put("type", "object").put("required", JSONArray(listOf("do"))).put(
-                                    "properties",
-                                    JSONObject()
-                                        .put("do", one(listOf("beat_edit", "add_effect", "add_preset", "add_transition", "colour", "cutout", "clear_effects", "apply_fix", "speed", "time_remap", "reverse_remap", "reverse", "smooth_slow_motion"), "The action."))
-                                        .put("scope", one(listOf("selected", "all"), "Which clips, for add_effect, add_preset, add_transition, colour, cutout, clear_effects, speed and time_remap. all when left out."))
-                                        .put("clip", kind("string", "One clip instead of a scope: its id from the timeline."))
-                                        .put("number", kind("integer", "apply_fix: the number of what check_project found, one with canFix."))
-                                        .put("style", kind("string", "beat_edit: a style's name to start from."))
-                                        .put("pace", one(listOf("auto", "bar", "second", "beat", "half"), "beat_edit: how often the picture changes; half is twice a beat."))
-                                        .put("velocity", kind("number", "beat_edit: how strong the speed ramps are, 0 to 100."))
-                                        .put("strength", kind("number", "beat_edit: how strong the hits are, 0 to 150; 100 is the style's own."))
-                                        .put("density", kind("number", "beat_edit: how many of the ordinary beats get a hit, 0 to 100."))
-                                        .put("length", kind("number", "beat_edit: seconds the whole edit is to be; 0 for the whole song."))
-                                        .put("hits", names("beat_edit: hits for the ordinary beats."))
-                                        .put("strong_hits", names("beat_edit: hits for the strong beats."))
-                                        .put("transitions", names("beat_edit: transitions for some strong beats."))
-                                        .put("look", names("beat_edit: effects on the whole edit."))
-                                        .put("calm_before_drop", kind("boolean", "beat_edit: fewer cuts and light hits before the drop."))
-                                        .put("start_near_drop", kind("boolean", "beat_edit, with a length: start the song so the drop is in the edit."))
-                                        .put("shuffle", kind("boolean", "beat_edit: pick other moments than last time."))
-                                        .put("id", kind("string", "add_effect, add_preset and add_transition: the exact id."))
-                                        .put("layer", kind("boolean", "add_preset: on a layer over everything instead of on the clips."))
-                                        .put("exposure", kind("number", "colour: -3 to 3."))
-                                        .put("contrast", kind("number", "colour: -100 to 100, as are saturation, highlights, shadows and warmth."))
-                                        .put("saturation", kind("number", "colour."))
-                                        .put("highlights", kind("number", "colour."))
-                                        .put("shadows", kind("number", "colour."))
-                                        .put("warmth", kind("number", "colour: plus is warmer."))
-                                        .put("sharpen", kind("number", "colour: 0 to 100, as are fade and vignette."))
-                                        .put("fade", kind("number", "colour."))
-                                        .put("vignette", kind("number", "colour."))
-                                        .put("subject", one(listOf("person", "object"), "cutout: what is cut out."))
-                                        .put("cutout_look", kind("string", "cutout: what the character wears."))
-                                        .put("behind", one(CUTOUT_BEHIND, "cutout: what is done to the background."))
-                                        .put("amount", kind("number", "add_effect: how much, usually 0 to 100."))
-                                        .put("seconds", kind("number", "add_transition: how long."))
-                                        .put("value", kind("number", "speed: 1 is normal, 0.5 half."))
-                                        .put("graph", kind("integer", "time_remap: one of the speed graphs, 1 to 5."))
-                                        .put(
-                                            "points",
-                                            JSONObject().put("type", "array").put("description", "time_remap: a graph of its own instead, 2 to 9 points in order.").put(
-                                                "items",
-                                                JSONObject().put("type", "object").put("required", JSONArray(listOf("at", "speed"))).put(
-                                                    "properties",
-                                                    JSONObject().put("at", kind("number", "Share of the clip, 0 to 1.")).put("speed", kind("number", "Speed there, 0.1 to 10.")),
-                                                ),
-                                            ),
-                                        ),
-                                ),
-                            ),
-                        ),
-                )
     }
 }
 
@@ -375,7 +306,8 @@ fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, editor: EditorViewModel, onC
     ToolPanel(stringResource(R.string.phoneAi_title), onClose = onClose, onConfirm = onClose) {
         if (accounts.connected.isEmpty()) {
             PanelLabel(stringResource(R.string.phoneAi_connectNote))
-            for (one in Provider.entries) GhostButton(stringResource(R.string.phoneAi_connect, one.title), { connecting = one }, icon = ConcatIcons.Plus, modifier = Modifier.fillMaxWidth())
+            PanelLabel(stringResource(R.string.phoneLocal_offer))
+            for (one in Provider.online) GhostButton(stringResource(R.string.phoneAi_connect, one.title), { connecting = one }, icon = ConcatIcons.Plus, modifier = Modifier.fillMaxWidth())
         } else {
             OutlinedTextField(
                 value = request,
@@ -397,6 +329,7 @@ fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, editor: EditorViewModel, onC
                     },
                 )
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+                if (ui.busy) GhostButton(stringResource(R.string.phoneAi_stop), ai::stop, icon = ConcatIcons.Stop, modifier = Modifier.fillMaxWidth())
             } else {
                 AccentButton(
                     stringResource(R.string.phoneAi_go),
@@ -410,7 +343,7 @@ fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, editor: EditorViewModel, onC
             (ui.error ?: beatsUi.error)?.let { Text(it, style = ConcatType.label, color = ConcatColors.warn) }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 for (one in Provider.entries.filter { it in accounts.connected }) ChoiceChip(one.title, selected = accounts.provider == one, onClick = { accounts.choose(one) })
-                ChoiceChip("+", selected = false, onClick = { connecting = Provider.entries.firstOrNull { it !in accounts.connected } ?: accounts.provider })
+                ChoiceChip("+", selected = false, onClick = { connecting = Provider.online.firstOrNull { it !in accounts.connected } ?: Provider.Claude })
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 val known = accounts.provider.models.map { it.first }
@@ -418,7 +351,7 @@ fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, editor: EditorViewModel, onC
                     ChoiceChip(accounts.modelName(accounts.provider, id), selected = accounts.model == id, onClick = { accounts.chooseModel(accounts.provider, id) })
                 }
             }
-            PanelLabel(stringResource(R.string.phoneAi_note))
+            PanelLabel(stringResource(if (accounts.provider == Provider.Local) R.string.phoneLocal_note else R.string.phoneAi_note))
         }
     }
     connecting?.let { one -> ConnectDialog(accounts, one, onDismiss = { connecting = null }) }

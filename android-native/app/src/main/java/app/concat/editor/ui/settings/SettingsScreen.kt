@@ -76,6 +76,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import app.concat.editor.ai.Accounts
 import app.concat.editor.ai.ConnectDialog
+import app.concat.editor.ai.LocalModel
+import app.concat.editor.ai.LocalModels
+import app.concat.editor.ai.LocalState
 import app.concat.editor.ai.Provider
 import app.concat.editor.export.EXPORT_RATES
 import app.concat.editor.export.EXPORT_SIDES
@@ -172,7 +175,11 @@ fun SettingsScreen(onBack: () -> Unit, start: String? = null, model: SettingsVie
                 }
                 Page.Ai -> {
                     item { Note(stringResource(R.string.phoneAi_connectNote)) }
-                    items(Provider.entries.toList(), key = { it.id }) { AccountCard(accounts, it) }
+                    items(Provider.online, key = { it.id }) { AccountCard(accounts, it) }
+                    item { Heading(stringResource(R.string.phoneLocal_title)) }
+                    item { Note(stringResource(R.string.phoneLocal_about)) }
+                    items(LocalModels.all, key = { it.id }) { LocalCard(accounts, it) }
+                    item { LocalRunsOn() }
                 }
                 Page.Look -> item { LookPage() }
                 Page.Editing -> item { EditingPage() }
@@ -287,7 +294,7 @@ private fun AccountCard(accounts: Accounts, provider: Provider) {
             Box(
                 Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Glow.button else SolidColor(ConcatColors.raised)),
                 contentAlignment = Alignment.Center,
-            ) { Text(when (provider) { Provider.Claude -> "C"; Provider.OpenAi -> "GPT"; Provider.Gemini -> "G"; Provider.Other -> "+" }, style = ConcatType.title, color = Color.White) }
+            ) { Text(when (provider) { Provider.Claude -> "C"; Provider.OpenAi -> "GPT"; Provider.Gemini -> "G"; else -> "+" }, style = ConcatType.title, color = Color.White) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(provider.title, style = ConcatType.heading, color = ConcatColors.fg)
@@ -315,6 +322,68 @@ private fun AccountCard(accounts: Accounts, provider: Provider) {
         }
     }
     if (connecting) ConnectDialog(accounts, provider, onDismiss = { connecting = false })
+}
+
+/** A model for the phone: what it takes, and its download, use and removal. */
+@Composable
+private fun LocalCard(accounts: Accounts, model: LocalModel) {
+    val context = LocalContext.current
+    val states by LocalModels.states.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { LocalModels.refresh(context) } }
+    val state = states[model.id] ?: LocalState.Absent
+    val unfit = remember(state) { LocalModels.unfit(context, model) }
+    val answers = state == LocalState.Ready && accounts.provider == Provider.Local && accounts.model == model.id
+    Group {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(model.name, style = ConcatType.heading, color = ConcatColors.fg)
+                    Text(
+                        when {
+                            answers -> stringResource(R.string.phoneAi_answers)
+                            state == LocalState.Ready -> stringResource(R.string.phoneSettings_ready)
+                            else -> stringResource(R.string.phoneLocal_needs, sizeLabel(model.bytes), "%.0f".format(model.needsMemory / 0.9e9))
+                        },
+                        style = ConcatType.caption, color = if (state == LocalState.Ready) ConcatColors.green else ConcatColors.fgDim,
+                    )
+                }
+                when (state) {
+                    is LocalState.Downloading -> GhostButton(stringResource(R.string.common_cancel), { LocalModels.cancel(context, model) }, height = 34.dp)
+                    LocalState.Checking -> Unit
+                    LocalState.Ready -> GhostButton(stringResource(R.string.common_delete), { LocalModels.delete(context, model) }, height = 34.dp)
+                    else -> GhostButton(stringResource(R.string.settings_download), { LocalModels.download(context, model) }, enabled = unfit == null, height = 34.dp)
+                }
+            }
+            when (state) {
+                is LocalState.Downloading -> {
+                    LinearProgressIndicator(progress = { state.fraction }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+                    Text("${(state.fraction * 100).toInt()}%. ${stringResource(R.string.phoneLocal_background)}", style = ConcatType.caption, color = ConcatColors.fgDim)
+                }
+                LocalState.Checking -> Text(stringResource(R.string.phoneLocal_checking), style = ConcatType.caption, color = ConcatColors.fgDim)
+                is LocalState.Failed -> Text(state.why, style = ConcatType.caption, color = ConcatColors.warn)
+                LocalState.Ready -> if (!answers) {
+                    ChoiceChip(stringResource(R.string.phoneAi_use), false, {
+                        accounts.chooseModel(Provider.Local, model.id)
+                        accounts.choose(Provider.Local)
+                    })
+                }
+                LocalState.Absent -> unfit?.let { Text(it, style = ConcatType.caption, color = ConcatColors.warn) }
+            }
+        }
+    }
+}
+
+/** What a model on the phone runs on. */
+@Composable
+private fun LocalRunsOn() {
+    val context = LocalContext.current
+    var processor by remember { mutableStateOf(LocalModels.onProcessor(context)) }
+    Group {
+        PickRow(stringResource(R.string.phoneLocal_runsOn), listOf(false, true), processor, { stringResource(if (it) R.string.phoneLocal_processor else R.string.phoneLocal_graphics) }) {
+            processor = it
+            LocalModels.useProcessor(context, it)
+        }
+    }
 }
 
 @Composable

@@ -34,13 +34,18 @@ enum class Provider(val id: String, val title: String, val site: String, val mod
 
     /** Any service that speaks OpenAI's way: OpenRouter, Groq, DeepSeek, one of the team's own. */
     Other("other", "OpenAI API", "", emptyList()),
+
+    /** A model on this phone: no key, no network, nothing sent. See [LocalModels]. */
+    Local("local", "Gemma", "", emptyList());
+
+    companion object {
+        /** Those that are reached with a key. */
+        val online: List<Provider> = entries.filter { it != Local }
+    }
 }
 
 /** What came back: the tool's input when it was called, and what was said beside it. */
 class Answer(val call: JSONObject?, val words: String)
-
-/** Something a service may call: one that only reads is answered and asked on, the last one is the answer. */
-class AiTool(val name: String, val about: String, val input: JSONObject?)
 
 /** Looks a service may take before it answers. */
 private const val TURNS = 10
@@ -113,13 +118,19 @@ class Accounts private constructor(private val context: Context) {
     private fun modelKept(of: Provider): String =
         prefs.getString(if (of == Provider.Claude) "model" else "model-${of.id}", null)?.takeIf { it.isNotBlank() } ?: of.models.firstOrNull()?.first.orEmpty()
 
-    val model: String get() = picked[provider].orEmpty()
+    val model: String get() = if (provider == Provider.Local) localModel()?.id.orEmpty() else picked[provider].orEmpty()
 
-    fun modelName(of: Provider, id: String): String = of.models.firstOrNull { it.first == id }?.second ?: id
+    fun modelName(of: Provider, id: String): String =
+        if (of == Provider.Local) LocalModels.all.firstOrNull { it.id == id }?.name ?: id else of.models.firstOrNull { it.first == id }?.second ?: id
+
+    /** The model on the phone that answers: the one picked, or any that is here. */
+    private fun localModel(): LocalModel? = LocalModels.ready(context).let { ready -> ready.firstOrNull { it.id == picked[Provider.Local] } ?: ready.firstOrNull() }
 
     /** Which services have a key: read off the keystore, so not on the main thread. */
     fun refresh() {
-        connected = if (BuildConfig.SMOKE) setOf(Provider.Claude, Provider.Gemini) else Provider.entries.filter { KeySafe.get(context, it) != null }.toSet()
+        connected = if (BuildConfig.SMOKE) setOf(Provider.Claude, Provider.Gemini) else {
+            Provider.entries.filter { if (it == Provider.Local) LocalModels.ready(context).isNotEmpty() else KeySafe.get(context, it) != null }.toSet()
+        }
         if (provider !in connected) connected.firstOrNull()?.let { choose(it) }
     }
 
@@ -159,6 +170,7 @@ class Accounts private constructor(private val context: Context) {
                 .filter { it.optJSONArray("supportedGenerationMethods")?.toString().orEmpty().contains("generateContent") }
                 .map { it.optString("name").removePrefix("models/") }.filter { it.startsWith("gemini") }
             Provider.Other -> call(of, "${secure()}/models", key, null).optJSONArray("data")?.objects().orEmpty().map { it.optString("id") }
+            Provider.Local -> LocalModels.ready(context).map { it.id }
         }.filter { it.isNotEmpty() }
         offered = offered + (of to names.take(120))
         if (of == Provider.Other && picked[of].isNullOrEmpty()) names.firstOrNull()?.let { chooseModel(of, it) }
@@ -184,6 +196,10 @@ class Accounts private constructor(private val context: Context) {
         looked: (String) -> Unit = {},
     ): Answer {
         val of = provider
+        if (of == Provider.Local) {
+            val here = localModel() ?: throw IOException(t(R.string.phoneLocal_none))
+            return LocalEngine.ask(context, here, system, question, looks, final, read, looked)
+        }
         val key = keyOf(of)
         val name = model
         if (name.isEmpty()) throw IOException(t(R.string.phoneAi_pickModel))
@@ -234,6 +250,7 @@ class Accounts private constructor(private val context: Context) {
                     ),
                 )
                 Provider.OpenAi, Provider.Other -> for ((call, text) in answers) talk.put(JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", text))
+                Provider.Local -> error("answered on the phone")
             }
         }
         return Answer(null, words)
@@ -304,6 +321,7 @@ class Accounts private constructor(private val context: Context) {
                     message.put("role", "assistant"),
                 )
             }
+            Provider.Local -> error("answered on the phone")
         }
     }
 
@@ -322,6 +340,7 @@ class Accounts private constructor(private val context: Context) {
                 }
                 Provider.Gemini -> connection.setRequestProperty("x-goog-api-key", key)
                 Provider.OpenAi, Provider.Other -> connection.setRequestProperty("authorization", "Bearer $key")
+                Provider.Local -> error("answered on the phone")
             }
             if (body != null) {
                 connection.requestMethod = "POST"
