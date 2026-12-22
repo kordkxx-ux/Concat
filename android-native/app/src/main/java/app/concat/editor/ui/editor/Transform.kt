@@ -46,16 +46,16 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** One number of the placement as a slider shows it: [per] of what is shown to one of the engine's. */
-private class Dial(val what: Placed, val label: Int, val low: Float, val high: Float, val per: Float, val unit: String)
+private class PlaceDial(val what: Placed, val label: Int, val low: Float, val high: Float, val per: Float, val unit: String)
 
 private val DIALS = listOf(
-    Dial(Placed.X, R.string.common_positionX, -100f, 100f, 100f, "%"),
-    Dial(Placed.Y, R.string.common_positionY, -100f, 100f, 100f, "%"),
-    Dial(Placed.Scale, R.string.common_scale, 5f, 400f, 100f, "%"),
-    Dial(Placed.Wide, R.string.phoneMove_scaleX, 10f, 300f, 100f, "%"),
-    Dial(Placed.Tall, R.string.phoneMove_scaleY, 10f, 300f, 100f, "%"),
-    Dial(Placed.Turn, R.string.common_rotation, -180f, 180f, 1f, "°"),
-    Dial(Placed.Opacity, R.string.common_opacity, 0f, 100f, 100f, "%"),
+    PlaceDial(Placed.X, R.string.common_positionX, -100f, 100f, 100f, "%"),
+    PlaceDial(Placed.Y, R.string.common_positionY, -100f, 100f, 100f, "%"),
+    PlaceDial(Placed.Scale, R.string.common_scale, 5f, 400f, 100f, "%"),
+    PlaceDial(Placed.Wide, R.string.phoneMove_scaleX, 10f, 300f, 100f, "%"),
+    PlaceDial(Placed.Tall, R.string.phoneMove_scaleY, 10f, 300f, 100f, "%"),
+    PlaceDial(Placed.Turn, R.string.common_rotation, -180f, 180f, 1f, "°"),
+    PlaceDial(Placed.Opacity, R.string.common_opacity, 0f, 100f, 100f, "%"),
 )
 
 private val EASES = listOf(
@@ -117,7 +117,7 @@ fun TransformPanel(clip: Clip, position: Double, editor: EditorViewModel, anchor
 }
 
 @Composable
-private fun DialRow(dial: Dial, clip: Clip, at: Double, editor: EditorViewModel) {
+private fun DialRow(dial: PlaceDial, clip: Clip, at: Double, editor: EditorViewModel) {
     val told = (clip.placed(dial.what, at) * dial.per).toFloat()
     var value by remember(clip.id, dial.what) { mutableFloatStateOf(told) }
     var moving by remember(clip.id, dial.what) { mutableStateOf(false) }
