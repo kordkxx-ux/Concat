@@ -343,6 +343,8 @@ pub(crate) fn build_timeline(
             rotation: clip.rotation,
             stretch_x: clip.stretch_x,
             stretch_y: clip.stretch_y,
+            anchor_x: clip.anchor_x,
+            anchor_y: clip.anchor_y,
         };
         engine_clip.opacity = clip.opacity.clamp(0.0, 1.0) as f32;
         // Quantised like every other time: the ramp must land on the same

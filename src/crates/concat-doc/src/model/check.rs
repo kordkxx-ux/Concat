@@ -774,6 +774,8 @@ fn one_item(cx: &mut Check<'_>, id: ItemId, item: &Item) {
     cx.animated(any, "picture.rotation", &p.rotation, Domain::Any);
     cx.animated(any, "picture.stretch_x", &p.stretch_x, Domain::Positive);
     cx.animated(any, "picture.stretch_y", &p.stretch_y, Domain::Positive);
+    cx.number(any, "picture.anchor_x", p.anchor_x, Domain::Any);
+    cx.number(any, "picture.anchor_y", p.anchor_y, Domain::Any);
     cx.animated(any, "picture.opacity", &p.opacity, Domain::Unit);
     if let Some(crop) = &p.crop {
         let sides = [crop.left, crop.top, crop.right, crop.bottom];

@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
@@ -36,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipBounds
 import app.concat.editor.api.ClipKind
+import app.concat.editor.api.Placed
+import app.concat.editor.api.Placement
 import app.concat.editor.api.ProjectView
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
@@ -47,13 +50,6 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-/** A picture's placement as concat-doc keeps it: scale, offsets as fractions of the frame, clockwise degrees. */
-data class Placement(val scale: Double, val offsetX: Double, val offsetY: Double, val rotation: Double) {
-    companion object {
-        fun of(clip: Clip) = Placement(clip.scale, clip.offsetX, clip.offsetY, clip.rotation)
-    }
-}
 
 /**
  * A clip's box on the frame, in pixels of it: centre, size, and turn.
@@ -83,6 +79,21 @@ private class Box(val centre: Offset, val width: Float, val height: Float, val d
 
     val corners get() = listOf(corner(-1f, -1f), corner(1f, -1f), corner(1f, 1f), corner(-1f, 1f))
 }
+
+/** A video's or picture's size once fitted in a [width] by [height] frame, what is cropped off it left out. */
+internal fun fittedSize(view: ProjectView, clip: Clip, width: Float, height: Float): Size {
+    val media = view.mediaOf(clip)
+    fun kept(a: String, b: String) = (1.0 - (clip.crop?.optDouble(a, 0.0) ?: 0.0) - (clip.crop?.optDouble(b, 0.0) ?: 0.0)).coerceAtLeast(0.1).toFloat()
+    val aspect = if (media != null && media.width > 0 && media.height > 0) {
+        media.width * kept("left", "right") / (media.height * kept("top", "bottom"))
+    } else {
+        width / height
+    }
+    return if (aspect > width / height) Size(width, width / aspect) else Size(height * aspect, height)
+}
+
+/** Whether [clip] is a picture with sides to pull and a point to turn about, rather than a title. */
+internal fun Clip.anchored(): Boolean = kind == ClipKind.Video || kind == ClipKind.Image
 
 /**
  * Where [clip] is drawn on a [frame]-sized picture at [placement]: a title's
@@ -125,18 +136,25 @@ private fun boxOf(view: ProjectView, clip: Clip, placement: Placement, frame: Si
         val side = 0.35f * frame.height * scale
         return Box(centre, side, side, turn)
     }
-    val media = view.mediaOf(clip)
-    val aspect = if (media != null && media.width > 0 && media.height > 0) media.width.toFloat() / media.height else frame.width / frame.height
-    val fitted = if (aspect > frame.width / frame.height) Size(frame.width, frame.width / aspect) else Size(frame.height * aspect, frame.height)
-    return Box(centre, fitted.width * scale, fitted.height * scale, turn)
+    val fitted = fittedSize(view, clip, frame.width, frame.height)
+    val shift = placement.pivotShift(fitted.width.toDouble(), fitted.height.toDouble())
+    return Box(
+        centre + Offset(shift.first.toFloat(), shift.second.toFloat()),
+        fitted.width * scale * placement.stretchX.toFloat(),
+        fitted.height * scale * placement.stretchY.toFloat(),
+        turn,
+        // The one point of the picture its scale and its turn leave alone.
+        anchor = centre + Offset((placement.anchorX * fitted.width).toFloat(), (placement.anchorY * fitted.height).toFloat()),
+    )
 }
 
-private enum class Grip { None, Body, Corner }
+private enum class Grip { None, Body, Corner, Wide, Tall, Anchor }
 
 /**
  * Editing on the preview: tap a title, picture or overlay to select it;
  * one finger drags it, two pinch and turn it, a corner handle scales and
- * turns it about its centre. It snaps to the frame's centre lines (and to
+ * turns it about its anchor, a side handle pulls it wider or taller. While
+ * [anchoring], a finger moves the anchor instead. It snaps to the frame's centre lines (and to
  * square turns) with guides and a tick; the safe area shows while it moves.
  * The change is drawn here as it happens and written once, as the gesture
  * ends, through [onCommit]. A double tap on a title edits its words.
@@ -149,9 +167,11 @@ fun PreviewOverlay(
     mainTrackId: String?,
     bounds: Map<String, ClipBounds>,
     onSelect: (String?) -> Unit,
-    onCommit: (clipId: String, placement: Placement) -> Unit,
+    onCommit: (clipId: String, changes: Map<Placed, Double>) -> Unit,
+    onAnchor: (clipId: String, x: Double, y: Double) -> Unit,
     onEditText: (clipId: String) -> Unit,
     modifier: Modifier = Modifier,
+    anchoring: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     var live by remember { mutableStateOf<Pair<String, Placement>?>(null) }
@@ -164,6 +184,8 @@ fun PreviewOverlay(
     val select by rememberUpdatedState(onSelect)
     val commit by rememberUpdatedState(onCommit)
     val editText by rememberUpdatedState(onEditText)
+    val putAnchor by rememberUpdatedState(onAnchor)
+    val anchorOnly by rememberUpdatedState(anchoring)
     val rotateGlyph = rememberVectorPainter(ConcatIcons.Rotate)
     val appear = remember { Animatable(0f) }
     LaunchedEffect(selected) {
@@ -171,7 +193,7 @@ fun PreviewOverlay(
         if (selected != null) appear.animateTo(1f, Motion.tweenShort())
     }
     // The document caught up with what was drawn: let the live copy go.
-    val committed = view.clip(live?.first)?.let { Placement.of(it) }
+    val committed = view.clip(live?.first)?.let { Placement.of(it, position) }
     LaunchedEffect(committed) { if (!moving) live = null }
 
     fun visible(clips: List<Clip>, at: Double) = clips.filter { it.placeable && at >= it.start && at < it.end }
@@ -186,7 +208,7 @@ fun PreviewOverlay(
                     .thenByDescending { it.kind == ClipKind.Text }
                     .thenByDescending { order.indexOf(it.trackId) },
             )
-            .firstOrNull { boxOf(v, it, Placement.of(it), frame, currentBounds).contains(point, 8f) }
+            .firstOrNull { boxOf(v, it, Placement.of(it, currentPosition), frame, currentBounds).contains(point, 8f) }
     }
 
     var lastTap by remember { mutableStateOf(Pair("", 0L)) }
@@ -206,9 +228,12 @@ fun PreviewOverlay(
                 val hit = hitTest(down.position, frame)
                 val over = hit?.takeIf { it.id != chosen?.id && it.trackId != mainTrackId }
                 if (chosen != null) {
-                    val box = boxOf(v, chosen, live?.takeIf { it.first == chosen.id }?.second ?: Placement.of(chosen), frame, currentBounds)
+                    val box = boxOf(v, chosen, live?.takeIf { it.first == chosen.id }?.second ?: Placement.of(chosen, currentPosition), frame, currentBounds)
                     when {
+                        anchorOnly && chosen.anchored() -> grip = Grip.Anchor
                         box.corners.any { (it - down.position).getDistance() < handleReach } -> grip = Grip.Corner
+                        chosen.anchored() && listOf(box.corner(-1f, 0f), box.corner(1f, 0f)).any { (it - down.position).getDistance() < handleReach * 0.8f } -> grip = Grip.Wide
+                        chosen.anchored() && listOf(box.corner(0f, -1f), box.corner(0f, 1f)).any { (it - down.position).getDistance() < handleReach * 0.8f } -> grip = Grip.Tall
                         over == null && box.contains(down.position, 6f) -> grip = Grip.Body
                     }
                     if (grip != Grip.None) target = chosen
@@ -233,10 +258,12 @@ fun PreviewOverlay(
                 down.consume()
                 if (clip.id != currentSelected) select(clip.id)
 
-                val start = live?.takeIf { it.first == clip.id }?.second ?: Placement.of(clip)
+                val start = live?.takeIf { it.first == clip.id }?.second ?: Placement.of(clip, currentPosition)
                 var now = start
                 val startBox = boxOf(v, clip, start, frame, currentBounds)
                 val grabbed = down.position - startBox.anchor
+                // Where the centre would be with no scale and no turn: the offset alone.
+                val restCentre = Offset(frame.width / 2 + (start.offsetX * frame.width).toFloat(), frame.height / 2 + (start.offsetY * frame.height).toFloat())
                 var travelled = 0f
                 var twoFingers = false
                 val snapPx = 8.dp.toPx()
@@ -249,6 +276,8 @@ fun PreviewOverlay(
                     if (pressed.size > 1) twoFingers = true
                     var scale = now.scale
                     var rotation = now.rotation
+                    var stretchX = now.stretchX
+                    var stretchY = now.stretchY
                     var centre: Offset
                     if (grip == Grip.Corner && !twoFingers) {
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -258,6 +287,28 @@ fun PreviewOverlay(
                         rotation = start.rotation + (atan2(to.y, to.x) - atan2(from.y, from.x)) * 180.0 / PI
                         centre = startBox.anchor
                         travelled = max(travelled, (change.position - down.position).getDistance())
+                    } else if ((grip == Grip.Wide || grip == Grip.Tall) && !twoFingers) {
+                        // How far along the picture's own side the finger is from the anchor, against where it started.
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val from = startBox.unrotate(down.position) - startBox.unrotate(startBox.anchor)
+                        val to = startBox.unrotate(change.position) - startBox.unrotate(startBox.anchor)
+                        val part = if (grip == Grip.Wide) to.x / from.x.awayFromZero() else to.y / from.y.awayFromZero()
+                        if (grip == Grip.Wide) stretchX = (start.stretchX * part).coerceIn(0.1, 10.0) else stretchY = (start.stretchY * part).coerceIn(0.1, 10.0)
+                        centre = startBox.anchor
+                        travelled = max(travelled, (change.position - down.position).getDistance())
+                    } else if (grip == Grip.Anchor) {
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: pressed.first()
+                        travelled = max(travelled, (change.position - down.position).getDistance())
+                        val fitted = fittedSize(v, clip, frame.width, frame.height)
+                        val local = startBox.unrotate(change.position)
+                        fun settle(share: Float): Double = listOf(-0.5, 0.0, 0.5).firstOrNull { abs(it - share) < 0.04 } ?: share.toDouble()
+                        now = start.anchoredAt(
+                            settle(local.x / max(1f, startBox.width)), settle(local.y / max(1f, startBox.height)),
+                            fitted.width.toDouble(), fitted.height.toDouble(), frame.width.toDouble(), frame.height.toDouble(),
+                        )
+                        if (travelled > viewConfiguration.touchSlop) live = clip.id to now
+                        event.changes.forEach { it.consume() }
+                        continue
                     } else if (pressed.size > 1) {
                         scale = (now.scale * event.calculateZoom()).coerceIn(0.05, 8.0)
                         rotation = now.rotation + event.calculateRotation()
@@ -269,6 +320,8 @@ fun PreviewOverlay(
                         centre = change.position - grabbed
                         travelled = max(travelled, (change.position - down.position).getDistance())
                     }
+                    // The anchor is where the finger's work turns about; the offset is the centre's.
+                    centre -= startBox.anchor - restCentre
                     // Snap the centre to the frame's middle lines, and square turns.
                     val snapX = abs(centre.x - frame.width / 2) < snapPx
                     val snapY = abs(centre.y - frame.height / 2) < snapPx
@@ -278,11 +331,13 @@ fun PreviewOverlay(
                     if (abs(rotation - square) < 4.0 && (grip == Grip.Corner || twoFingers)) rotation = square
                     if ((snapX && !snapped.first) || (snapY && !snapped.second)) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     snapped = Pair(snapX, snapY)
-                    now = Placement(
-                        scale,
-                        ((centre.x - frame.width / 2) / frame.width).toDouble(),
-                        ((centre.y - frame.height / 2) / frame.height).toDouble(),
-                        rotation,
+                    now = now.copy(
+                        scale = scale,
+                        offsetX = ((centre.x - frame.width / 2) / frame.width).toDouble(),
+                        offsetY = ((centre.y - frame.height / 2) / frame.height).toDouble(),
+                        rotation = rotation,
+                        stretchX = stretchX,
+                        stretchY = stretchY,
                     )
                     if (travelled > viewConfiguration.touchSlop) {
                         live = clip.id to now
@@ -294,7 +349,7 @@ fun PreviewOverlay(
                 guides = Pair(false, false)
                 if (travelled > viewConfiguration.touchSlop) {
                     live = clip.id to now
-                    commit(clip.id, now)
+                    if (grip == Grip.Anchor) putAnchor(clip.id, now.anchorX, now.anchorY) else commit(clip.id, start.changesTo(now))
                 } else {
                     // A tap; two on one title edit its words.
                     val time = down.uptimeMillis
@@ -324,7 +379,7 @@ fun PreviewOverlay(
             if (guides.second) drawLine(ConcatColors.accent, Offset(0f, frame.height / 2), Offset(frame.width, frame.height / 2), 1.5.dp.toPx())
         }
         val clip = view.clip(selected)?.takeIf { it.placeable && position >= it.start && position < it.end } ?: return@Canvas
-        val placement = live?.takeIf { it.first == clip.id }?.second ?: Placement.of(clip)
+        val placement = live?.takeIf { it.first == clip.id }?.second ?: Placement.of(clip, position)
         val box = boxOf(view, clip, placement, frame, bounds)
         val alpha = appear.value
         val outline = Path().apply {
@@ -341,6 +396,17 @@ fun PreviewOverlay(
             drawCircle(Color.Black.copy(alpha = 0.3f * alpha), 7.dp.toPx(), corner)
             drawCircle(Color.White.copy(alpha = alpha), 6.dp.toPx(), corner)
         }
+        if (clip.anchored() && !anchoring) {
+            // The sides pull one way only: short bars along them.
+            for ((sx, sy) in listOf(-1f to 0f, 1f to 0f, 0f to -1f, 0f to 1f)) {
+                val at = box.corner(sx, sy)
+                val long = 9.dp.toPx()
+                rotate(box.degrees + if (sy == 0f) 90f else 0f, at) {
+                    drawLine(Color.Black.copy(alpha = 0.3f * alpha), at - Offset(long + 1.dp.toPx(), 0f), at + Offset(long + 1.dp.toPx(), 0f), 7.dp.toPx(), StrokeCap.Round)
+                    drawLine(Color.White.copy(alpha = alpha), at - Offset(long, 0f), at + Offset(long, 0f), 5.dp.toPx(), StrokeCap.Round)
+                }
+            }
+        }
         // The bottom-right handle scales and turns: lime, with the turn mark.
         val handle = corners[2]
         val r = 12.dp.toPx()
@@ -352,5 +418,17 @@ fun PreviewOverlay(
                 with(rotateGlyph) { draw(Size(g, g), alpha = alpha, colorFilter = ColorFilter.tint(ConcatColors.onAccent)) }
             }
         }
+        if (clip.anchored() && (anchoring || placement.anchorX != 0.0 || placement.anchorY != 0.0)) {
+            // The anchor: a ring with a cross through it.
+            val ring = (if (anchoring) 11 else 7).dp.toPx()
+            for ((colour, wide) in listOf(Color.Black.copy(alpha = 0.45f * alpha) to 4.dp.toPx(), ConcatColors.accent.copy(alpha = alpha) to 2.dp.toPx())) {
+                drawCircle(colour, ring, box.anchor, style = Stroke(wide))
+                drawLine(colour, box.anchor - Offset(ring * 1.6f, 0f), box.anchor + Offset(ring * 1.6f, 0f), wide)
+                drawLine(colour, box.anchor - Offset(0f, ring * 1.6f), box.anchor + Offset(0f, ring * 1.6f), wide)
+            }
+        }
     }
 }
+
+/** A distance to divide by, never nothing. */
+private fun Float.awayFromZero(): Float = if (abs(this) < 1f) (if (this < 0) -1f else 1f) else this

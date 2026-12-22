@@ -777,6 +777,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                 val clip = clip(command.getString("clipId")) ?: return null
                 val patch = command.getJSONObject("patch")
                 if (patch.has("volume")) clip.put("volume", max(0.0, patch.getDouble("volume")))
+                patch.optJSONObject("anchor")?.let { clip.put("anchorX", it.getDouble("x")).put("anchorY", it.getDouble("y")) }
                 if (patch.has("name")) clip.put("name", patch.getString("name"))
                 if (patch.has("opacity")) clip.put("opacity", patch.getDouble("opacity").coerceIn(0.0, 1.0))
                 for (flag in listOf("muted", "flipH", "flipV")) if (patch.has(flag)) clip.put(flag, patch.getBoolean(flag))
@@ -812,6 +813,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                 val clip = clip(command.getString("clipId")) ?: return null
                 fun take(key: String) = command.optDouble(key).takeIf { command.has(key) && !command.isNull(key) && !it.isNaN() }
                 take("scale")?.let { clip.put("scale", it.coerceIn(0.05, 8.0)) }
+                for (side in listOf("stretchX", "stretchY")) take(side)?.let { clip.put(side, it.coerceIn(0.1, 10.0)) }
                 take("offsetX")?.let { clip.put("offsetX", it.coerceIn(-3.0, 3.0)) }
                 take("offsetY")?.let { clip.put("offsetY", it.coerceIn(-3.0, 3.0)) }
                 take("rotation")?.let {
@@ -828,8 +830,15 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                 val at = command.getDouble("at").coerceIn(0.0, 1.0)
                 val keys = (clip.optJSONArray("keys") ?: JSONArray()).objectsList()
                     .filterNot { it.optString("property") == property && kotlin.math.abs(it.optDouble("at") - at) < 0.002 }
-                val added = keys + JSONObject().put("property", property).put("at", at).put("value", command.getDouble("value")).put("ease", "linear")
+                val added = keys + JSONObject().put("property", property).put("at", at).put("value", command.getDouble("value")).put("ease", command.optJSONArray("ease") ?: JSONArray(listOf(0, 0, 1, 1)))
                 clip.put("keys", JSONArray().apply { added.sortedWith(compareBy({ it.optString("property") }, { it.optDouble("at") })).forEach { put(it) } })
+                null
+            }
+            "clearClipKeys" -> {
+                val clip = clip(command.getString("clipId")) ?: return null
+                val property = command.getString("property")
+                val kept = (clip.optJSONArray("keys") ?: JSONArray()).objectsList().filterNot { it.optString("property") == property }
+                clip.put("keys", JSONArray().apply { kept.forEach { put(it) } })
                 null
             }
             "clearClipKey" -> {

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.ProjectView
+import app.concat.editor.api.shareAt
 import app.concat.editor.media.MediaCache
 import app.concat.editor.media.StripKey
 import app.concat.editor.ui.icons.ConcatIcons
@@ -481,6 +482,9 @@ fun Timeline(
                         measurer, glyphs, media, projectPath, view, clip, x(clip.start), x(clip.end), row,
                         alpha = if (beingMoved) 0.3f else 1f,
                     )
+                    if (!beingMoved && clip.tracks.isNotEmpty()) {
+                        drawKeys(clip, Rect(x(clip.start), row.top, x(clip.end), row.bottom), position, if (clip.id == selected) 1f else 0.55f)
+                    }
                 }
             }
             if (main != null) drawMainExtras(measurer, words, glyphs, media, view, main, selected, cover, ::x)
@@ -699,6 +703,27 @@ private fun kindGlyph(glyphs: TimelineGlyphs, clip: Clip): VectorPainter = when 
     ClipKind.Transition -> glyphs.transition
     ClipKind.Layer -> glyphs.filter
     ClipKind.Other -> glyphs.shapes
+}
+
+/** The clip's keyframes, a diamond at each moment, lit where the playhead is. */
+private fun DrawScope.drawKeys(clip: Clip, box: Rect, position: Double, alpha: Float) {
+    val at = clip.shareAt(position)
+    val half = 4.5.dp.toPx()
+    val y = box.bottom - half - 3.dp.toPx()
+    for (share in clip.tracks.values.flatten().map { it.at }.distinct()) {
+        val x = box.left + (box.width * share).toFloat()
+        if (x < -half || x > size.width + half) continue
+        val diamond = Path().apply {
+            moveTo(x, y - half)
+            lineTo(x + half, y)
+            lineTo(x, y + half)
+            lineTo(x - half, y)
+            close()
+        }
+        val lit = abs(share - at) * clip.duration < 0.02
+        drawPath(diamond, if (lit) ConcatColors.accent.copy(alpha = alpha) else Color.White.copy(alpha = alpha))
+        drawPath(diamond, Color.Black.copy(alpha = 0.6f * alpha), style = Stroke(1.dp.toPx()))
+    }
 }
 
 /** One clip on its lane: filmstrip, waveform or kind colour, with its badges. */

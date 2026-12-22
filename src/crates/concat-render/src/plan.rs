@@ -617,7 +617,8 @@ pub struct Geometry {
     pub warp: Warp,
     /// The picture's size once fitted: the size the effects run at.
     pub fitted: (u32, u32),
-    /// Where the picture's centre lands in the output, after translation.
+    /// Where the picture's centre lands in the output, after translation
+    /// and the turn and scale about an anchor that is not the centre.
     pub centre: (f32, f32),
     /// The transform's scale per axis over the fitted size: the scale
     /// times the stretch.
@@ -657,9 +658,14 @@ impl Geometry {
         let base_x = (i64::from(width) - i64::from(fitted.0)) / 2;
         let base_y = (i64::from(height) - i64::from(fitted.1)) / 2;
         let transform = &layer.transform;
+        let shift = transform.pivot_shift(f64::from(fitted.0), f64::from(fitted.1));
         let centre = (
-            base_x as f32 + fitted.0 as f32 / 2.0 + (transform.offset_x * f64::from(width)) as f32,
-            base_y as f32 + fitted.1 as f32 / 2.0 + (transform.offset_y * f64::from(height)) as f32,
+            base_x as f32
+                + fitted.0 as f32 / 2.0
+                + (transform.offset_x * f64::from(width) + shift.0) as f32,
+            base_y as f32
+                + fitted.1 as f32 / 2.0
+                + (transform.offset_y * f64::from(height) + shift.1) as f32,
         );
         let scale = (
             ((transform.scale * transform.stretch_x) as f32).max(1e-6),

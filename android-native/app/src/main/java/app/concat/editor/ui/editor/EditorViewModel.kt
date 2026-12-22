@@ -25,6 +25,12 @@ import app.concat.editor.api.ProjectView
 import app.concat.editor.api.ShapeCard
 import app.concat.editor.api.SpeedPoint
 import app.concat.editor.api.errorMessage
+import app.concat.editor.api.ClipKey
+import app.concat.editor.api.KeyEase
+import app.concat.editor.api.Placed
+import app.concat.editor.api.Placement
+import app.concat.editor.api.placed
+import app.concat.editor.api.shareAt
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.engine.PreviewBridge
@@ -950,9 +956,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.phoneCommon_volume)) { apply(Commands.updateClip(clip.id, JSONObject().put("volume", volume))) }
     }
 
+    /** The selected clip's opacity: a keyframe where it has them, as [place] does. */
     fun setOpacity(opacity: Double) {
         val clip = selectedClip() ?: return
-        change(t(R.string.common_opacity)) { apply(Commands.updateClip(clip.id, JSONObject().put("opacity", opacity.coerceIn(0.0, 1.0)))) }
+        place(clip.id, mapOf(Placed.Opacity to opacity))
     }
 
     fun setFades(fadeIn: Double, fadeOut: Double) {
@@ -992,42 +999,137 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.motion_flip)) { apply(Commands.updateClip(clip.id, JSONObject().put("flipH", !clip.flipH))) }
     }
 
+    /** Half a frame, as a share of [clip]: how near the playhead a keyframe is the one it is on. */
+    private fun reach(clip: Clip): Double = 0.5 / ((_ui.value.view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6))
+
     /**
-     * A picture placed on the preview: `setClipTransform`, one undo step
-     * at the end of the gesture. Scale over the fitted size, offsets as
-     * fractions of the frame, clockwise degrees.
+     * What puts [values] on [clip] with the playhead where it is. A number
+     * that has keyframes takes one here, since the number under them is not
+     * what shows; so does every number while keyframes are automatic. The
+     * rest are the clip's own numbers, for all of its length.
      */
-    fun setTransform(clipId: String, scale: Double, offsetX: Double, offsetY: Double, rotation: Double) {
-        change(t(R.string.phoneEditor_move)) { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
+    private fun placing(clip: Clip, values: Map<Placed, Double>): List<JSONObject> {
+        val at = clip.shareAt(_ui.value.position)
+        val near = reach(clip)
+        val commands = mutableListOf<JSONObject>()
+        val still = linkedMapOf<String, Double>()
+        for ((what, wanted) in values) {
+            val value = wanted.coerceIn(what.least, what.most)
+            val keys = clip.tracks[what.id].orEmpty()
+            when {
+                keys.isNotEmpty() || AppSettings.autoKey -> {
+                    val held = keys.firstOrNull { kotlin.math.abs(it.at - at) <= near }
+                    commands += Commands.setClipKey(clip.id, what.id, held?.at ?: at, value, held?.ease ?: KeyEase.LINEAR)
+                }
+                what == Placed.Opacity -> commands += Commands.updateClip(clip.id, JSONObject().put("opacity", value))
+                else -> still[what.id] = value
+            }
+        }
+        if (still.isNotEmpty()) commands += Commands.setClipTransform(clip.id, still)
+        return commands
     }
 
+    private fun send(label: String, commands: List<JSONObject>) {
+        if (commands.isEmpty()) return
+        change(label) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+    }
+
+    /**
+     * A picture's placement changed by a gesture on the preview or a slider,
+     * one undo step: only what changed is written.
+     */
+    fun place(clipId: String, values: Map<Placed, Double>) {
+        val clip = _ui.value.view?.clip(clipId) ?: return
+        send(t(R.string.phoneEditor_move), placing(clip, values))
+    }
+
+    /**
+     * The anchor put somewhere else on the picture, which stays where it is
+     * now. One whose offset is keyed keeps its keyframes, and moves.
+     */
+    fun setAnchor(clipId: String, x: Double, y: Double) {
+        val view = _ui.value.view ?: return
+        val clip = view.clip(clipId) ?: return
+        val from = Placement.of(clip, _ui.value.position)
+        val fitted = fittedSize(view, clip, view.width.toFloat(), view.height.toFloat())
+        val to = from.anchoredAt(x, y, fitted.width.toDouble(), fitted.height.toDouble(), view.width.toDouble(), view.height.toDouble())
+        val commands = mutableListOf(Commands.setAnchor(clip.id, to.anchorX, to.anchorY))
+        if (clip.tracks[Placed.X.id].isNullOrEmpty() && clip.tracks[Placed.Y.id].isNullOrEmpty() && (to.offsetX != from.offsetX || to.offsetY != from.offsetY)) {
+            commands += Commands.setClipTransform(clip.id, mapOf(Placed.X.id to to.offsetX, Placed.Y.id to to.offsetY))
+        }
+        send(t(R.string.phoneMove_anchor), commands)
+    }
+
+    /** The picture back where it was laid, its keyframes with it. */
     fun resetTransform() {
         val clip = selectedClip() ?: return
-        setTransform(clip.id, 1.0, 0.0, 0.0, 0.0)
+        val moves = Placed.entries.filter { it != Placed.Opacity }
+        val commands = moves.filter { !clip.tracks[it.id].isNullOrEmpty() }.map { Commands.clearClipKeys(clip.id, it.id) }.toMutableList()
+        commands += Commands.setClipTransform(clip.id, moves.associate { it.id to it.rest })
+        if (clip.anchorX != 0.0 || clip.anchorY != 0.0) commands += Commands.setAnchor(clip.id, 0.0, 0.0)
+        send(t(R.string.phoneCommon_reset), commands)
     }
 
     /**
-     * The keyframe diamond: the selected clip's placement and opacity keyed
-     * where the playhead is, or those keys taken off when it already sits
-     * on one.
+     * The keyframe diamond: the selected clip's placement and opacity as
+     * they are at the playhead, keyed there, or those keys taken off when
+     * it already sits on one.
      */
     fun toggleKeyframe() {
         val clip = selectedClip() ?: return
         if (clip.duration <= 0) return
-        val at = ((_ui.value.position - clip.start) / clip.duration).coerceIn(0.0, 1.0)
-        val tolerance = 0.5 / ((_ui.value.view?.fps ?: 30.0) * clip.duration)
-        val properties = listOf(
-            "scale" to clip.scale, "offsetX" to clip.offsetX, "offsetY" to clip.offsetY,
-            "rotation" to clip.rotation, "opacity" to clip.opacity,
-        )
-        if (clip.keyedAt(at, tolerance)) {
-            val commands = clip.keys.flatMap { (property, ats) ->
-                ats.filter { kotlin.math.abs(it - at) <= tolerance }.map { Commands.clearClipKey(clip.id, property, it) }
-            }
-            change(t(R.string.phoneEditor_keyframe)) { apply(Commands.batch(commands)) }
+        val at = clip.shareAt(_ui.value.position)
+        if (clip.keyedAt(at, reach(clip))) {
+            send(t(R.string.phoneEditor_keyframe), clip.tracks.flatMap { (property, keys) -> keys.filter { kotlin.math.abs(it.at - at) <= reach(clip) }.flatMap { off(clip, property, it, at) } })
         } else {
-            change(t(R.string.phoneEditor_keyframe)) { apply(Commands.batch(properties.map { (name, value) -> Commands.setClipKey(clip.id, name, at, value) })) }
+            // A stretch nobody has touched is not worth a keyframe.
+            val worth = Placed.entries.filter { it != Placed.Wide && it != Placed.Tall || clip.placed(it, at) != 1.0 || !clip.tracks[it.id].isNullOrEmpty() }
+            send(t(R.string.phoneEditor_keyframe), worth.map { Commands.setClipKey(clip.id, it.id, at, clip.placed(it, at)) })
         }
+    }
+
+    /** One number's keyframe at the playhead put on or taken off. */
+    fun toggleKey(what: Placed) {
+        val clip = selectedClip() ?: return
+        val at = clip.shareAt(_ui.value.position)
+        val held = clip.tracks[what.id].orEmpty().firstOrNull { kotlin.math.abs(it.at - at) <= reach(clip) }
+        send(
+            t(R.string.phoneEditor_keyframe),
+            if (held != null) off(clip, what.id, held, at) else listOf(Commands.setClipKey(clip.id, what.id, at, clip.placed(what, at))),
+        )
+    }
+
+    /** [key] taken off; when it is the last of its number, the number stays as it showed. */
+    private fun off(clip: Clip, property: String, key: ClipKey, at: Double): List<JSONObject> {
+        val clear = Commands.clearClipKey(clip.id, property, key.at)
+        val what = Placed.entries.firstOrNull { it.id == property }
+        if (what == null || clip.tracks[property].orEmpty().size > 1) return listOf(clear)
+        val value = clip.placed(what, at)
+        return listOf(clear, if (what == Placed.Opacity) Commands.updateClip(clip.id, JSONObject().put("opacity", value)) else Commands.setClipTransform(clip.id, mapOf(property to value)))
+    }
+
+    /** The playhead to the selected clip's next keyframe, or the one before. */
+    fun seekKey(forward: Boolean) {
+        val clip = selectedClip() ?: return
+        val at = clip.shareAt(_ui.value.position)
+        val all = clip.tracks.values.flatten().map { it.at }.distinct().sorted()
+        val next = if (forward) all.firstOrNull { it > at + reach(clip) } else all.lastOrNull { it < at - reach(clip) }
+        // The clip's last instant belongs to the next clip: a hair inside it.
+        next?.let { scrubTo((clip.start + it * clip.duration).coerceAtMost(clip.end - 1e-3)) }
+    }
+
+    /** How the picture comes to the keyframe at the playhead, or to the next one when it is between two. */
+    fun setEase(ease: KeyEase) {
+        val clip = selectedClip() ?: return
+        send(t(R.string.phoneMove_ease), clip.tracks.mapNotNull { (property, _) ->
+            easedKey(clip, property)?.let { Commands.setClipKey(clip.id, property, it.at, it.value, ease) }
+        })
+    }
+
+    /** The keyframe [setEase] changes for one number: the one at the playhead or after it, never the first. */
+    fun easedKey(clip: Clip, property: String): ClipKey? {
+        val at = clip.shareAt(_ui.value.position)
+        return clip.tracks[property].orEmpty().drop(1).firstOrNull { it.at >= at - reach(clip) }
     }
 
     /** The frame's shape: `project.setVideo`, the rate kept. */

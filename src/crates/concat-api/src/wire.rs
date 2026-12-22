@@ -1767,6 +1767,18 @@ fn double<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
+/// A point of a picture, from its centre: shares of its fitted width and
+/// height, positive right and down, so 0.5 is an edge.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Anchor {
+    /// Across.
+    pub x: f64,
+    /// Down.
+    pub y: f64,
+}
+
 /// A change to some of a clip's settings. A field left out is left alone;
 /// for the double-optional ones, `null` takes the setting off.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1787,6 +1799,9 @@ pub struct ClipPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub background: Option<Option<Background>>,
+    /// The point its scale and its turn leave where it is, from its centre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Anchor>,
     /// The blend mode's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blend: Option<String>,
@@ -2574,6 +2589,10 @@ fn patch(item: &m::Item, model: &Model, patch: &ClipPatch) -> Result<doc::ItemPa
             "darken" => m::Blend::Darken,
             _ => m::Blend::Normal,
         }),
+        anchor: patch
+            .anchor
+            .map(|a| Ok::<_, String>((finite(a.x, "anchor.x")?, finite(a.y, "anchor.y")?)))
+            .transpose()?,
         crop: patch.crop.map(|crop| {
             crop.map(|c| m::Crop {
                 left: c.left,

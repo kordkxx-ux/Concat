@@ -437,13 +437,21 @@ object Commands {
      * offsets as fractions of the frame (positive right and down),
      * clockwise degrees.
      */
-    fun setClipTransform(clipId: String, scale: Double, offsetX: Double, offsetY: Double, rotation: Double) =
-        op("setClipTransform").put("clipId", clipId).put("scale", scale).put("offsetX", offsetX)
-            .put("offsetY", offsetY).put("rotation", rotation)
+    fun setClipTransform(clipId: String, values: Map<String, Double>) =
+        op("setClipTransform").put("clipId", clipId).apply { values.forEach { (name, value) -> put(name, value) } }
 
-    /** One key on one property ("scale", "offsetX", "offsetY", "rotation", "opacity", "volume"), [at] 0..1 into the clip. */
-    fun setClipKey(clipId: String, property: String, at: Double, value: Double) =
+    /** The point the scale and the turn leave where it is: shares of the fitted picture from its centre. */
+    fun setAnchor(clipId: String, x: Double, y: Double) =
+        updateClip(clipId, JSONObject().put("anchor", JSONObject().put("x", x).put("y", y)))
+
+    /** One key on one property ("scale", "offsetX", "stretchX", "rotation", "opacity", "volume"...), [at] 0..1 into the clip. */
+    fun setClipKey(clipId: String, property: String, at: Double, value: Double, ease: KeyEase = KeyEase.LINEAR) =
         op("setClipKey").put("clipId", clipId).put("property", property).put("at", at).put("value", value)
+            .put("ease", JSONArray().put(ease.x1).put(ease.y1).put(ease.x2).put(ease.y2))
+
+    /** Every key of one property taken off; the number it is set to is what is left. */
+    fun clearClipKeys(clipId: String, property: String) =
+        op("clearClipKeys").put("clipId", clipId).put("property", property)
 
     fun clearClipKey(clipId: String, property: String, at: Double) =
         op("clearClipKey").put("clipId", clipId).put("property", property).put("at", at)

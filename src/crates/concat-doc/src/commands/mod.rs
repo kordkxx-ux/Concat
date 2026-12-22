@@ -258,6 +258,9 @@ impl RunStyle {
 /// `None` is left alone; an inner `None` takes the setting off.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct ItemPatch {
+    /// The point its scale and turn leave where it is, across and down from
+    /// its centre as shares of its fitted size; each held to ±1.
+    pub anchor: Option<(f64, f64)>,
     /// The sound stream it plays; `Some(None)` is the file's first.
     pub stream: Option<Option<u32>>,
     /// Its own background; `Some(None)` follows the sequence's.

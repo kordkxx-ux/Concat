@@ -226,6 +226,8 @@ jobs:
             android-native/build-rust.sh release ${{ matrix.target }}
             cd android-native
             ./gradlew --no-daemon assembleRelease -Pabis=${{ matrix.android_abi }} ${{ !matrix.ship && '-Psmoke=true' || '' }}
+            # The Kotlin that works out what the engine draws, against the engine's rules.
+            ${{ !matrix.ship && './gradlew --no-daemon testReleaseUnitTest -Psmoke=true' || 'true' }}
           } 2>&1 | tee src/build.log
           ls -l "$APK"
 

@@ -226,6 +226,8 @@ fn clip_of(
                 rotation: base(item, &item.picture.rotation),
                 stretch_x: base(item, &item.picture.stretch_x),
                 stretch_y: base(item, &item.picture.stretch_y),
+                anchor_x: item.picture.anchor_x,
+                anchor_y: item.picture.anchor_y,
                 opacity: base(item, &item.picture.opacity),
                 transition: item.cut_in.as_ref().map(|cut_in| TransitionSpec {
                     kind: cut_in.effect.package.clone(),

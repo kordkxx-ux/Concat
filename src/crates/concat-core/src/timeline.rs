@@ -201,6 +201,12 @@ pub struct Transform {
     pub stretch_x: f64,
     /// The same for the height.
     pub stretch_y: f64,
+    /// The point the scale, the stretch and the rotation leave where it is,
+    /// across from the picture's centre as a fraction of its fitted width.
+    /// 0 is the centre, which is where they have always turned about.
+    pub anchor_x: f64,
+    /// The same down, as a fraction of the fitted height.
+    pub anchor_y: f64,
 }
 
 impl Transform {
@@ -212,7 +218,25 @@ impl Transform {
         rotation: 0.0,
         stretch_x: 1.0,
         stretch_y: 1.0,
+        anchor_x: 0.0,
+        anchor_y: 0.0,
     };
+
+    /// How far the picture's centre goes from where the offset alone puts
+    /// it, so that the anchor stays put: across and down, for a picture
+    /// `width` by `height` once fitted, in the same units.
+    pub fn pivot_shift(&self, width: f64, height: f64) -> (f64, f64) {
+        if self.anchor_x == 0.0 && self.anchor_y == 0.0 {
+            return (0.0, 0.0);
+        }
+        let (ax, ay) = (self.anchor_x * width, self.anchor_y * height);
+        let (sx, sy) = (
+            ax * self.scale * self.stretch_x,
+            ay * self.scale * self.stretch_y,
+        );
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        (ax - (sx * cos - sy * sin), ay - (sx * sin + sy * cos))
+    }
 
     /// True when applying this transform would change nothing.
     pub fn is_identity(&self) -> bool {
@@ -298,6 +322,7 @@ impl Clip {
                 rotation: keyed.rotation + pose.rotation,
                 stretch_x: keyed.stretch_x * pose.stretch_x.max(0.001),
                 stretch_y: keyed.stretch_y * pose.stretch_y.max(0.001),
+                ..keyed
             },
             None => keyed,
         }
@@ -604,6 +629,41 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The point named stays where it was, whatever the scale, the pull and
+    /// the turn; a picture about its centre is not moved at all.
+    #[test]
+    fn a_picture_turns_and_grows_about_its_anchor() {
+        let (width, height) = (200.0, 100.0);
+        let mut placed = Transform {
+            scale: 2.5,
+            rotation: 73.0,
+            stretch_x: 1.4,
+            stretch_y: 0.6,
+            ..Transform::IDENTITY
+        };
+        assert_eq!(placed.pivot_shift(width, height), (0.0, 0.0));
+        for (ax, ay) in [(-0.5, -0.5), (0.5, 0.0), (0.2, -0.35)] {
+            placed.anchor_x = ax;
+            placed.anchor_y = ay;
+            let (dx, dy) = placed.pivot_shift(width, height);
+            // The anchor's own place on the picture, as it is drawn.
+            let (x, y) = (
+                ax * width * placed.scale * placed.stretch_x,
+                ay * height * placed.scale * placed.stretch_y,
+            );
+            let (sin, cos) = placed.rotation.to_radians().sin_cos();
+            let drawn = (dx + x * cos - y * sin, dy + x * sin + y * cos);
+            assert!((drawn.0 - ax * width).abs() < 1e-9 && (drawn.1 - ay * height).abs() < 1e-9);
+        }
+        // Unscaled and unturned, where the anchor is does not matter.
+        let still = Transform {
+            anchor_x: 0.5,
+            ..Transform::IDENTITY
+        };
+        let (dx, dy) = still.pivot_shift(width, height);
+        assert!(dx.abs() < 1e-12 && dy.abs() < 1e-12);
+    }
     use crate::retime::SpeedCurve;
 
     fn seconds(value: i64) -> Rational {

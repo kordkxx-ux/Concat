@@ -269,6 +269,13 @@ impl Ed<'_> {
             if let Some(blend) = p.blend {
                 item.picture.blend = blend;
             }
+            if let Some((x, y)) = p.anchor
+                && x.is_finite()
+                && y.is_finite()
+            {
+                item.picture.anchor_x = x.clamp(-1.0, 1.0);
+                item.picture.anchor_y = y.clamp(-1.0, 1.0);
+            }
             if let Some(crop) = p.crop {
                 item.picture.crop = crop;
             }

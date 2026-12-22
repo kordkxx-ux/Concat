@@ -451,6 +451,7 @@ impl Animation {
             rotation: base.rotation + self.rotation.value_at(x, 0.0),
             stretch_x: (base.stretch_x * self.stretch_x.value_at(x, 1.0)).max(0.001),
             stretch_y: (base.stretch_y * self.stretch_y.value_at(x, 1.0)).max(0.001),
+            ..base
         }
     }
 
@@ -580,6 +581,7 @@ mod tests {
             rotation: 10.0,
             stretch_x: 0.5,
             stretch_y: 0.8,
+            ..Transform::IDENTITY
         };
         let mid = animation.transform_at(base, 0.5);
         assert!((mid.scale - 1.5).abs() < 1e-12);

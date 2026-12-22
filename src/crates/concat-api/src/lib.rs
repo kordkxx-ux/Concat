@@ -3009,6 +3009,98 @@ mod tests {
         );
     }
 
+    /// What the phone's Transform panel writes: a placement, an anchor and
+    /// keys with their easing, all still there after the project is closed,
+    /// each undone as one step.
+    #[test]
+    fn a_placement_with_an_anchor_and_eased_keys_is_kept() {
+        let (mut api, scratch, _) = api();
+        let location = scratch.path().join("projects");
+        std::fs::create_dir_all(&location).expect("location");
+        let location = location.to_string_lossy().into_owned();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: location.clone(),
+            name: "Placed".to_owned(),
+            video: None,
+        }));
+        let path = format!("{location}/Placed");
+        let mut run = |api: &mut Api, command: serde_json::Value| {
+            view(ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+            })))
+        };
+        let media = run(
+            &mut api,
+            serde_json::to_value(Command::AddMedia {
+                item: still("/nowhere/still.png"),
+            })
+            .expect("json"),
+        )
+        .created_id
+        .expect("minted");
+        let clip = run(
+            &mut api,
+            serde_json::json!({"op": "addClipAtFirstFree", "mediaId": media, "start": 0.0}),
+        )
+        .created_id
+        .expect("minted");
+        run(
+            &mut api,
+            serde_json::json!({"op": "batch", "commands": [
+                {"op": "updateClip", "clipId": clip, "patch": {"anchor": {"x": -0.5, "y": 7.0}}},
+                {"op": "setClipTransform", "clipId": clip, "stretchX": 1.5},
+                {"op": "setClipKey", "clipId": clip, "property": "rotation", "at": 0.0, "value": 0.0},
+                {"op": "setClipKey", "clipId": clip, "property": "rotation", "at": 0.5, "value": 90.0,
+                 "ease": [0.34, 1.56, 0.64, 1.0]},
+            ]}),
+        );
+        let check = |api: &Api| {
+            let held = clips(api, &path);
+            let picture = &held[0].1.picture;
+            assert_eq!(
+                (picture.anchor_x, picture.anchor_y),
+                (-0.5, 1.0),
+                "held to the picture"
+            );
+            assert_eq!(picture.stretch_x.value, 1.5);
+            assert_eq!(picture.rotation.keys.len(), 2);
+            assert_eq!(picture.rotation.keys[1].value, 90.0);
+            assert_eq!(
+                picture.rotation.keys[1].ease,
+                concat_doc::model::Ease::Bezier {
+                    x1: 0.34,
+                    y1: 1.56,
+                    x2: 0.64,
+                    y2: 1.0
+                }
+            );
+        };
+        check(&api);
+        ok(api.dispatch(Request::ProjectClose {
+            path: path.clone(),
+            save: true,
+        }));
+        ok(api.dispatch(Request::ProjectOpen { path: path.clone() }));
+        check(&api);
+        // One batch, one step.
+        ok(api.dispatch(Request::EditApply {
+            path: path.clone(),
+            command: Box::new(
+                serde_json::from_value(serde_json::json!({
+                    "op": "batch", "commands": [
+                        {"op": "clearClipKeys", "clipId": clip, "property": "rotation"},
+                        {"op": "updateClip", "clipId": clip, "patch": {"anchor": {"x": 0.0, "y": 0.0}}},
+                    ]
+                }))
+                .expect("a command"),
+            ),
+        }));
+        assert_eq!(clips(&api, &path)[0].1.picture.anchor_x, 0.0);
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        check(&api);
+    }
+
     #[test]
     fn create_edit_save_and_reopen_round_trip() {
         let (mut api, scratch, _) = api();

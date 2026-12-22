@@ -338,6 +338,12 @@ pub struct Picture {
     pub stretch_x: Animated<f64>,
     /// The same on the height.
     pub stretch_y: Animated<f64>,
+    /// The point its scale and its turn leave where it is: across from its
+    /// centre, as a share of its fitted width. One number for the whole
+    /// item, not keyed.
+    pub anchor_x: f64,
+    /// The same down, as a share of its fitted height.
+    pub anchor_y: f64,
     /// How strongly it covers what is beneath, 0 to 1.
     pub opacity: Animated<f64>,
     /// Mirrored left to right.
@@ -368,6 +374,8 @@ impl Default for Picture {
             rotation: Animated::fixed(0.0),
             stretch_x: Animated::fixed(1.0),
             stretch_y: Animated::fixed(1.0),
+            anchor_x: 0.0,
+            anchor_y: 0.0,
             opacity: Animated::fixed(1.0),
             flip_h: false,
             flip_v: false,

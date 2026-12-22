@@ -130,6 +130,8 @@ impl Studio {
             rotation: shown_at(clip, KeyProperty::Rotation, at),
             stretch_x: shown_at(clip, KeyProperty::StretchX, at),
             stretch_y: shown_at(clip, KeyProperty::StretchY, at),
+            anchor_x: clip.picture.anchor_x,
+            anchor_y: clip.picture.anchor_y,
         };
         // Then pulled along each axis, as the compositor pulls it - a
         // picture, that is. A title's box is its style's, and the compositor
@@ -141,6 +143,13 @@ impl Studio {
             (w * base.stretch_x, h * base.stretch_y)
         };
         let placed = base;
+        // A picture turned about a point that is not its centre has its
+        // centre moved by the turn; its fitted size is the box's, unscaled.
+        let fitted = 1.0 / scale.max(1e-6);
+        let pivot = base.pivot_shift(
+            w / base.stretch_x * fitted * width,
+            h / base.stretch_y * fitted * height,
+        );
         let factor = placed.scale / scale.max(1e-6);
         // A title anchored on an edge paints its block beside the clip's
         // position, not on it; the box goes where the block is. The offset
@@ -159,8 +168,8 @@ impl Studio {
             _ => (0.0, 0.0),
         };
         Footprint {
-            cx: 0.5 + placed.offset_x + ax,
-            cy: 0.5 + placed.offset_y + ay,
+            cx: 0.5 + placed.offset_x + ax + pivot.0 / width,
+            cy: 0.5 + placed.offset_y + ay + pivot.1 / height,
             w: w * factor,
             h: h * factor,
             rotation: placed.rotation,

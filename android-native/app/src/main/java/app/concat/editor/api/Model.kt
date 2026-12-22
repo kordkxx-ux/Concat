@@ -140,8 +140,14 @@ data class Clip(
     val flipH: Boolean = false,
     val fadeIn: Double = 0.0,
     val fadeOut: Double = 0.0,
-    /** The instants keyed, `0..=1` into the clip, of each property that has keys. */
-    val keys: Map<String, List<Double>> = emptyMap(),
+    /** A factor on the width beyond the scale, and on the height. */
+    val stretchX: Double = 1.0,
+    val stretchY: Double = 1.0,
+    /** The point the scale and the turn leave where it is; see [Placement]. */
+    val anchorX: Double = 0.0,
+    val anchorY: Double = 0.0,
+    /** The keyframes of each property that has any, in order. */
+    val tracks: Map<String, List<ClipKey>> = emptyMap(),
     /** The crop (`left`, `top`, `right`, `bottom`, each `0..1` cut off), or none. */
     val crop: JSONObject? = null,
     /** The clip's speed graph, or nothing at one pace. */
@@ -161,7 +167,7 @@ data class Clip(
     val placeable get() = kind == ClipKind.Text || kind == ClipKind.Shape || kind == ClipKind.Image || kind == ClipKind.Video || kind == ClipKind.Other
 
     /** Whether any property is keyed within half a frame of [at] (0..1 into the clip). */
-    fun keyedAt(at: Double, tolerance: Double): Boolean = keys.values.any { list -> list.any { kotlin.math.abs(it - at) <= tolerance } }
+    fun keyedAt(at: Double, tolerance: Double): Boolean = tracks.values.any { list -> list.any { kotlin.math.abs(it.at - at) <= tolerance } }
 }
 
 /** `EditorView`: what every project and edit method replies with. */
@@ -264,7 +270,11 @@ data class ProjectView(
                         flipH = it.optBoolean("flipH"),
                         fadeIn = it.optDouble("fadeIn", 0.0).takeIf { v -> !v.isNaN() } ?: 0.0,
                         fadeOut = it.optDouble("fadeOut", 0.0).takeIf { v -> !v.isNaN() } ?: 0.0,
-                        keys = keysOf(it.optJSONArray("keys")),
+                        stretchX = it.optDouble("stretchX", 1.0).takeIf { v -> !v.isNaN() } ?: 1.0,
+                        stretchY = it.optDouble("stretchY", 1.0).takeIf { v -> !v.isNaN() } ?: 1.0,
+                        anchorX = it.optDouble("anchorX", 0.0).takeIf { v -> !v.isNaN() } ?: 0.0,
+                        anchorY = it.optDouble("anchorY", 0.0).takeIf { v -> !v.isNaN() } ?: 0.0,
+                        tracks = tracksOf(it.optJSONArray("keys")),
                         crop = it.optJSONObject("crop"),
                         speedCurve = SpeedPoint.list(it.optJSONArray("speedCurve")),
                         smooth = it.optBoolean("smooth"),
@@ -278,11 +288,16 @@ data class ProjectView(
             )
         }
 
-        /** `[{"property": "scale", "at": 0.2, "value": 1.1, "ease": ...}]`: the instants each property is keyed at. */
-        private fun keysOf(json: JSONArray?): Map<String, List<Double>> {
+        /** `[{"property": "scale", "at": 0.2, "value": 1.1, "ease": [x1, y1, x2, y2]}]`, by property. */
+        private fun tracksOf(json: JSONArray?): Map<String, List<ClipKey>> {
             if (json == null) return emptyMap()
-            return json.objects().filter { !it.optDouble("at").isNaN() }
-                .groupBy({ it.optString("property") }, { it.optDouble("at") })
+            return json.objects().filter { !it.optDouble("at").isNaN() && !it.optDouble("value").isNaN() }
+                .groupBy({ it.optString("property") }) { key ->
+                    val ease = key.optJSONArray("ease")?.takeIf { it.length() == 4 }
+                        ?.let { KeyEase(it.optDouble(0, 0.0), it.optDouble(1, 0.0), it.optDouble(2, 1.0), it.optDouble(3, 1.0)) }
+                    ClipKey(key.optDouble("at"), key.optDouble("value"), ease ?: KeyEase.LINEAR)
+                }
+                .mapValues { (_, keys) -> keys.sortedBy { it.at } }
         }
     }
 }

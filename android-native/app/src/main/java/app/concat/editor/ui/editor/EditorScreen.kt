@@ -123,10 +123,10 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai }
+private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
-private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
+private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
 
 /** One tool of the bottom toolbar. */
 private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val strong: Boolean = false, val onClick: () -> Unit)
@@ -267,6 +267,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
     fun addMedia() = pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
 
+    // The finger on the preview moves the anchor, not the picture.
+    var anchoring by remember { mutableStateOf(false) }
     val view = ui.view
     // Opened for captions on a project with nothing in it to caption (the
     // home's Auto captions): the video is asked for first, then the
@@ -294,6 +296,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             "remap" -> Panel.Remap
             "hits" -> Panel.Hits
             "speed" -> Panel.Speed
+            "transform" -> Panel.Transform
             else -> null
         }
         if (library != null) model.selectAtPlayhead(mainTrackId)
@@ -345,7 +348,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 model.select(it)
                                 if (it != null) menu = Menu.Root
                             },
-                            onCommit = { id, p -> model.setTransform(id, p.scale, p.offsetX, p.offsetY, p.rotation) },
+                            onCommit = model::place,
+                            onAnchor = model::setAnchor,
+                            anchoring = anchoring,
                             onEditText = {
                                 model.pause()
                                 inlineEdit = it
@@ -424,6 +429,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         Box(Modifier.fillMaxWidth().heightIn(max = room)) {
                             val close = { panel = null }
                             when (shownPanel) {
+                                Panel.Transform -> selected?.let { TransformPanel(it, ui.position, model, anchoring, { on -> anchoring = on }, close) }
                                 Panel.Speed -> selected?.let { SpeedPanel(it, model::setSpeed, model::setSpeedCurve, close) }
                                 Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
                                 Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, close) }
@@ -825,9 +831,11 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     }
     val video = selected.kind == ClipKind.Video
     val audio = selected.kind == ClipKind.Audio
-    val moved = selected.scale != 1.0 || selected.offsetX != 0.0 || selected.offsetY != 0.0 || selected.rotation != 0.0
+    val moved = selected.scale != 1.0 || selected.offsetX != 0.0 || selected.offsetY != 0.0 || selected.rotation != 0.0 ||
+        selected.stretchX != 1.0 || selected.stretchY != 1.0 || selected.anchorX != 0.0 || selected.anchorY != 0.0 || selected.tracks.isNotEmpty()
     val laid = selected.videoEffects.size + selected.filters.size
 
+    val transform = Tool(ConcatIcons.Move, stringResource(R.string.phoneMove_title), active = panel == Panel.Transform, onClick = open(Panel.Transform))
     val split = Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split)
     val delete = Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete)
     val duplicate = Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate)
@@ -867,10 +875,10 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         val transition = Tool(ConcatIcons.Transition, stringResource(R.string.clipInspector_transition)) { a.library(LibraryTab.Transitions) }
         val mute = Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute)
         return when (group) {
-            Group.Main -> listOfNotNull(split, effects, onLayer, presets, remap.takeIf { video }, colour, cutout, delete)
-            Group.Edit -> listOfNotNull(split, delete, duplicate, crop, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
+            Group.Main -> listOfNotNull(split, effects, onLayer, presets, transform, remap.takeIf { video }, colour, cutout, delete)
+            Group.Edit -> listOfNotNull(split, delete, duplicate, transform, crop, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
             Group.Look -> listOfNotNull(effects, presets, hits, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
-            Group.Move -> listOfNotNull(remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
+            Group.Move -> listOfNotNull(transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
             Group.Sound -> if (video) listOf(volume, fade, mute, captions) else listOf(captions)
         }
     }
@@ -886,6 +894,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         if (selected.kind != ClipKind.Text) add(speed)
         if (audio) add(volume)
         if (audio) add(fade)
+        if (selected.placeable) add(transform)
         if (!audio) add(opacity)
         if (selected.placeable) add(animation)
         add(duplicate)

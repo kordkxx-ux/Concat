@@ -816,6 +816,32 @@ mod tests {
         assert_eq!(frame.pixel(1, 0), Some([255, 0, 0, 255]));
     }
 
+    /// Pulled in to half its width, a picture stays in the middle about its
+    /// centre, and against its right edge about that edge; turned a half
+    /// circle about that edge, it is past it.
+    #[test]
+    fn a_picture_shrinks_and_turns_about_its_anchor() {
+        let red = Some([255, 0, 0, 255]);
+        let black = Some([0, 0, 0, 255]);
+        let row = |anchor_x: f64, rotation: f64| {
+            let mut strip = layer(solid(4, 1, [255, 0, 0, 255]));
+            strip.transform = Transform {
+                stretch_x: 0.5,
+                rotation,
+                anchor_x,
+                offset_x: if rotation == 0.0 { 0.0 } else { -0.5 },
+                ..Transform::default()
+            };
+            let frame = render(4, 1, vec![strip]);
+            [0, 1, 2, 3].map(|x| frame.pixel(x, 0))
+        };
+        assert_eq!(row(0.0, 0.0), [black, red, red, black]);
+        assert_eq!(row(0.5, 0.0), [black, black, red, red]);
+        // Half a frame to the left, so what swung out is in sight.
+        assert_eq!(row(0.5, 180.0), [black, black, red, red]);
+        assert_eq!(row(-0.5, 0.0), [red, red, black, black]);
+    }
+
     #[test]
     fn a_transformed_layer_is_clipped_at_the_frame_edge() {
         let mut red = layer(solid(2, 2, [255, 0, 0, 255]));

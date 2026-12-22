@@ -293,6 +293,10 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     put("offsetX", json!(picture.offset_x.value));
     put("offsetY", json!(picture.offset_y.value));
     put("rotation", json!(picture.rotation.value));
+    put("stretchX", json!(picture.stretch_x.value));
+    put("stretchY", json!(picture.stretch_y.value));
+    put("anchorX", json!(picture.anchor_x));
+    put("anchorY", json!(picture.anchor_y));
     put("opacity", json!(picture.opacity.value));
     put("muted", json!(item.sound.muted));
     put("flipH", json!(picture.flip_h));

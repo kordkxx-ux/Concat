@@ -268,6 +268,13 @@ pub struct ExportClip {
     /// The height's half of `stretch_x`'s pair.
     #[serde(default = "unity")]
     pub stretch_y: f64,
+    /// The point the scale and the rotation leave where it is, from the
+    /// picture's centre as fractions of its fitted size.
+    #[serde(default)]
+    pub anchor_x: f64,
+    /// The same down.
+    #[serde(default)]
+    pub anchor_y: f64,
     /// Blend strength over the layers beneath, 1 being solid. Defaulted for
     /// requests from a UI that predates it.
     #[serde(default = "unity")]
@@ -462,6 +469,8 @@ impl ExportClip {
             rotation: 0.0,
             stretch_x: 1.0,
             stretch_y: 1.0,
+            anchor_x: 0.0,
+            anchor_y: 0.0,
             opacity: 1.0,
             transition: None,
             stack_at: None,
