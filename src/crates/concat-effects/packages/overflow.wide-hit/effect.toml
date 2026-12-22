@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.wide-hit"
+name = "Wide Hit"
+kind = "transition"
+category = "Zoom"
+shelves = ["Featured"]
+order = 0
+description = "A wide lens sucks the last shot in, faster and faster, and on the beat lets the next one out of it."
+
+[[param]]
+key = "strength"
+label = "Strength"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 80
+
+[[param]]
+key = "blur"
+label = "Smear"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.4

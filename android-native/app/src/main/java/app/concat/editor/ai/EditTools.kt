@@ -28,7 +28,7 @@ object EditTools {
     /** The engine's own actions by name (`bridge.run`). */
     val BRIDGE = listOf(
         "move_clip", "trim_clip", "split_clip", "remove_clips", "set_speed", "set_transform", "set_keys", "move_key", "remove_keys", "add_effect", "set_effect", "remove_effect",
-        "move_effect", "set_effect_keys", "shake", "head_bump", "remove_head_bump", "add_transition", "add_text", "mixtape",
+        "move_effect", "set_effect_keys", "shake", "head_bump", "remove_head_bump", "add_transition", "duplicate_over", "cutout_in", "face_zoom", "add_text", "mixtape",
     )
     val HEAD_BUMPS = listOf("side_to_side", "aggressive_mixtape", "bass_impact", "hard_head_bump", "soft_head_bob", "smooth_bounce", "anime_head_bump")
     val SHAKES = listOf("mixtape_hard", "aggressive_shake", "smooth_ae", "phonk_impact", "velocity_shake", "anime_amv", "brainrot_chaos", "handheld_camera", "bass_hit", "micro_jitter")
@@ -97,7 +97,11 @@ object EditTools {
                 .put("intensity", number("shake: 100 is its own strength. mixtape: 0 to 100."))
                 .put("everyone", kind("boolean", "head_bump: every head in the picture.")).put("head", kind("integer", "head_bump: which head, 0 the largest."))
                 .put("bass", number("head_bump: how much the song's force tells, 0 to 100.")).put("place", place)
-                .put("transition", kind("string", "add_transition: its id.")).put("seconds", number("add_transition: how long."))
+                .put("cutout", kind("boolean", "duplicate_over: the copy is the character alone."))
+                .put("side", one(listOf("below", "left", "right", "front"), "cutout_in: where the character comes in from.")).put("dark", number("cutout_in: how dark the clip before goes, 0 to 100."))
+                .put("outline", kind("boolean", "cutout_in: a white line around them.")).put("subject", one(listOf("person", "object", "auto"), "duplicate_over, cutout_in: who is cut out; object for a drawn character."))
+                .put("cutouts", kind("boolean", "mixtape: characters come in cut out before some of the cuts.")).put("dark_look", kind("boolean", "mixtape: dark and cold after the drop."))
+                .put("transition", kind("string", "add_transition: its id.")).put("seconds", number("add_transition, cutout_in, face_zoom: how long."))
                 .put("text", kind("string", "add_text: the words.")).put("look", one(listOf("meme", "big", "tag"), "add_text: meme under the picture, big in the middle, tag in blackletter."))
                 .put("question", kind("string", "mixtape: the words under the first pictures, as WHO'S THE GOAT?")).put("answer", kind("string", "mixtape: a word put together a letter a beat, up to 8 letters."))
                 .put("tag", kind("string", "mixtape: the editor's name in the drop's flash.")).put("length", number("mixtape: seconds in all."))

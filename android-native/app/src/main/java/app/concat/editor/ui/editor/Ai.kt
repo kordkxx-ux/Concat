@@ -197,6 +197,8 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             append("Asked what could be better, call check_project and tell the person in `say`, with times, and change nothing unless they asked for it to be fixed. ")
             append("run_actions edits at once and tells you how it went: use it for exact work on particular clips - keys, places, an effect's knobs, shakes by name - and for head_bump and mixtape; then call edit with what is left, or with no actions, and say what you did. ")
             append("Mixtape, the team's first style, is one action: a question under pictures whose heads nod, the drop, then a new shot on every beat, each cut its own way, white every few beats. Before it, or a head_bump, call listen_to_song; before a head_bump on a video, find_heads. ")
+            append("duplicate_over lays a copy of a clip on a layer over it, with cutout the character alone, so each can have effects of its own. cutout_in brings a clip's character in, cut out, over the clip before, and their background appears on the cut. face_zoom flies from one face into the next; call find_heads on both clips first. ")
+            append("The mixtape shake is the effect overflow.mixtape-shake: hard steps as the shot lands, then still. ")
             append("A head_bump to the bass: preset bass_impact, or aggressive_mixtape with bass 80. ")
             append("Do not put the hardest effect on every beat: keep it for the drop and the strong ones. ")
             append("If the app cannot do something, say so in `say` and do the rest. `say` is one or two short sentences in the person's language about what you did.\n\n")

@@ -300,11 +300,13 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
     var length by rememberSaveable { mutableIntStateOf(0) }
     var preset by rememberSaveable { mutableStateOf("side_to_side") }
     var flash by rememberSaveable { mutableIntStateOf(4) }
+    var cutouts by rememberSaveable { mutableStateOf(true) }
+    var dark by rememberSaveable { mutableStateOf(false) }
     var seed by rememberSaveable { mutableIntStateOf(0) }
     val clips = ui.view?.clips.orEmpty()
     val song = clips.any { it.kind == ClipKind.Audio }
     val pictures = clips.any { it.isPicture() }
-    fun ask() = JSONObject().put("intensity", power.toDouble()).put("flash_every", flash).put("shuffle", seed).apply {
+    fun ask() = JSONObject().put("intensity", power.toDouble()).put("flash_every", flash).put("shuffle", seed).put("cutouts", cutouts).put("dark_look", dark).apply {
         if (question.isNotBlank()) put("question", question.trim())
         if (answer.isNotBlank()) put("answer", answer.trim())
         if (tag.isNotBlank()) put("tag", tag.trim())
@@ -349,6 +351,8 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((beats, name) in listOf(2 to "2", 4 to "4", 8 to "8")) ChoiceChip(stringResource(R.string.phoneMixtape_flash, name), flash == beats, { flash = beats })
+            ChoiceChip(stringResource(R.string.phoneMixtape_cutouts), cutouts, { cutouts = !cutouts })
+            ChoiceChip(stringResource(R.string.phoneMixtape_dark), dark, { dark = !dark })
         }
         PanelLabel("Head Bump")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

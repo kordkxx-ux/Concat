@@ -4390,13 +4390,61 @@ mod tests {
             chain,
             [
                 "overflow.head-bump",
-                "overflow.pro-shake",
+                "overflow.mixtape-shake",
                 "overflow.deep-glow"
             ]
         );
         assert!((secs(item.picture.offset_x.keys[1].at) - secs(item.offset) - 2.0).abs() < 0.01);
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         assert!(clips(&api, &path) == before, "one step back");
+
+        // A copy over it, cut out; and the second one's character coming in
+        // over the first.
+        let two = of(&api, &files[1]);
+        let film = of(&api, &files[2]);
+        let report = run(
+            &mut api,
+            json!([
+                { "do": "duplicate_over", "clip": one, "cutout": true },
+                { "do": "cutout_in", "clip": two, "seconds": 0.5, "side": "left", "outline": true },
+                { "do": "cutout_in", "clip": film, "seconds": 0.4 },
+                { "do": "face_zoom", "clip": two },
+                { "do": "cutout_in", "clip": one }
+            ]),
+        );
+        let went: Vec<bool> = report.actions.iter().map(|one| one.ok).collect();
+        assert_eq!(
+            went,
+            [true, true, true, true, false],
+            "{:?}",
+            report.actions
+        );
+        let after = doc(&api, &path);
+        let get = |id: &str| {
+            after
+                .items
+                .get(id.parse::<ItemId>().expect("an id"))
+                .expect("there")
+                .clone()
+        };
+        let (under, copy) = (get(&one), get(&report.actions[0].clips[0]));
+        assert!(copy.start == under.start && copy.len == under.len && copy.lane != under.lane);
+        assert!(copy.picture.cutout.is_some() && under.picture.cutout.is_none());
+        for (clip, lead, long) in [
+            (&two, &report.actions[1].clips[0], 0.5),
+            (&film, &report.actions[2].clips[0], 0.4),
+        ] {
+            let (clip, lead) = (get(clip), get(lead));
+            let end = secs(lead.start) + self::long(lead.len);
+            assert!((end - secs(clip.start)).abs() < 0.02, "it ends on the cut");
+            assert!(
+                (self::long(lead.len) - long).abs() < 0.02,
+                "{}",
+                self::long(lead.len)
+            );
+            assert!(lead.picture.cutout.is_some() && lead.lane != clip.lane);
+        }
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
 
         // Not before the song was heard.
         let early = run(&mut api, json!([{ "do": "mixtape" }]));

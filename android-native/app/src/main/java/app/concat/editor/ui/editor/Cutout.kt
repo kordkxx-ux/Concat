@@ -59,7 +59,7 @@ val CUTOUT_BEHIND: List<String> = BEHIND.map { it.id }
 
 /** The character cut out onto a layer of its own, with a line around it and something done to what is behind. */
 @Composable
-fun CutoutPanel(editor: EditorViewModel, onClose: () -> Unit) {
+fun CutoutPanel(editor: EditorViewModel, bridge: BridgeViewModel, onClose: () -> Unit) {
     val ui by editor.ui.collectAsStateWithLifecycle()
     val library = Library.of(LocalContext.current)
     val clip = ui.view?.clip(ui.selected)
@@ -67,6 +67,9 @@ fun CutoutPanel(editor: EditorViewModel, onClose: () -> Unit) {
     var look by rememberSaveable { mutableStateOf<String?>("cutout-white-outline") }
     var behind by rememberSaveable { mutableStateOf("none") }
     var everywhere by rememberSaveable { mutableStateOf(false) }
+    var side by rememberSaveable { mutableStateOf("below") }
+    var outline by rememberSaveable { mutableStateOf(true) }
+    val bridging by bridge.ui.collectAsStateWithLifecycle()
     val cutting = ui.cutting
     ReelClock()
     LaunchedEffect(ui.view != null) { editor.chooseVideo() }
@@ -87,6 +90,12 @@ fun CutoutPanel(editor: EditorViewModel, onClose: () -> Unit) {
             GhostButton(stringResource(R.string.common_cancel), editor::cancelCutouts, height = 34.dp)
             return@ToolPanel
         }
+        bridging.stage?.let {
+            PanelLabel(stringResource(it))
+            LinearProgressIndicator(progress = { bridging.fraction }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            return@ToolPanel
+        }
+        (bridging.error ?: bridging.said)?.let { PanelLabel(it) }
         PanelLabel(stringResource(if (subject == "object") R.string.phoneCutout_slow else R.string.phoneCutout_note))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ChoiceChip(stringResource(R.string.phoneCutout_person), subject == "person", { subject = "person" })
@@ -107,6 +116,22 @@ fun CutoutPanel(editor: EditorViewModel, onClose: () -> Unit) {
             stringResource(if (clip?.cutout == true) R.string.phoneCutout_giveBack else R.string.phoneCutout_onlyRemove),
             { editor.setCutout(if (clip?.cutout == true) null else subject) },
             enabled = !ui.busy, modifier = Modifier.fillMaxWidth(), height = 36.dp,
+        )
+        PanelLabel(stringResource(R.string.phoneCutout_inNote))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((id, name) in listOf("below" to R.string.phoneCutout_below, "left" to R.string.phoneCutout_left, "right" to R.string.phoneCutout_right, "front" to R.string.phoneCutout_front)) {
+                ChoiceChip(stringResource(name), side == id, { side = id })
+            }
+            ChoiceChip(stringResource(R.string.phoneCutout_line), outline, { outline = !outline })
+        }
+        val usable = clip != null && clip.isPicture() && !ui.busy
+        GhostButton(
+            stringResource(R.string.phoneCutout_in), { clip?.let { bridge.cutoutIn(editor, it, side, outline, subject) } },
+            enabled = usable, modifier = Modifier.fillMaxWidth(), icon = ConcatIcons.Transition, height = 36.dp,
+        )
+        GhostButton(
+            stringResource(R.string.phoneCutout_zoom), { clip?.let { bridge.faceZoom(editor, it) } },
+            enabled = usable, modifier = Modifier.fillMaxWidth(), icon = ConcatIcons.Search, height = 36.dp,
         )
     }
 }

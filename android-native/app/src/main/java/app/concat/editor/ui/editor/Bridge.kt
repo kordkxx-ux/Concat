@@ -188,6 +188,24 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
         null
     }
 
+    /** The clip's character first, cut out over the clip before, and their background with the cut. */
+    fun cutoutIn(editor: EditorViewModel, clip: Clip, side: String, outline: Boolean, subject: String) = run {
+        val action = JSONObject().put("do", "cutout_in").put("clip", clip.id).put("side", side).put("outline", outline).put("subject", subject)
+        val failed = errorsOf(editor.bridge(JSONArray().put(action))).firstOrNull()
+        if (failed != null) throw IOException(if ("nobody to come in over" in failed) t(R.string.phoneCutout_needsBefore) else failed)
+        t(R.string.phoneCutout_inDone)
+    }
+
+    /** Into the last clip's face and out of this one's. */
+    fun faceZoom(editor: EditorViewModel, clip: Clip) = run {
+        val view = editor.ui.value.view
+        val before = view?.clips?.firstOrNull { it.id != clip.id && it.trackId == clip.trackId && kotlin.math.abs(it.end - clip.start) < 0.02 } ?: throw IOException(t(R.string.phoneCutout_needsBefore))
+        for (one in listOf(before, clip)) if (one.isPicture()) heads(one)
+        val report = editor.bridge(JSONArray().put(JSONObject().put("do", "face_zoom").put("clip", clip.id)))
+        errorsOf(report).firstOrNull()?.let { throw IOException(it) }
+        t(if (report.optJSONArray("actions")?.optJSONObject(0)?.has("note") == true) R.string.phoneCutout_zoomBlind else R.string.phoneCutout_zoomDone)
+    }
+
     /** The whole mixtape edit: the song heard, the videos watched and looked through for heads, then laid out. */
     fun mixtape(editor: EditorViewModel, ask: JSONObject) = run { makeMixtape(editor, ask) }
 
@@ -200,7 +218,10 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
         val pictures = view?.clips.orEmpty().filter { it.isPicture() && !it.cutout }.sortedBy { it.start }
         // With no stills the first videos are asked about: whose heads they
         // show has to be known before the engine can nod them.
-        if (!again && pictures.none { it.kind == ClipKind.Image } && !ask.optBoolean("no_head_bump") && !ask.optBoolean("no_intro")) {
+        if (!again && ask.optBoolean("cutouts")) {
+            // Only somebody who is there comes in cut out.
+            for (clip in pictures.distinctBy { it.mediaId }) heads(clip)
+        } else if (!again && pictures.none { it.kind == ClipKind.Image } && !ask.optBoolean("no_head_bump") && !ask.optBoolean("no_intro")) {
             for (clip in pictures.take(3)) heads(clip)
         }
         val report = editor.bridge(JSONArray().put(JSONObject(ask.toString()).put("do", "mixtape")), insteadOfLast = again)

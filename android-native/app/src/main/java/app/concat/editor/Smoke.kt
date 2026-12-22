@@ -101,6 +101,13 @@ object Smoke {
             val place = JSONObject().put("x", 0.5).put("y", 0.4).put("size", 0.35)
             val report = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "head_bump").put("clip", clipId).put("preset", "aggressive_mixtape").put("place", place)))
             Log.i(TAG, "smoke: note: head bump: $report")
+            val whole = app.api.get(path).clip(clipId)
+            if (whole != null && whole.duration > 0.8) {
+                val cut = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "split_clip").put("clip", clipId).put("times", JSONArray().put(whole.start + whole.duration / 2))))
+                val second = cut.optJSONArray("actions")?.optJSONObject(0)?.optJSONArray("clips")?.optString(0)
+                val layers = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "cutout_in").put("clip", second).put("seconds", 0.3)).put(JSONObject().put("do", "duplicate_over").put("clip", clipId).put("cutout", false)))
+                Log.i(TAG, "smoke: note: layers: $layers")
+            }
             app.api.save(path)
         } catch (error: Exception) {
             Log.w(TAG, "smoke: note: the head bump did not work: ${error.message}")

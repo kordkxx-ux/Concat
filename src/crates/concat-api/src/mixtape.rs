@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ApiError;
 use crate::beats::{self, Roll, Slot, known_song, source_of, tick};
-use crate::bridge::{Run, TextLook, effect_of};
+use crate::bridge::{ComesFrom, FACE, Run, TextLook, effect_of};
 use crate::heads::{BUMP, BumpPreset};
 use crate::message::{BeatPlan, BumpAsk};
 use crate::wire;
@@ -30,10 +30,15 @@ use crate::wire;
 /// What a clip this made is called, so the next one takes it away again.
 const NAME: &str = "Mixtape";
 /// The hit under a cut.
-const HIT: &str = "overflow.cut-hit";
+const HIT: &str = "overflow.mixtape-shake";
+/// What it was before.
+const OLD_HIT: &str = "overflow.cut-hit";
+const GRADE: &str = "concat.adjust";
 const FLASH: &str = "overflow.white-hit";
 /// The cuts between the white ones, in the order they are common.
-const CUTS: [&str; 6] = [
+const CUTS: [&str; 8] = [
+    "overflow.wide-hit",
+    FACE,
     "overflow.card-cut",
     "overflow.whip-cut",
     "overflow.dark-rise",
@@ -53,6 +58,7 @@ pub(crate) fn landing(package: &str) -> f64 {
         "overflow.card-cut" | "overflow.band-cut" => 0.8,
         "overflow.dark-rise" => 0.86,
         "overflow.white-hit" => 0.06,
+        FACE => 0.6,
         "overflow.strips-cut" | "overflow.smash-cut" => 0.25,
         _ => 0.5,
     }
@@ -65,6 +71,8 @@ pub(crate) fn length_of(package: &str) -> f64 {
         "overflow.band-cut" => 0.42,
         "overflow.white-hit" => 0.4,
         "overflow.whip-cut" => 0.26,
+        "overflow.wide-hit" => 0.3,
+        FACE => 0.36,
         _ => 0.34,
     }
 }
@@ -97,6 +105,11 @@ pub struct Mixtape {
     pub flash_every: Option<u32>,
     /// Straight in at the drop, with no question before it.
     pub no_intro: bool,
+    /// Every few cuts, the next shot's character comes in first, cut out,
+    /// over the last one gone dark. Their masks are found as it is shown.
+    pub cutouts: bool,
+    /// The dark, cold, washed look over what is after the drop.
+    pub dark_look: bool,
     /// Another number, another choice of moments and cuts.
     pub shuffle: u32,
 }
@@ -490,6 +503,13 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
     let mut roll = Roll::new(ask.shuffle.wrapping_add(29));
     let mut heads = 0;
     let mut headless = 0;
+    let grade = BTreeMap::from([
+        ("temperature".to_owned(), 7600.0),
+        ("saturation".to_owned(), -28.0),
+        ("exposure".to_owned(), -0.35),
+        ("contrast".to_owned(), 26.0),
+        ("vignette".to_owned(), 22.0),
+    ]);
     let (mut last_cut, mut free) = (usize::MAX, origin);
     let mut count = 0_usize;
     for (index, (id, start, len)) in shots.iter().copied().enumerate() {
@@ -500,7 +520,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             .cloned()
             .ok_or_else(|| ApiError::failed("a piece is gone"))?;
         run.chain(id, |effects| {
-            effects.retain(|effect| ![BUMP, HIT].contains(&effect.package.as_str()));
+            effects.retain(|effect| ![BUMP, HIT, OLD_HIT].contains(&effect.package.as_str()));
             Ok(())
         })?;
         if beats::untouched(&item) {
@@ -536,16 +556,43 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             })?;
         }
         let knobs = BTreeMap::from([
-            ("amount".to_owned(), (power * 70.0).clamp(0.0, 100.0)),
-            ("shake".to_owned(), 18.0 * power),
-            ("flash".to_owned(), 0.0),
-            ("split".to_owned(), 0.0),
+            ("amount".to_owned(), 25.0 + power * 120.0),
+            ("lens".to_owned(), 20.0 + 45.0 * power),
+            // Over before the next one, however fast the song.
+            ("length".to_owned(), (time * 700.0).clamp(80.0, 380.0)),
+            ("seed".to_owned(), (index % 97 + 1) as f64),
         ]);
         run.chain(id, |effects| {
             effects.push(effect_of(HIT, &knobs));
+            if ask.dark_look {
+                effects.push(effect_of(GRADE, &grade));
+            }
             Ok(())
         })?;
         let white = start == falls || (every > 0 && count.is_multiple_of(every));
+        // Now and then somebody walks into it before it is there.
+        if ask.cutouts && !white && index > 0 && count % 4 == 2 {
+            let lead = (long(shots[index - 1].2) * 0.8).min(0.42);
+            let ways = [
+                ComesFrom::Below,
+                ComesFrom::Front,
+                ComesFrom::Below,
+                ComesFrom::Left,
+                ComesFrom::Right,
+            ];
+            let from = ways[roll.below(ways.len())];
+            if (start - free).display_seconds() >= 0.1
+                && lead >= 0.15
+                // Somebody has to be there, and large enough to be seen.
+                && crate::heads::on_frame(run.dirs, &run.document, &item, time * 0.2).is_some_and(|head| head.2 > 0.1)
+                && let Ok(copy) = run.cutout_in(id, lead, from, 80.0, true, wire::Subject::Person)
+            {
+                named(run, copy)?;
+                count += 1;
+                free = start;
+                continue;
+            }
+        }
         let package = if white {
             FLASH
         } else {
@@ -577,6 +624,9 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             continue;
         }
         let mut params = BTreeMap::new();
+        if package == FACE {
+            params = run.faces(shots[index - 1].0, id, span).unwrap_or_default();
+        }
         if package == "overflow.whip-cut" || package == "overflow.card-cut" {
             params.insert(
                 "way".to_owned(),

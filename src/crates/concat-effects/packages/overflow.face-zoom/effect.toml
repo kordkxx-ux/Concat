@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.face-zoom"
+name = "Face Zoom"
+kind = "transition"
+category = "Zoom"
+shelves = ["Featured"]
+order = 0
+description = "The camera flies into the face, and it is already the next face: the last shot grows until its face stands where the next one is, as large, and the move goes on in it."
+
+[[param]]
+key = "from_x"
+label = "Last Face X"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "from_y"
+label = "Last Face Y"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 38
+
+[[param]]
+key = "to_x"
+label = "Next Face X"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "to_y"
+label = "Next Face Y"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 38
+
+[[param]]
+key = "grow"
+label = "Zoom"
+unit = "×"
+min = 1
+max = 8
+step = 0.05
+default = 2.6
+
+[[param]]
+key = "sharp"
+label = "Sharpness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "blur"
+label = "Smear"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.45

@@ -30,6 +30,8 @@ pub(crate) const BUMP: &str = "overflow.head-bump";
 const NECK: f64 = 0.1;
 /// Heads found this many at most: past that it is a crowd.
 const MOST: usize = 4;
+/// See [`footage`].
+const WHOLE: f64 = 150.0;
 /// A tempo past this is felt at half of it.
 const FAST: f64 = 145.0;
 
@@ -155,6 +157,8 @@ fn long(item: &dm::Item) -> f64 {
 
 /// The file a clip's picture is of, whether it moves, and the seconds of it
 /// the clip shows.
+/// A video no longer than [`WHOLE`] seconds counts as shown whole: it is
+/// looked through once, and every piece an edit cuts of it is known.
 fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool, (f64, f64))> {
     let dm::Content::Media(cut) = &item.content else {
         return None;
@@ -165,6 +169,10 @@ fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool, (f64, f64
         dm::MediaKind::Image => false,
         _ => return None,
     };
+    let whole = media.length.map(|len| len.dur().display_seconds());
+    if let Some(whole) = whole.filter(|whole| moves && *whole <= WHOLE) {
+        return Some((media.path.clone(), moves, (0.0, whole)));
+    }
     let (a, b) = source_of(item, TickDur::ZERO, item.len).unwrap_or((0.0, 0.0));
     Some((media.path.clone(), moves, (a.min(b), a.max(b))))
 }
@@ -575,6 +583,65 @@ pub(crate) fn bumped(
         out.push(effect);
     }
     Ok((out, (!notes.is_empty()).then(|| notes.join("; "))))
+}
+
+/// A number of a clip's at a moment, straight from key to key.
+fn number(track: &dm::Animated<f64>, at: Tick) -> f64 {
+    let next = track.keys.partition_point(|key| key.at < at);
+    match (
+        next.checked_sub(1).map(|i| &track.keys[i]),
+        track.keys.get(next),
+    ) {
+        (Some(a), Some(b)) => {
+            let share = (at - a.at).display_seconds() / (b.at - a.at).display_seconds().max(1e-9);
+            a.value + (b.value - a.value) * share
+        }
+        (Some(a), None) => a.value,
+        (None, Some(b)) => b.value,
+        (None, None) => track.value,
+    }
+}
+
+/// Where the largest head of a clip is on the frame, `at` seconds into the
+/// clip, and how tall it is there: shares of the frame. None where nobody is
+/// known, or the picture is turned, so that it would only be a guess.
+pub(crate) fn on_frame(
+    dirs: &concat_host::AppDirs,
+    document: &Model,
+    item: &dm::Item,
+    at: f64,
+) -> Option<(f64, f64, f64)> {
+    let heads = known_heads(dirs, document, item).ok()?;
+    let head = heads
+        .first()?
+        .1
+        .iter()
+        .min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()))?
+        .1;
+    let dm::Content::Media(cut) = &item.content else {
+        return None;
+    };
+    let size = document.media.get(cut.media)?.size?;
+    let lane = document.lanes.get(item.lane)?;
+    let frame = &document.sequences.get(lane.sequence)?.frame;
+    let picture = &item.picture;
+    let when = item.offset + (tick(at) - Tick::ZERO);
+    if number(&picture.rotation, when).abs() > 0.5 {
+        return None;
+    }
+    let (left, top) = picture.crop.as_ref().map_or((1.0, 1.0), |crop| {
+        (1.0 - crop.left - crop.right, 1.0 - crop.top - crop.bottom)
+    });
+    let shape = f64::from(size.width.get()) * left / (f64::from(size.height.get()) * top).max(1.0);
+    let of = shape * f64::from(frame.height.get()) / f64::from(frame.width.get());
+    let scale = number(&picture.scale, when);
+    let wide = of.min(1.0) * scale * number(&picture.stretch_x, when);
+    let high = (1.0 / of).min(1.0) * scale * number(&picture.stretch_y, when);
+    Some((
+        0.5 + number(&picture.offset_x, when) + (head.x - 0.5) * wide,
+        0.5 + number(&picture.offset_y, when) + (head.y - 0.5) * high,
+        head.size * high,
+    ))
 }
 
 impl Api {

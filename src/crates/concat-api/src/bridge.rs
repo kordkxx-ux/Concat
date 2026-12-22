@@ -157,23 +157,21 @@ pub enum ShakePreset {
 }
 
 impl ShakePreset {
+    /// The mixtapes' own is a shake of another kind.
+    fn package(self) -> &'static str {
+        match self {
+            ShakePreset::MixtapeHard => "overflow.mixtape-shake",
+            _ => SHAKE,
+        }
+    }
+
     fn knobs(self) -> &'static [(&'static str, f64)] {
         match self {
             ShakePreset::MixtapeHard => &[
-                ("amount", 85.0),
-                ("speed", 13.0),
-                ("across", 100.0),
-                ("down", 70.0),
-                ("push", 70.0),
-                ("tilt", 45.0),
-                ("wave", 55.0),
-                ("wild", 60.0),
-                ("attack", 0.0),
-                ("hold", 2.0),
-                ("settle", 14.0),
-                ("curve", 60.0),
-                ("blur", 80.0),
-                ("split", 45.0),
+                ("amount", 130.0),
+                ("lens", 60.0),
+                ("length", 400.0),
+                ("blur", 40.0),
             ],
             ShakePreset::AggressiveShake => &[
                 ("amount", 90.0),
@@ -537,6 +535,50 @@ pub enum Action {
         #[serde(default)]
         params: BTreeMap<String, f64>,
     },
+    /// A copy of the clip in the same place in time, on a lane over it: with
+    /// `cutout` the character alone, so that what is done to the copy is
+    /// done to them and what is done to the clip is done to what is behind.
+    DuplicateOver {
+        /// The clip.
+        clip: String,
+        /// Its background taken away.
+        #[serde(default)]
+        cutout: bool,
+        /// What is kept: `person`, `object`, or `auto`.
+        #[serde(default)]
+        subject: Option<wire::Subject>,
+    },
+    /// The clip's character comes in first, cut out, over the clip before
+    /// it, and on the cut their own background is there behind them.
+    CutoutIn {
+        /// The clip that is cut to.
+        clip: String,
+        /// How long before the cut, 0.15 to 1.5; 0.4 when left out.
+        #[serde(default)]
+        seconds: Option<f64>,
+        /// Where they come from.
+        #[serde(default)]
+        side: ComesFrom,
+        /// The clip before goes dark behind them, 0 to 100; 70 when left out.
+        #[serde(default)]
+        dark: Option<f64>,
+        /// A white line around them.
+        #[serde(default)]
+        outline: bool,
+        /// Who: `person`, `object`, or `auto`.
+        #[serde(default)]
+        subject: Option<wire::Subject>,
+    },
+    /// The camera flies into the face of the clip before, which is the face
+    /// of this one as it lands. Uses the heads `clips.heads` found; without
+    /// them, the middle of the picture.
+    FaceZoom {
+        /// The clip that is cut to.
+        clip: String,
+        /// How long, 0.1 to 1.5; 0.36 when left out.
+        #[serde(default)]
+        seconds: Option<f64>,
+    },
     /// Words on the picture.
     AddText {
         /// The words.
@@ -554,6 +596,22 @@ pub enum Action {
     },
     /// The whole mixtape edit out of the clips and the song that are there.
     Mixtape(Mixtape),
+}
+
+/// Where a character comes in from.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ComesFrom {
+    /// Up from under the frame.
+    #[default]
+    Below,
+    /// From the left.
+    Left,
+    /// From the right.
+    Right,
+    /// Large, down to their size.
+    Front,
 }
 
 /// How words of the bridge look.
@@ -675,6 +733,251 @@ impl<'a> Run<'a> {
         let no = || ApiError::invalid(format!("no clip {clip} on the timeline"));
         let id: ItemId = clip.parse().map_err(|_| no())?;
         Ok((id, self.document.items.get(id).ok_or_else(no)?))
+    }
+
+    /// A copy of a clip on the first lane free over it, `long` seconds of it
+    /// from `start` on, showing the file up to where the clip begins to when
+    /// it is a lead-in; the copy.
+    pub(crate) fn copy_over(
+        &mut self,
+        id: ItemId,
+        lead: Option<f64>,
+        subject: Option<wire::Subject>,
+    ) -> Result<ItemId, ApiError> {
+        let gone = || ApiError::failed("the copy was not made");
+        let (from, _) = self
+            .document
+            .items
+            .get(id)
+            .map(|item| span(item))
+            .ok_or_else(gone)?;
+        let copy = self
+            .put(Doc::DuplicateClips { items: vec![id] })?
+            .selection
+            .first()
+            .copied()
+            .ok_or_else(gone)?;
+        let name = copy.to_string();
+        let over = |start: f64, run: &Run<'_>| Wire::MoveClips {
+            moves: vec![wire::ClipMove {
+                clip_id: name.clone(),
+                start,
+                // Its own lane is taken there, so it goes up to the first
+                // that is free, or a new one.
+                track_id: run.document.items.get(id).map(|item| item.lane.to_string()),
+            }],
+        };
+        match lead {
+            None => {
+                let command = over(from, self);
+                self.wire(&command)?;
+            }
+            Some(lead) => {
+                self.wire(&Wire::SetClipSpeedCurve {
+                    clip_id: name.clone(),
+                    curve: None,
+                    ripple: false,
+                })?;
+                let item = self.document.items.get(copy).ok_or_else(gone)?;
+                let (before, _) = crate::insight::spare(&self.document, item);
+                let whole = span(item).1 - span(item).0;
+                let film = crate::beats::is_video(&self.document, item);
+                if film && before >= lead {
+                    // What was filmed up to the cut.
+                    let command = over(from, self);
+                    self.wire(&command)?;
+                    self.trim(copy, wire::TrimEdge::Start, -lead)?;
+                    self.trim(copy, wire::TrimEdge::End, -whole)?;
+                } else {
+                    // A still, or nothing filmed before it: its first
+                    // moment, held.
+                    let kept = if film { (lead * 0.1).max(0.034) } else { lead }.min(whole);
+                    self.trim(copy, wire::TrimEdge::End, kept - whole)?;
+                    if film {
+                        self.wire(&Wire::SetClipSpeed {
+                            clip_id: name.clone(),
+                            speed: (kept / lead).max(0.05),
+                            ripple: false,
+                        })?;
+                    }
+                    let item = self.document.items.get(copy).ok_or_else(gone)?;
+                    let command = over((from - (span(item).1 - span(item).0)).max(0.0), self);
+                    self.wire(&command)?;
+                }
+            }
+        }
+        self.put(Doc::UpdateClip {
+            item: copy,
+            patch: ItemPatch {
+                muted: Some(true),
+                ..ItemPatch::default()
+            },
+        })?;
+        if let Some(subject) = subject {
+            self.wire(&Wire::SetClipCutout {
+                clip_id: name,
+                cutout: Some(wire::Cutout {
+                    mode: wire::CutoutMode::Auto,
+                    subject,
+                    feather: 0.006,
+                    strokes: Vec::new(),
+                }),
+            })?;
+        }
+        Ok(copy)
+    }
+
+    fn trim(&mut self, id: ItemId, edge: wire::TrimEdge, delta: f64) -> Result<(), ApiError> {
+        if delta.abs() > 1e-6 {
+            self.wire(&Wire::TrimClip {
+                clip_id: id.to_string(),
+                edge,
+                delta,
+                ripple: false,
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The clip that ends where `id` starts, on its lane.
+    pub(crate) fn before(&self, id: ItemId) -> Option<ItemId> {
+        let item = self.document.items.get(id)?;
+        let cut = span(item).0;
+        self.document
+            .items
+            .iter()
+            .find(|(other, before)| {
+                *other != id && before.lane == item.lane && (span(before).1 - cut).abs() < 0.02
+            })
+            .map(|(id, _)| id)
+    }
+
+    /// [`Action::CutoutIn`]; the copy and how long it leads.
+    pub(crate) fn cutout_in(
+        &mut self,
+        id: ItemId,
+        seconds: f64,
+        from: ComesFrom,
+        dark: f64,
+        outline: bool,
+        subject: wire::Subject,
+    ) -> Result<ItemId, ApiError> {
+        let last = self.before(id).ok_or_else(|| {
+            ApiError::invalid(
+                "nothing ends where this clip starts, so there is nobody to come in over",
+            )
+        })?;
+        let before = self
+            .document
+            .items
+            .get(last)
+            .map(|item| span(item))
+            .unwrap_or_default();
+        let lead = seconds.min((before.1 - before.0) * 0.95);
+        let copy = self.copy_over(id, Some(lead), Some(subject))?;
+        // Their own hits belong to the cut, not to the way in.
+        self.chain(copy, |effects| {
+            effects.retain(|effect| !crate::insight::LOUD.contains(&effect.package.as_str()));
+            if outline {
+                effects.push(effect_of(
+                    "overflow.outline",
+                    &BTreeMap::from([("width".to_owned(), 30.0), ("glow".to_owned(), 25.0)]),
+                ));
+            }
+            Ok(())
+        })?;
+        let item = self
+            .document
+            .items
+            .get(copy)
+            .ok_or_else(|| ApiError::failed("the copy is gone"))?;
+        let picture = &item.picture;
+        let (x, y, scale) = (
+            picture.offset_x.value,
+            picture.offset_y.value,
+            picture.scale.value,
+        );
+        let name = copy.to_string();
+        let ways: &[(KeyProperty, f64, f64)] = match from {
+            ComesFrom::Below => &[(KeyProperty::OffsetY, y + 0.95, y)],
+            ComesFrom::Left => &[(KeyProperty::OffsetX, x - 1.0, x)],
+            ComesFrom::Right => &[(KeyProperty::OffsetX, x + 1.0, x)],
+            ComesFrom::Front => &[
+                (KeyProperty::Scale, scale * 2.6, scale),
+                (KeyProperty::Opacity, 0.0, 1.0),
+            ],
+        };
+        for (property, start, end) in ways {
+            for (at, value, ease) in [(0.0, *start, Curve::Linear), (0.72, *end, Curve::EaseOut)] {
+                self.wire(&Wire::SetClipKey {
+                    clip_id: name.clone(),
+                    property: *property,
+                    at,
+                    value,
+                    ease: ease.wire(),
+                })?;
+            }
+        }
+        if dark > 0.0 {
+            let item = self
+                .document
+                .items
+                .get(last)
+                .ok_or_else(|| ApiError::failed("a clip is gone"))?;
+            let end = item.offset + item.len;
+            let begin = end - (tick(lead) - Tick::ZERO);
+            let middle = end - (tick(lead * 0.55) - Tick::ZERO);
+            self.chain(last, |effects| {
+                // Its own grade goes dark, rather than a second one over it.
+                let at = effects
+                    .iter()
+                    .rposition(|effect| effect.package == "concat.adjust")
+                    .unwrap_or_else(|| {
+                        effects.push(effect_of("concat.adjust", &BTreeMap::new()));
+                        effects.len() - 1
+                    });
+                let held = effects[at]
+                    .params
+                    .get("exposure")
+                    .and_then(|param| param.value)
+                    .unwrap_or(0.0);
+                let mut exposure = dm::Param::fixed(Some(held));
+                exposure.keys = vec![
+                    dm::Key::linear(begin, held),
+                    dm::Key::linear(middle, (held - 3.0 * dark / 100.0).max(-3.0)),
+                ];
+                effects[at].params.insert("exposure".to_owned(), exposure);
+                Ok(())
+            })?;
+        }
+        Ok(copy)
+    }
+
+    /// [`Action::FaceZoom`]: where the two faces are, as the transition's
+    /// knobs; none when either is not known.
+    pub(crate) fn faces(
+        &self,
+        last: ItemId,
+        next: ItemId,
+        long: f64,
+    ) -> Option<BTreeMap<String, f64>> {
+        let (a, b) = (
+            self.document.items.get(last)?,
+            self.document.items.get(next)?,
+        );
+        let end = span(a).1 - span(a).0;
+        let from = crate::heads::on_frame(self.dirs, &self.document, a, (end - 0.03).max(0.0))?;
+        let to = crate::heads::on_frame(self.dirs, &self.document, b, long * 0.2)?;
+        let share = |v: f64| (v * 100.0).clamp(0.0, 100.0);
+        // A smaller face next would be flying back: into it a little anyway.
+        let grow = (to.2 / from.2.max(0.02)).clamp(1.5, 6.0);
+        Some(BTreeMap::from([
+            ("from_x".to_owned(), share(from.0)),
+            ("from_y".to_owned(), share(from.1)),
+            ("to_x".to_owned(), share(to.0)),
+            ("to_y".to_owned(), share(to.1)),
+            ("grow".to_owned(), grow),
+        ]))
     }
 
     /// Words on the picture; the clip they are.
@@ -1176,13 +1479,16 @@ impl<'a> Run<'a> {
                     *amount *= how / 100.0;
                 }
                 knobs.extend(params.clone());
-                let knobs = fitted(SHAKE, knobs);
-                check(SHAKE, Kind::Effect, &knobs)?;
+                let knobs = fitted(preset.package(), knobs);
+                check(preset.package(), Kind::Effect, &knobs)?;
+                let shakes = [SHAKE, "overflow.mixtape-shake"];
                 self.chain(id, |effects| {
-                    let at = effects.iter().position(|effect| effect.package == SHAKE);
-                    effects.retain(|effect| effect.package != SHAKE);
+                    let at = effects
+                        .iter()
+                        .position(|effect| shakes.contains(&effect.package.as_str()));
+                    effects.retain(|effect| !shakes.contains(&effect.package.as_str()));
                     let at = at.unwrap_or(effects.len()).min(effects.len());
-                    effects.insert(at, effect_of(SHAKE, &knobs));
+                    effects.insert(at, effect_of(preset.package(), &knobs));
                     Ok(())
                 })?;
                 none
@@ -1223,6 +1529,65 @@ impl<'a> Run<'a> {
                 let made = self.transition(transition, start, long, params)?;
                 Ok((vec![made], None))
             }
+            Action::DuplicateOver {
+                clip,
+                cutout,
+                subject,
+            } => {
+                let (id, item) = self.item(clip)?;
+                if !crate::beats::is_picture(&self.document, item) && *cutout {
+                    return Err(ApiError::invalid("only a video or a picture is cut out"));
+                }
+                let copy = self.copy_over(
+                    id,
+                    None,
+                    cutout.then(|| subject.unwrap_or(wire::Subject::Person)),
+                )?;
+                Ok((vec![copy], None))
+            }
+            Action::CutoutIn {
+                clip,
+                seconds,
+                side,
+                dark,
+                outline,
+                subject,
+            } => {
+                let (id, item) = self.item(clip)?;
+                if !crate::beats::is_picture(&self.document, item) {
+                    return Err(ApiError::invalid("only a video or a picture is cut out"));
+                }
+                let (seconds, dark) = (seconds.unwrap_or(0.4), dark.unwrap_or(70.0));
+                finite("seconds", seconds, 0.15, 1.5)?;
+                finite("dark", dark, 0.0, 100.0)?;
+                let copy = self.cutout_in(
+                    id,
+                    seconds,
+                    *side,
+                    dark,
+                    *outline,
+                    subject.unwrap_or(wire::Subject::Person),
+                )?;
+                Ok((vec![copy], None))
+            }
+            Action::FaceZoom { clip, seconds } => {
+                let (id, item) = self.item(clip)?;
+                let cut = span(item).0;
+                let last = self.before(id).ok_or_else(|| {
+                    ApiError::invalid(
+                        "nothing ends where this clip starts, so there is no cut to go over",
+                    )
+                })?;
+                let long = seconds.unwrap_or(0.36);
+                finite("seconds", long, 0.1, 1.5)?;
+                let faces = self.faces(last, id, long);
+                let note = faces.is_none().then(|| {
+                    "a face was not known on both sides, so it flies into the middle: clips.heads on both, then again".to_owned()
+                });
+                let start = (cut - long * crate::mixtape::landing(FACE)).max(0.0);
+                let made = self.transition(FACE, start, long, &faces.unwrap_or_default())?;
+                Ok((vec![made], note))
+            }
             Action::AddText {
                 text,
                 start,
@@ -1249,6 +1614,8 @@ impl<'a> Run<'a> {
     }
 }
 
+/// The zoom from face to face.
+pub(crate) const FACE: &str = "overflow.face-zoom";
 /// The shake the named ones are of.
 const SHAKE: &str = "overflow.pro-shake";
 

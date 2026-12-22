@@ -294,6 +294,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null }, position = ui.position.coerceAtMost(view.duration))
                 }
             }
+            // A character cut out is seen cut out once its masks are found.
+            if (report.optBoolean("changed") && actions.toString().let { "\"cutout\":true" in it || "cutout_in" in it || "\"cutouts\":true" in it }) prepareCutouts()
             report
         } finally {
             _ui.update { it.copy(busy = false) }
@@ -790,7 +792,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun delete() {
         val clip = selectedClip() ?: return
         _ui.update { it.copy(selected = null) }
-        change(t(R.string.common_delete)) { apply(Commands.removeClips(listOf(clip.id), ripple = true)) }
+        // What is after it closes up on the main lane alone: a layer's place is over something.
+        val main = _ui.value.view?.let { view -> view.tracks.getOrNull(mainTrackIndex(view))?.id }
+        change(t(R.string.common_delete)) { apply(Commands.removeClips(listOf(clip.id), ripple = clip.trackId == main)) }
     }
 
     /**
@@ -803,6 +807,28 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             val view = apply(Commands.duplicateClips(listOf(clip.id)))
             view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
             view
+        }
+    }
+
+    /**
+     * A copy in the same place on a layer over it, left selected: with
+     * [cutout] the character alone, whose own effects then leave what is
+     * behind alone.
+     */
+    fun duplicateOver(cutout: Boolean) {
+        val clip = selectedClip() ?: return
+        viewModelScope.launch {
+            try {
+                val action = JSONObject().put("do", "duplicate_over").put("clip", clip.id).put("cutout", cutout && clip.isPicture())
+                val done = bridge(JSONArray().put(action)).optJSONArray("actions")?.optJSONObject(0)
+                if (done?.optBoolean("ok") != true) return@launch say(done?.optString("error")?.ifBlank { null } ?: t(R.string.phoneJobs_didNotWork))
+                done.optJSONArray("clips")?.optString(0)?.let { id -> _ui.update { it.copy(selected = id) } }
+                say(t(if (cutout) R.string.phoneLayer_cutDone else R.string.phoneLayer_done))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                say(error.message ?: t(R.string.phoneJobs_didNotWork))
+            }
         }
     }
 

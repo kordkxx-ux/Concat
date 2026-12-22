@@ -24,7 +24,8 @@ use crate::summary::{self, round};
 use crate::{Api, ApiError, view_of};
 
 /// Effects that throw the whole picture about.
-const LOUD: [&str; 12] = [
+pub(crate) const LOUD: [&str; 13] = [
+    "overflow.mixtape-shake",
     "overflow.pro-shake",
     "overflow.edit-shake",
     "overflow.shake-in",
@@ -444,7 +445,7 @@ fn average(moves: &[(f64, f64)]) -> f64 {
 
 /// How far a clip could be lengthened at its end, or begun earlier, and
 /// still have footage: seconds of the timeline. A still has no end of it.
-fn spare(document: &Model, item: &dm::Item) -> (f64, f64) {
+pub(crate) fn spare(document: &Model, item: &dm::Item) -> (f64, f64) {
     let Some(media) = media_of(document, item) else {
         return (0.0, 0.0);
     };

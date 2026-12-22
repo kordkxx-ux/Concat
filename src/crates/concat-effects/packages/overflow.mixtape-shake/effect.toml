@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.mixtape-shake"
+name = "Mixtape Shake"
+kind = "effect"
+category = "Shake"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "The shake of the mixtape edits: the picture jumps in hard steps as the shot lands, up, down and across but never round, and a third of a second later stands dead still, a wide lens letting go under it."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 200
+step = 1
+default = 100
+
+[[param]]
+key = "across"
+label = "Across"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 90
+
+[[param]]
+key = "down"
+label = "Down"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "speed"
+label = "Steps a Second"
+min = 4
+max = 60
+step = 1
+default = 28
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "ms"
+min = 80
+max = 1500
+step = 10
+default = 360
+
+[[param]]
+key = "curve"
+label = "Dies Away"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "snap"
+label = "Snap"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 80
+
+[[param]]
+key = "lens"
+label = "Wide Lens"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "out"
+label = "Lens Going Out"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[[param]]
+key = "drift"
+label = "Slow Push"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[[param]]
+key = "bpm"
+label = "Every Beat"
+unit = "BPM"
+min = 0
+max = 240
+step = 1
+default = 0
+
+[[param]]
+key = "seed"
+label = "Variation"
+min = 1
+max = 99
+step = 1
+default = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.12

@@ -410,6 +410,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 onRedo = model::redo,
                 onKeyframe = model::toggleKeyframe,
                 onFullscreen = { fullscreen = !fullscreen },
+                onDelete = if (selected == null) null else model::delete,
             )
 
             if (!fullscreen) {
@@ -475,7 +476,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     },
                                     onClose = close,
                                 )
-                                Panel.Cutout -> CutoutPanel(model, close)
+                                Panel.Cutout -> CutoutPanel(model, bridge, close)
                                 Panel.Aspect -> view?.let { v -> AspectPanel(v, { model.setAspect(it.width, it.height) }, close) }
                                 Panel.Background -> BackgroundPanel(model::setBackground, close)
                                 Panel.Cover -> CoverPanel(
@@ -655,6 +656,8 @@ private fun Transport(
     onRedo: () -> Unit,
     onKeyframe: () -> Unit,
     onFullscreen: () -> Unit,
+    /** Takes the chosen clip away; none while nothing is chosen. */
+    onDelete: (() -> Unit)?,
 ) {
     Row(
         Modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Spacing.md),
@@ -668,7 +671,7 @@ private fun Transport(
             style = ConcatType.timecode,
             maxLines = 1,
         )
-        Box(Modifier.weight(1f).padding(horizontal = 6.dp)) { QualityPicker(quality, onQuality) }
+        Box(Modifier.weight(1f).padding(horizontal = 6.dp)) { QualityPicker(quality, onQuality, fullscreen, onFullscreen) }
         IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, stringResource(if (playing) R.string.previewPane_pause else R.string.previewPane_play), onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (keyframe != null) {
@@ -683,15 +686,14 @@ private fun Transport(
             }
             IconAction(ConcatIcons.Undo, stringResource(R.string.studio_undo), onUndo, enabled = canUndo, size = 20.dp, box = 36.dp)
             IconAction(ConcatIcons.Redo, stringResource(R.string.studio_redo), onRedo, enabled = canRedo, size = 20.dp, box = 36.dp)
-            IconAction(ConcatIcons.Maximize, stringResource(if (fullscreen) R.string.phoneEditor_leaveFullScreen else R.string.phoneEditor_fullScreen), onFullscreen, size = 18.dp, box = 36.dp,
-                tint = if (fullscreen) ConcatColors.accent else ConcatColors.fg)
+            IconAction(ConcatIcons.Trash, stringResource(R.string.common_delete), { onDelete?.invoke() }, enabled = onDelete != null, size = 20.dp, box = 36.dp)
         }
     }
 }
 
 /** The preview's size, as After Effects names it: a smaller one plays heavy effects smoothly. */
 @Composable
-private fun QualityPicker(quality: Int, onPick: (Int) -> Unit) {
+private fun QualityPicker(quality: Int, onPick: (Int) -> Unit, fullscreen: Boolean, onFullscreen: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Radii.sm)
     Box {
@@ -717,6 +719,13 @@ private fun QualityPicker(quality: Int, onPick: (Int) -> Unit) {
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(if (fullscreen) R.string.phoneEditor_leaveFullScreen else R.string.phoneEditor_fullScreen), style = ConcatType.body, color = if (fullscreen) ConcatColors.accent else ConcatColors.fg) },
+                onClick = {
+                    open = false
+                    onFullscreen()
+                },
+            )
         }
     }
 }
@@ -864,6 +873,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val split = Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split)
     val delete = Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete)
     val duplicate = Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate)
+    val over = Tool(ConcatIcons.Copy, stringResource(R.string.phoneLayer_over)) { m.duplicateOver(false) }
+    val overCut = Tool(ConcatIcons.Razor, stringResource(R.string.phoneLayer_cut)) { m.duplicateOver(true) }
     val effects = Tool(ConcatIcons.Brush, stringResource(R.string.common_effects), strong = true) { a.library(if (audio) LibraryTab.Sound else LibraryTab.Effects) }
     val presets = Tool(ConcatIcons.Sun, stringResource(R.string.phoneLibrary_presets)) { a.library(LibraryTab.Presets) }
     val onLayer = Tool(ConcatIcons.Sliders, stringResource(R.string.phoneLibrary_onLayer) + if (laid > 0) " $laid" else "", active = laid > 0) { a.library(LibraryTab.Layer) }
@@ -902,8 +913,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         val transition = Tool(ConcatIcons.Transition, stringResource(R.string.clipInspector_transition)) { a.library(LibraryTab.Transitions) }
         val mute = Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute)
         return when (group) {
-            Group.Main -> listOfNotNull(split, effects, onLayer, presets, transform, remap.takeIf { video }, headBump, colour, cutout, delete)
-            Group.Edit -> listOfNotNull(split, shots.takeIf { video }, delete, duplicate, transform, crop, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
+            Group.Main -> listOfNotNull(split, over, overCut, effects, onLayer, presets, transform, remap.takeIf { video }, headBump, colour, cutout, delete)
+            Group.Edit -> listOfNotNull(split, shots.takeIf { video }, delete, duplicate, over, overCut, transform, crop, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
             Group.Look -> listOfNotNull(effects, presets, hits, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
             Group.Move -> listOfNotNull(headBump, transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
             Group.Sound -> if (video) listOf(volume, fade, mute, captions) else listOf(captions)
