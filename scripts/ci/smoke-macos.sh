@@ -38,7 +38,8 @@ expect_ok() {
 
 [ $# -eq 1 ] || { echo "usage: $0 Concat.app" >&2; exit 2; }
 app=$1
-bin="$app/Contents/MacOS/concat"
+# The program goes by its own name in a build that is not called Concat.
+bin="$app/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")"
 [ -x "$bin" ] || fail "$bin is not there"
 
 say "the signature"
