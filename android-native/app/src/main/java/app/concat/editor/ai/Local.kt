@@ -24,8 +24,6 @@ import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.tool
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -43,7 +41,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** A model that can answer on the phone, downloaded when somebody wants it and never part of the app. */
-class LocalModel(val id: String, val name: String, val url: String, val bytes: Long, val needsMemory: Long)
+class LocalModel(val id: String, val name: String, val url: String, val hash: String, val bytes: Long, val needsMemory: Long)
 
 /** How one stands on this phone. */
 sealed interface LocalState {
@@ -57,8 +55,10 @@ sealed interface LocalState {
 /**
  * The models for the phone itself: Google's Gemma 4 in LiteRT-LM's format,
  * Apache-2.0, from its own page. The phone's download service fetches them,
- * so a download goes on with the app closed; each is checked against the
- * hash its page gives before it is used.
+ * so a download goes on with the app closed; each is checked against its
+ * hash before it is used. Each is held to one version of its file: the page
+ * moves on to files made for newer runtimes, which this one cannot open. A
+ * new version is a new hash here, tried first by the `Local AI` workflow.
  */
 object LocalModels {
     private const val PREFS = "local-ai"
@@ -67,13 +67,13 @@ object LocalModels {
     val all: List<LocalModel> = listOf(
         LocalModel(
             "gemma-4-e2b", "Gemma 4 E2B",
-            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
-            2_588_147_712, 5_400_000_000,
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/0cf3bf1bda4b23e529296ca85ea8ba97807e027c/gemma-4-E2B-it.litertlm",
+            "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c", 2_588_147_712, 5_400_000_000,
         ),
         LocalModel(
             "gemma-4-e4b", "Gemma 4 E4B",
-            "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/main/gemma-4-E4B-it.litertlm",
-            3_650_000_000, 7_300_000_000,
+            "https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/resolve/f254b5ba6e36f7d89cc7892e268e9877bc20f0a0/gemma-4-E4B-it.litertlm",
+            "0b2a8980ce155fd97673d8e820b4d29d9c7d99b8fa6806f425d969b145bd52e0", 3_659_530_240, 7_300_000_000,
         ),
     )
 
@@ -86,7 +86,7 @@ object LocalModels {
     fun file(context: Context, model: LocalModel): File? = folder(context)?.let { File(it, "${model.id}.litertlm") }
     private fun part(context: Context, model: LocalModel): File? = folder(context)?.let { File(it, "${model.id}.part") }
 
-    fun ready(context: Context): List<LocalModel> = all.filter { model -> file(context, model)?.isFile == true && prefs(context).contains("hash-${model.id}") }
+    fun ready(context: Context): List<LocalModel> = all.filter { model -> file(context, model)?.isFile == true && prefs(context).getString("hash-${model.id}", null) == model.hash }
 
     /** Why this phone cannot run it, or none: its memory, its processor, its room. */
     fun unfit(context: Context, model: LocalModel): String? {
@@ -124,7 +124,6 @@ object LocalModels {
         put(model, LocalState.Downloading(0f))
         watching[model.id] = context.concat.scope.launch(Dispatchers.IO) {
             try {
-                val hash = page(model)
                 val part = part(context, model) ?: throw IOException(context.getString(R.string.phoneLocal_oldPhone))
                 part.delete()
                 val request = DownloadManager.Request(Uri.parse(model.url))
@@ -133,7 +132,7 @@ object LocalModels {
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                     .setDestinationUri(Uri.fromFile(part))
                 val id = manager(context).enqueue(request)
-                prefs(context).edit().putLong("download-${model.id}", id).putString("wanted-${model.id}", hash).apply()
+                prefs(context).edit().putLong("download-${model.id}", id).apply()
                 follow(context, model, id)
             } catch (error: CancellationException) {
                 throw error
@@ -149,22 +148,6 @@ object LocalModels {
     }
 
     private fun manager(context: Context) = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-
-    /** The file's hash as its page has it now: what the download has to come to. */
-    private fun page(model: LocalModel): String {
-        val connection = URL(model.url).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "HEAD"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 20_000
-            val code = connection.responseCode
-            if (code !in 200..399) throw IOException("${model.name}: $code")
-            return connection.getHeaderField("X-Linked-Etag")?.trim('"')?.takeIf { it.length == 64 } ?: throw IOException("${model.name}: no hash")
-        } finally {
-            connection.disconnect()
-        }
-    }
 
     private suspend fun follow(context: Context, model: LocalModel, id: Long) {
         while (true) {
@@ -189,7 +172,6 @@ object LocalModels {
     private fun finish(context: Context, model: LocalModel) {
         put(model, LocalState.Checking)
         val part = part(context, model) ?: return
-        val wanted = prefs(context).getString("wanted-${model.id}", null)
         val digest = MessageDigest.getInstance("SHA-256")
         part.inputStream().use { input ->
             val block = ByteArray(1 shl 20)
@@ -200,8 +182,8 @@ object LocalModels {
             }
         }
         val found = digest.digest().joinToString("") { "%02x".format(it) }
-        val whole = found == wanted && file(context, model)?.let { it.delete(); part.renameTo(it) } == true
-        prefs(context).edit().remove("download-${model.id}").remove("wanted-${model.id}").apply { if (whole) putString("hash-${model.id}", found) }.apply()
+        val whole = found == model.hash && file(context, model)?.let { it.delete(); part.renameTo(it) } == true
+        prefs(context).edit().remove("download-${model.id}").apply { if (whole) putString("hash-${model.id}", found) }.apply()
         if (whole) {
             put(model, LocalState.Ready)
         } else {
