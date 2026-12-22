@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+#
+# OverFlow for one kind of Mac; macos.yml asks for it. The steps are
+# build-app.yml's macOS ones. Signed ad hoc, not notarised: there is no
+# Apple developer account behind it, so macOS asks once, at first opening.
+name: Mac app
+
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      arch: { type: string, required: true }
+      target: { type: string, required: true }
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  MACOSX_DEPLOYMENT_TARGET: "12.0"
+  GGML_NATIVE: "OFF"
+  # One core for the whole-program pass is an hour on this runner.
+  CARGO_PROFILE_APP_LTO: thin
+  CARGO_PROFILE_APP_CODEGEN_UNITS: "16"
+
+jobs:
+  macos:
+    name: OverFlow for Mac, ${{ inputs.arch }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 190
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The pinned toolchain and the version
+        id: facts
+        run: |
+          echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' src/rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' src/Cargo.toml | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: ${{ steps.facts.outputs.channel }}
+          targets: ${{ inputs.target }}
+      - name: Codec libraries
+        id: codecs
+        run: |
+          set -euo pipefail
+          brew install cmake dylibbundler pkgconf nasm libvpx svt-av1 opus dav1d
+          echo "versions=$(brew list --versions libvpx svt-av1 opus dav1d | shasum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: FFmpeg (cached)
+        id: ffmpeg
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src/vendor/ffmpeg/macos
+          key: ffmpeg-macos-${{ inputs.arch }}-${{ hashFiles('src/scripts/ffmpeg-macos.sh') }}-${{ steps.codecs.outputs.versions }}
+      - name: FFmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: src/scripts/ffmpeg-macos.sh
+      - name: FFmpeg (save)
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: src/vendor/ffmpeg/macos
+          key: ${{ steps.ffmpeg.outputs.cache-primary-key }}
+      - name: Where it is
+        run: |
+          set -euo pipefail
+          echo "FFMPEG_DIR=$PWD/src/vendor/ffmpeg/macos" >> "$GITHUB_ENV"
+          # See build-app.yml: ggml's Metal code needs clang's runtime.
+          echo "RUSTFLAGS=-C link-arg=$(xcrun clang --print-file-name=libclang_rt.osx.a)" >> "$GITHUB_ENV"
+      - name: ONNX Runtime (Intel)
+        if: inputs.arch == 'x86_64'
+        run: |
+          set -euo pipefail
+          scripts/ci/onnxruntime.sh osx-x86_64
+          echo "ORT_MAC_DYLIB=$(ls "$PWD"/onnxruntime-osx-x86_64-*/lib/libonnxruntime.*.*.dylib | head -1)" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: src
+          key: overflow-${{ inputs.arch }}
+          cache-on-failure: true
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
+      - name: Build
+        timeout-minutes: 150
+        working-directory: src
+        run: |
+          set -o pipefail
+          cargo build --profile app -p concat --target ${{ inputs.target }} 2>&1 | tee build.log
+      - name: What went wrong
+        if: failure()
+        run: |
+          [ -f src/build.log ] || exit 0
+          grep -E -A6 '^error' src/build.log | head -60 | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=Build::/'
+          echo
+      - name: Bundle
+        run: |
+          set -euo pipefail
+          app=OverFlow.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
+          cp src/target/${{ inputs.target }}/app/concat "$app/Contents/MacOS/OverFlow"
+          cp LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
+          iconset=OverFlow.iconset
+          mkdir "$iconset"
+          for size in 16 32 128 256 512; do
+            sips -z $size $size assets/icons/overflow_mac_1024.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+            sips -z $((size * 2)) $((size * 2)) assets/icons/overflow_mac_1024.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/OverFlow.icns"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>OverFlow</string>
+            <key>CFBundleDisplayName</key><string>OverFlow</string>
+            <key>CFBundleIdentifier</key><string>media.zykhor.overflow</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleExecutable</key><string>OverFlow</string>
+            <key>CFBundleIconFile</key><string>OverFlow</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>${MACOSX_DEPLOYMENT_TARGET}</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
+            <key>NSHumanReadableCopyright</key><string>A modified version of Concat by Jareer Abdullah. AGPL-3.0-or-later.</string>
+            <key>NSMicrophoneUsageDescription</key><string>OverFlow records voiceovers from your microphone.</string>
+          </dict>
+          </plist>
+          PLIST
+          dylibbundler -od -b -x "$app/Contents/MacOS/OverFlow" -d "$app/Contents/Frameworks" -p @executable_path/../Frameworks
+          if otool -L "$app/Contents/MacOS/OverFlow" | grep -E '/opt/homebrew|/usr/local|libonnxruntime'; then
+            echo "::error::the program loads a library it should not"; exit 1
+          fi
+          # An Intel Mac opens it at the first use; see build-app.yml.
+          lazy=()
+          if [ -n "${ORT_MAC_DYLIB:-}" ]; then
+            cp "$ORT_MAC_DYLIB" "$app/Contents/Frameworks/libonnxruntime.dylib"
+            lazy=(--lazy Contents/Frameworks/libonnxruntime.dylib)
+          fi
+          scripts/ci/check-min-os.sh "$app" "$MACOSX_DEPLOYMENT_TARGET" ${lazy[@]+"${lazy[@]}"}
+          codesign --force --deep -s - "$app"
+      - name: It starts, and exports
+        timeout-minutes: 12
+        run: scripts/ci/smoke-macos.sh OverFlow.app
+      - name: The disk image
+        run: |
+          set -euo pipefail
+          mkdir -p image out
+          cp -R OverFlow.app image/
+          ln -s /Applications image/Applications
+          dmg="out/OverFlow-${VERSION}-macos-${{ inputs.arch }}.dmg"
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname OverFlow -srcfolder image -ov -format UDZO "$dmg" && break
+            [ "$attempt" = 5 ] && exit 1
+            sleep $((attempt * 5))
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OverFlow-mac-${{ inputs.arch }}
+          path: out/*.dmg
+          if-no-files-found: error
+      - name: What it looks like
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          mkdir -p shots project
+          cp scripts/ci/empty-project.json project/concat.json
+          brew install cliclick || true
+          bin=OverFlow.app/Contents/MacOS/OverFlow
+          "$bin" > shots/start.txt 2>&1 & pid=$!
+          sleep 40; screencapture -x shots/start.png; kill $pid || true; sleep 3
+          "$bin" --project "$PWD/project" > shots/editor.txt 2>&1 & pid=$!
+          sleep 40; screencapture -x shots/editor.png
+          # The window's own corner, for a click on the OverFlow page.
+          at=$(osascript -e 'tell application "System Events" to get position of window 1 of (first process whose name is "OverFlow")' | tr -d ' ') || at=0,25
+          cliclick "c:$((${at%,*} + 93)),$((${at#*,} + 66))" || true
+          sleep 5; screencapture -x shots/overflow.png; kill $pid || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-${{ inputs.arch }}
+          path: shots
+          if-no-files-found: warn
