@@ -283,7 +283,7 @@ component Graph inherits Rectangle {
         y: 10px;
         width: parent.width - 16px;
         height: parent.height - 20px;
-        viewbox-width: 100;
+        viewbox-width: 300;
         viewbox-height: 100;
         commands: root.line;
         stroke: Theme.accent;
@@ -411,32 +411,6 @@ component BeatPage inherits VerticalLayout {
     Cards {
         items: Flow.styles;
         picked(id) => { Flow.act("style", id); }
-    }
-
-    if Flow.hearing: Job {
-        note: Flow.hearing-note;
-        done: Flow.hearing-done;
-        stop => { Flow.act("stop-hearing", ""); }
-    }
-    if !Flow.hearing: Row {
-        Button {
-            horizontal-stretch: 2;
-            block: true;
-            large: true;
-            primary: true;
-            glyph: Glyph.sparkle;
-            label: I18n.t("phoneBeats.make");
-            enabled: Flow.songs.length > 0;
-            clicked => { Flow.act("make", ""); }
-        }
-        Button {
-            horizontal-stretch: 1;
-            block: true;
-            large: true;
-            label: I18n.t("phoneBeats.shuffle");
-            enabled: Flow.songs.length > 0;
-            clicked => { Flow.act("shuffle", ""); }
-        }
     }
 
     Head { text: I18n.t("phoneBeats.length"); }
@@ -584,29 +558,6 @@ component CutoutPage inherits VerticalLayout {
         items: Flow.behind;
         picked(id) => { Flow.act("behind", id); }
     }
-    if Flow.cutting: Job {
-        note: Flow.cutting-note;
-        done: Flow.cutting-done;
-        stop => { Flow.act("stop-cutting", ""); }
-    }
-    Row {
-        Button {
-            horizontal-stretch: 1;
-            block: true;
-            large: true;
-            primary: true;
-            label: I18n.t("phoneCutout.go");
-            clicked => { Flow.act("cut-out", ""); }
-        }
-    }
-    Row {
-        Button {
-            horizontal-stretch: 1;
-            block: true;
-            label: Flow.background-off ? I18n.t("phoneCutout.giveBack") : I18n.t("phoneCutout.onlyRemove");
-            clicked => { Flow.act("only-remove", ""); }
-        }
-    }
 }
 
 component RemapPage inherits VerticalLayout {
@@ -616,13 +567,13 @@ component RemapPage inherits VerticalLayout {
 
     // Up is fast. Drawn as they play: flat where they start and end.
     Row {
-        Graph { line: "M 0 8 C 45 8 55 92 100 92"; clicked => { Flow.act("graph", "0"); } }
-        Graph { line: "M 0 92 C 45 92 55 8 100 8"; clicked => { Flow.act("graph", "1"); } }
-        Graph { line: "M 0 8 C 22 8 28 92 50 92 C 72 92 78 8 100 8"; clicked => { Flow.act("graph", "2"); } }
+        Graph { line: "M 0 8 C 135 8 165 92 300 92"; clicked => { Flow.act("graph", "0"); } }
+        Graph { line: "M 0 92 C 135 92 165 8 300 8"; clicked => { Flow.act("graph", "1"); } }
+        Graph { line: "M 0 8 C 66 8 84 92 150 92 C 216 92 234 8 300 8"; clicked => { Flow.act("graph", "2"); } }
     }
     Row {
-        Graph { line: "M 0 92 C 22 92 28 8 50 8 C 72 8 78 92 100 92"; clicked => { Flow.act("graph", "3"); } }
-        Graph { line: "M 0 50 L 100 50"; clicked => { Flow.act("graph", "4"); } }
+        Graph { line: "M 0 92 C 66 92 84 8 150 8 C 216 8 234 92 300 92"; clicked => { Flow.act("graph", "3"); } }
+        Graph { line: "M 0 50 L 300 50"; clicked => { Flow.act("graph", "4"); } }
         Rectangle { horizontal-stretch: 1; }
     }
     SwitchRow {
@@ -821,6 +772,70 @@ component WordsPage inherits VerticalLayout {
     }
 }
 
+// What a page is for, held under it: in reach however far down its choices
+// it is.
+component BeatFoot inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 8px;
+
+    if Flow.hearing: Job {
+        note: Flow.hearing-note;
+        done: Flow.hearing-done;
+        stop => { Flow.act("stop-hearing", ""); }
+    }
+    if !Flow.hearing: Row {
+        Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.sparkle;
+            label: I18n.t("phoneBeats.make");
+            enabled: Flow.songs.length > 0;
+            clicked => { Flow.act("make", ""); }
+        }
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            label: I18n.t("phoneBeats.shuffle");
+            enabled: Flow.songs.length > 0;
+            clicked => { Flow.act("shuffle", ""); }
+        }
+    }
+}
+
+component CutoutFoot inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 8px;
+
+    if Flow.cutting: Job {
+        note: Flow.cutting-note;
+        done: Flow.cutting-done;
+        stop => { Flow.act("stop-cutting", ""); }
+    }
+    Row {
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            primary: true;
+            label: I18n.t("phoneCutout.go");
+            clicked => { Flow.act("cut-out", ""); }
+        }
+    }
+    Row {
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            label: Flow.background-off ? I18n.t("phoneCutout.giveBack") : I18n.t("phoneCutout.onlyRemove");
+            clicked => { Flow.act("only-remove", ""); }
+        }
+    }
+}
+
 export component FlowPage inherits Rectangle {
     property <int> page;
 
@@ -839,7 +854,7 @@ export component FlowPage inherits Rectangle {
                     I18n.t("phoneLibrary.presets"),
                     I18n.t("phoneFlow.beat"),
                     I18n.t("phoneCutout.title"),
-                    "Time Remap",
+                    "Remap",
                     I18n.t("phoneAi.title"),
                 ];
                 current: root.page;
@@ -853,13 +868,29 @@ export component FlowPage inherits Rectangle {
         x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
         PresetsPage { }
     }
-    if root.page == 1: PaneScroll {
+    if root.page == 1: Rectangle {
         x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
-        BeatPage { }
+        PaneScroll {
+            x: 0; y: 0; width: parent.width; height: Math.max(0px, parent.height - foot.preferred-height);
+            BeatPage { }
+        }
+        foot := Rectangle {
+            x: 0; y: parent.height - self.height; width: parent.width; height: self.preferred-height;
+            Rectangle { x: 0; y: 0; height: 1px; background: Theme.line; }
+            BeatFoot { }
+        }
     }
-    if root.page == 2: PaneScroll {
+    if root.page == 2: Rectangle {
         x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
-        CutoutPage { }
+        PaneScroll {
+            x: 0; y: 0; width: parent.width; height: Math.max(0px, parent.height - cut-foot.preferred-height);
+            CutoutPage { }
+        }
+        cut-foot := Rectangle {
+            x: 0; y: parent.height - self.height; width: parent.width; height: self.preferred-height;
+            Rectangle { x: 0; y: 0; height: 1px; background: Theme.line; }
+            CutoutFoot { }
+        }
     }
     if root.page == 3: PaneScroll {
         x: 0; y: 44px; width: parent.width; height: parent.height - 44px;

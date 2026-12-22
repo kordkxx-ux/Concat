@@ -21,9 +21,18 @@ use crate::error::Error;
 /// low-pass - passes channels it cannot name through untouched, so a
 /// telephone or an underwater on such a file did nothing at all. FFmpeg's
 /// own command line guesses the usual layout for the count; so does this.
+///
+/// One or two channels are always mono or stereo, whatever the frame says:
+/// a video off a phone's editor can start with a few frames of AAC that
+/// call themselves two subwoofers, which no filter takes, and go on as
+/// stereo.
 pub fn name_channels(frame: &mut ffmpeg::util::frame::audio::Audio) {
     use ffmpeg::util::channel_layout::{ChannelLayout, ChannelOrder};
     let layout = frame.ch_layout();
+    if matches!(layout.channels(), 1 | 2) {
+        frame.set_ch_layout(ChannelLayout::default_for_channels(layout.channels()));
+        return;
+    }
     if layout.order() == ChannelOrder::Unspecified && layout.channels() > 0 {
         let named = ChannelLayout::default_for_channels(layout.channels());
         if named.order() != ChannelOrder::Unspecified {

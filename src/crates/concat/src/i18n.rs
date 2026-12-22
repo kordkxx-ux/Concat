@@ -231,6 +231,30 @@ pub fn select(code: &str, dirs: &AppDirs) {
     }
 }
 
+/// The code of the language the system is in, when the interface has it:
+/// what a first launch speaks. "ru-RU" is "ru"; English when it has none.
+pub fn of_the_system(dirs: &AppDirs) -> String {
+    let codes: Vec<String> = languages(dirs)
+        .into_iter()
+        .map(|language| language.code)
+        .collect();
+    sys_locale::get_locales()
+        .find_map(|asked| nearest(&asked, &codes))
+        .unwrap_or_else(|| ENGLISH.to_owned())
+}
+
+/// The one of `codes` a system's locale asks for: the same, or the same
+/// language.
+fn nearest(asked: &str, codes: &[String]) -> Option<String> {
+    let asked = asked.replace('_', "-");
+    let base = |code: &str| code.split('-').next().unwrap_or(code).to_lowercase();
+    codes
+        .iter()
+        .find(|code| code.eq_ignore_ascii_case(&asked))
+        .or_else(|| codes.iter().find(|code| base(code) == base(&asked)))
+        .cloned()
+}
+
 /// The code of the language the interface is in.
 pub fn current() -> String {
     active()
@@ -301,6 +325,19 @@ pub(crate) fn language_lock() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_launch_speaks_the_systems_language_when_it_can() {
+        let codes = ["en", "pt-BR", "ru", "uk", "zh-Hans"].map(str::to_owned);
+        let of = |asked: &str| nearest(asked, &codes);
+        assert_eq!(of("ru-RU").as_deref(), Some("ru"));
+        assert_eq!(of("uk_UA").as_deref(), Some("uk"));
+        assert_eq!(of("pt-br").as_deref(), Some("pt-BR"));
+        assert_eq!(of("zh-CN").as_deref(), Some("zh-Hans"));
+        assert_eq!(of("en-GB").as_deref(), Some("en"));
+        assert_eq!(of("is-IS"), None);
+        assert_eq!(of("C"), None);
+    }
 
     fn language() -> std::sync::MutexGuard<'static, ()> {
         language_lock()

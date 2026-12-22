@@ -411,7 +411,8 @@ pub struct Preferences {
     pub scrub_copies: Option<bool>,
     /// Whether the library's packs are brought level at start: the
     /// effects, filters and transitions beyond the built-ins, fetched from
-    /// the Hub; see concat_host::packs. `None` is on. Off, no request is
+    /// the Hub; see concat_host::packs. `None` is off: OverFlow brings its
+    /// own, and asks nothing of Concat's site by itself. Off, no request is
     /// made and the shelves keep the packs they already have.
     pub library_sync: Option<bool>,
     /// Drawing in software: the window and the compositor on the
@@ -614,7 +615,7 @@ impl Preferences {
 
     /// Whether the library's packs are fetched; see `library_sync`.
     pub fn syncs_library(&self) -> bool {
-        self.library_sync.unwrap_or(true)
+        self.library_sync.unwrap_or(false)
     }
 
     /// Which of `names` — the theme's accents, in its order — the remembered

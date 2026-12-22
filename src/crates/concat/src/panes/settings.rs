@@ -335,9 +335,7 @@ impl SettingsPane {
                 self.language = studio
                     .languages
                     .iter()
-                    .position(|language| {
-                        Some(language.code.as_str()) == studio.prefs.locale.as_deref()
-                    })
+                    .position(|language| language.code == crate::i18n::current())
                     .unwrap_or(0);
                 self.playhead_stops = studio.prefs.playhead_stops_at_end;
                 // Not a choice: the app decodes on whatever hardware the

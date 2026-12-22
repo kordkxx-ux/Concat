@@ -1,0 +1,10 @@
+{
+  "concat": "0.2.14",
+  "name": "P1",
+  "video": {
+    "width": 720,
+    "height": 1280,
+    "rateNum": 30,
+    "rateDen": 1
+  }
+}

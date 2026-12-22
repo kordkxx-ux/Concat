@@ -92,7 +92,8 @@ function Show-Crash($file, $since) {
 # it can be far above (#824 - the first device loss came before the
 # export's first line).
 function Find-Log($since) {
-  $folder = Join-Path $env:LOCALAPPDATA "app.concat.editor\logs"
+  $folder = "app.concat.editor", "media.zykhor.overflow" |
+    ForEach-Object { Join-Path $env:LOCALAPPDATA "$_\logs" }
   Get-ChildItem $folder -Filter "concat-*.log" -ErrorAction SilentlyContinue |
     Where-Object { $_.LastWriteTime -ge $since.AddSeconds(-2) } |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1

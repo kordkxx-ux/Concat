@@ -422,7 +422,10 @@ impl Studio {
             self.undo();
         }
         let made = hands::lay_beats(&self.host.dirs, &self.document, song, beats, plan);
-        self.flow_made(made)
+        let done = self.flow_made(made);
+        // The last piece made is no choice of anybody's.
+        self.selection.clear();
+        done
     }
 
     /// Where the playhead is in the song's file, when it is over the song.

@@ -284,7 +284,9 @@ export component TitleBar inherits Rectangle {
         // Who is using the window, beside what the window is set to. On
         // both screens, like Settings: an account is a fact about the
         // person, not about a project.
-        if !root.covered: VerticalLayout {
+        // OverFlow has no accounts: the button is there for somebody who
+        // signed in some other way, and for nobody else.
+        if !root.covered && root.signed-in: VerticalLayout {
             alignment: center;
             account := Rectangle {
                 width: 24px;

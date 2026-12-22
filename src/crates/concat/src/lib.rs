@@ -644,16 +644,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         |_, _, _, ()| {},
     );
 
-    // Who is signed in to the Hub, asked on a worker; the account button
-    // shows the name kept from the last launch meanwhile. Nothing is sent
-    // when nobody is signed in, and a smoke run asks nothing of a network.
-    if smoke == Smoke::No {
-        shell
-            .studio
-            .borrow_mut()
-            .handle(Msg::Account(AccountMsg::Recall));
-    }
-
     // Handed over once, here, and never replaced: a fresh model is a reset,
     // and a reset rebuilds every row that hangs off it.
     {

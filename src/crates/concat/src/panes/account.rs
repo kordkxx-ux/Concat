@@ -25,7 +25,9 @@ use crate::ui::{AccountPhase, AccountSheetData, AvatarData};
 
 #[derive(Debug)]
 pub enum AccountMsg {
-    /// The launch: ask the Hub who the kept sign-in is for.
+    /// The launch: ask the Hub who the kept sign-in is for. OverFlow has no
+    /// accounts and asks nobody.
+    #[allow(dead_code)]
     Recall,
     /// The Hub's answer to [`AccountMsg::Recall`].
     Recalled(Result<Option<Person>, String>),
