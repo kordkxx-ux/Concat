@@ -14,6 +14,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -52,11 +55,11 @@ object ConcatColors {
     val fgDim = Color(0xFF7C85B0)
     val fgHot = Color(0xFFFFFFFF)
 
-    val accent = Color(0xFFB49BFF)
-    val accentHover = Color(0xFFCDBBFF)
-    val accentSoft = Color(0x33A583FF)
-    /** Ink on the accent: text and icons on a lime button. */
-    val onAccent = Color(0xFF160B38)
+    val accent get() = Look.theme.accent
+    val accentHover get() = Look.theme.bright
+    val accentSoft get() = Look.theme.accent.copy(alpha = 0.2f)
+    /** Ink on the accent. */
+    val onAccent get() = Look.theme.ink
 
     val green = Color(0xFF7CF5C4)
     val warn = Color(0xFFFFB340)
@@ -68,10 +71,27 @@ object ConcatColors {
 
 /** Smart Cut's lights: what the primary buttons and the page glow with. */
 object Glow {
-    val violet = Color(0xFF7D4DFF)
-    val magenta = Color(0xFFC247E8)
-    val blue = Color(0xFF2D7DFF)
-    val button = Brush.linearGradient(listOf(violet, magenta))
+    val violet get() = Look.theme.first
+    val magenta get() = Look.theme.second
+    val blue get() = Look.theme.third
+    val button get() = Brush.linearGradient(listOf(violet, magenta))
+}
+
+/** One of the app's colours: its accent and the three lights behind the glass. */
+data class ColourTheme(val id: String, val name: String, val accent: Color, val bright: Color, val ink: Color, val first: Color, val second: Color, val third: Color)
+
+val COLOUR_THEMES = listOf(
+    ColourTheme("violet", "Violet", Color(0xFFB49BFF), Color(0xFFCDBBFF), Color(0xFF160B38), Color(0xFF7D4DFF), Color(0xFFC247E8), Color(0xFF2D7DFF)),
+    ColourTheme("ice", "Ice", Color(0xFF7FD6FF), Color(0xFFB4E8FF), Color(0xFF04202E), Color(0xFF1E7BFF), Color(0xFF23C6E8), Color(0xFF4B5BFF)),
+    ColourTheme("rose", "Rose", Color(0xFFFF9CC2), Color(0xFFFFC4DB), Color(0xFF3A0A1E), Color(0xFFF0447F), Color(0xFFFF7A59), Color(0xFF9B3DFF)),
+    ColourTheme("ember", "Ember", Color(0xFFFFB46B), Color(0xFFFFD2A3), Color(0xFF331800), Color(0xFFFF6A2B), Color(0xFFFF3D6E), Color(0xFFB03BFF)),
+    ColourTheme("toxic", "Toxic", Color(0xFFB8F55C), Color(0xFFD5FF97), Color(0xFF172600), Color(0xFF3FAE2A), Color(0xFF12B39A), Color(0xFF2D7DFF)),
+    ColourTheme("mono", "Mono", Color(0xFFE6E9F5), Color(0xFFFFFFFF), Color(0xFF11131C), Color(0xFF5C6484), Color(0xFF8A92B4), Color(0xFF3A4263)),
+)
+
+/** The colour the app wears, changed in Settings and seen at once. */
+object Look {
+    var theme by mutableStateOf(COLOUR_THEMES.first())
 }
 
 /** The page: night, with three soft lights far behind the glass. */
@@ -169,7 +189,7 @@ object Radii {
 object Dimens {
     val topBar = 48.dp
     val transport = 44.dp
-    val toolbar = 72.dp
+    val toolbar = 74.dp
     val mainTrack = 56.dp
     val overlayLane = 32.dp
     val emptyLane = 20.dp

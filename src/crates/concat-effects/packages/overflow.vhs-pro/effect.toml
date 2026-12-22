@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.vhs-pro"
+name = "VHS Damage"
+kind = "effect"
+category = "Retro"
+order = 0
+intensity = "amount"
+description = "A tape played to death: smeared colour, tracking tears, head noise at the foot."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "smear"
+label = "Colour Smear"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "tracking"
+label = "Tracking"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "noise"
+label = "Tape Noise"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "fade"
+label = "Fade"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3

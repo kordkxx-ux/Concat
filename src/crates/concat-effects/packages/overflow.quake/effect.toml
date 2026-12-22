@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.quake"
+name = "Earthquake"
+kind = "effect"
+category = "Shake"
+order = 0
+intensity = "amount"
+description = "Heavy, low and rolling: the ground going, with a rattle on top."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "/s"
+min = 1
+max = 20
+step = 1
+default = 5
+
+[[param]]
+key = "rattle"
+label = "Rattle"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "settle"
+label = "Settle"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 0
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 20
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.1

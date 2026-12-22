@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,18 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
-import app.concat.editor.api.PackageInfo
 import app.concat.editor.api.ProjectView
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
@@ -237,152 +231,6 @@ fun TextPanel(
                 )
             }
         }
-    }
-}
-
-/**
- * Effects, filters or transitions as a row of tiles over the clip:
- * "None" first, a tap applies, and the newest of this shelf's links
- * gets its strength slider beneath. "All" opens the full catalogue sheet
- * with search, categories and every knob.
- */
-@Composable
-fun PackagePanel(
-    shelf: Shelf,
-    catalogue: CatalogueViewModel,
-    editor: EditorViewModel,
-    onMore: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val state by catalogue.ui.collectAsStateWithLifecycle()
-    val editorUi by editor.ui.collectAsStateWithLifecycle()
-    val clip = editorUi.view?.clip(editorUi.selected)
-    val kinds = shelf.kinds(clip)
-    LaunchedEffect(Unit) { catalogue.load() }
-    // OverFlow's own first.
-    val offered = state.packages.filter { it.kind in kinds }.sortedBy { !it.id.startsWith("overflow.") }
-    // The chain's links this shelf owns, as (field, index, link).
-    val links = clip?.let { c ->
-        buildList {
-            if ("audio" in kinds) c.filters.forEachIndexed { i, link -> add(Triple("filters", i, link)) }
-            c.videoEffects.forEachIndexed { i, link ->
-                val kind = catalogue.find(link.id)?.kind
-                if (c.kind == ClipKind.Transition || kind in kinds || (kind == null && "effect" in kinds)) add(Triple("videoEffects", i, link))
-            }
-        }
-    }.orEmpty()
-    val applied = links.map { it.third.id }.toSet()
-
-    ToolPanel(
-        stringResource(shelf.title),
-        onClose = onClose,
-        onConfirm = onClose,
-        actions = { GhostButton(stringResource(R.string.common_all), onMore, icon = ConcatIcons.Search, height = 32.dp, modifier = Modifier.padding(end = Spacing.sm)) },
-        padding = androidx.compose.foundation.layout.PaddingValues(vertical = Spacing.xs),
-    ) {
-        when {
-            !state.loaded -> PanelLabel(stringResource(R.string.phoneCommon_loading), Modifier.padding(horizontal = Spacing.lg))
-            state.error != null -> PanelLabel(state.error ?: "", Modifier.padding(horizontal = Spacing.lg))
-            clip == null && shelf != Shelf.Transitions -> PanelLabel(stringResource(R.string.phoneCatalogue_selectToApply), Modifier.padding(horizontal = Spacing.lg))
-        }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.lg),
-        ) {
-            if (shelf != Shelf.Transitions) {
-                item(key = "none") {
-                    PackageTileSmall(
-                        name = stringResource(R.string.phoneCommon_none),
-                        tint = null,
-                        selected = links.isEmpty(),
-                        enabled = clip != null && links.isNotEmpty(),
-                    ) {
-                        clip?.let { c -> editor.removeLinks(c.id, links.map { it.first to it.second }) }
-                    }
-                }
-            }
-            items(offered, key = { it.id }) { pkg ->
-                PackageTileSmall(
-                    name = pkg.name,
-                    id = pkg.id,
-                    tint = tileColour(pkg),
-                    selected = pkg.id in applied,
-                    enabled = clip != null || shelf == Shelf.Transitions,
-                ) { editor.applyPackage(pkg.kind, pkg.id, pkg.name) }
-            }
-        }
-        // The newest link's strength, live as the finger moves.
-        val newest = links.maxByOrNull { if (it.first == "videoEffects") 1000 + it.second else it.second }
-        val pkg = newest?.let { catalogue.find(it.third.id) }
-        val knob = pkg?.params?.firstOrNull { it.key == pkg.intensity } ?: pkg?.params?.firstOrNull { it.type == "float" || it.type == "int" }
-        // A transition's knobs are the clip itself, changed by picking another.
-        if (clip != null && clip.kind != ClipKind.Transition && newest != null && pkg != null && knob != null) {
-            LinkStrength(clip, newest.first, newest.second, newest.third, pkg, knob, editor)
-        }
-    }
-}
-
-@Composable
-private fun LinkStrength(
-    clip: Clip,
-    field: String,
-    index: Int,
-    link: AppliedEffect,
-    pkg: PackageInfo,
-    knob: app.concat.editor.api.ParamInfo,
-    editor: EditorViewModel,
-) {
-    var value by remember(clip.id, field, index, link.id) { mutableFloatStateOf((link.params[knob.key] ?: knob.default).toFloat()) }
-    val low = knob.min.toFloat()
-    val high = knob.max.toFloat().coerceAtLeast(low + 1e-3f)
-    Column(Modifier.padding(horizontal = Spacing.lg)) {
-        ValueSlider(
-            // The effect's name says what its strength is; another knob is named after it.
-            if (knob.key == pkg.intensity) pkg.name else "${pkg.name} ${knob.label.lowercase()}",
-            value,
-            low..high,
-            { if (knob.type == "int" || knob.step >= 1) "%.0f%s".format(it, knob.unit) else "%.2f%s".format(it, knob.unit) },
-            onChange = {
-                value = it
-                editor.setLink(clip.id, field, index, link.withParam(knob.key, it.toDouble()))
-            },
-        )
-    }
-}
-
-/** A flat tile until the engine draws each package on the clip's own frame (#914). */
-@Suppress("UNUSED_PARAMETER")
-private fun tileColour(pkg: PackageInfo): Brush = SolidColor(ConcatColors.launchRaised)
-
-@Composable
-private fun PackageTileSmall(name: String, tint: Brush?, selected: Boolean, enabled: Boolean, id: String? = null, onClick: () -> Unit) {
-    Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        val shape = RoundedCornerShape(Radii.md)
-        Box(
-            Modifier.size(64.dp).clip(shape)
-                .then(if (tint != null) Modifier.background(tint) else Modifier.background(ConcatColors.raised))
-                .border(if (selected) 2.dp else 0.dp, if (selected) ConcatColors.accent else Color.Transparent, shape)
-                .clickable(enabled = enabled, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (id != null) PackagePicture(id, name, Modifier.size(64.dp))
-            if (tint == null) {
-                ConcatIcon(ConcatIcons.EyeOff, tint = ConcatColors.fgMuted, size = 22.dp)
-            } else if (selected) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(ConcatColors.accent), contentAlignment = Alignment.Center) {
-                    ConcatIcon(ConcatIcons.Check, tint = ConcatColors.onAccent, size = 14.dp)
-                }
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            name,
-            style = ConcatType.caption,
-            color = if (selected) ConcatColors.accent else if (enabled) ConcatColors.fg else ConcatColors.fgDim,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
     }
 }
 

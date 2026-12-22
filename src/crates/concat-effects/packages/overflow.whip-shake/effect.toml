@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.whip-shake"
+name = "Whip Shake"
+kind = "effect"
+category = "Shake"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Thrown from side to side along one line, each throw shorter than the last."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "fr"
+min = 4
+max = 60
+step = 1
+default = 16
+
+[[param]]
+key = "times"
+label = "Throws"
+min = 1
+max = 8
+step = 1
+default = 3
+
+[[param]]
+key = "angle"
+label = "Angle"
+unit = "°"
+min = -90
+max = 90
+step = 1
+default = 0
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 80
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 20
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.02

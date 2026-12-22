@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.sort-cut"
+name = "Sort Melt"
+kind = "transition"
+category = "Glitch"
+order = 0
+description = "The old shot pours down in sorted streaks and the new one is behind it."
+
+[[param]]
+key = "lanes"
+label = "Lanes"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "trail"
+label = "Trail"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

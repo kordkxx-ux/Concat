@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.warp-shake"
+name = "Warp Shake"
+kind = "effect"
+category = "Shake"
+order = 0
+intensity = "amount"
+description = "The picture itself ripples and tears as it shakes, like a flag in a storm."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "/s"
+min = 1
+max = 40
+step = 1
+default = 8
+
+[[param]]
+key = "size"
+label = "Ripple Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "settle"
+label = "Settle"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.1

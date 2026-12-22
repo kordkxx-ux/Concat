@@ -326,6 +326,16 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun smoothCancel(job: String) = request(method("smooth.cancel").put("job", job))
 
+    /** Finds the masks the timeline's cutouts are missing; the job's name. `cutout.done` says they are there. */
+    suspend fun cutoutPrepare(path: String): String = (request(method("cutout.prepare").put("path", path)) as JSONObject).getString("job")
+
+    suspend fun cutoutCancel(job: String) = request(method("cutout.cancel").put("job", job))
+
+    /** The clips' subjects on a track above, cut out, with [front] on them and [back] on the clips beneath. */
+    suspend fun clipsSeparate(path: String, clipIds: List<String>, subject: String, front: JSONArray, back: JSONArray) = view(
+        method("clips.separate").put("path", path).put("clipIds", JSONArray(clipIds)).put("subject", subject).put("front", front).put("back", back),
+    )
+
     suspend fun reverseCancel(job: String) = request(method("reverse.cancel").put("job", job))
 
     private fun method(name: String) = JSONObject().put("method", name)
@@ -385,6 +395,26 @@ object Commands {
             "curve",
             JSONArray().apply { points.forEach { (at, speed) -> put(JSONObject().put("at", at).put("speed", speed).put("slope", 0.0)) } },
         )
+
+    /** The clip's background taken away, or given back for none. */
+    fun setClipCutout(clipId: String, subject: String?) = op("setClipCutout").put("clipId", clipId).put(
+        "cutout",
+        if (subject == null) JSONObject.NULL else JSONObject().put("mode", "auto").put("subject", subject).put("feather", 0.006),
+    )
+
+    /** One knob of the clip's [entry]th effect keyed at a share of the clip. */
+    fun setEffectKey(clipId: String, entry: Int, key: String, at: Double, value: Double) =
+        op("setEffectKey").put("clipId", clipId).put("entry", entry).put("key", key).put("at", at).put("value", value)
+
+    fun clearEffectKey(clipId: String, entry: Int, key: String, at: Double) =
+        op("clearEffectKey").put("clipId", clipId).put("entry", entry).put("key", key).put("at", at)
+
+    fun clearEffectKeys(clipId: String, entry: Int, key: String) =
+        op("clearEffectKeys").put("clipId", clipId).put("entry", entry).put("key", key)
+
+    /** A layer over everything beneath it, whose effects treat it all. */
+    fun addLayerClip(effectId: String, name: String, start: Double, duration: Double) =
+        op("addLayerClip").put("effectId", effectId).put("name", name).put("start", start).put("duration", duration)
 
     /** The clip's enhanced copy shown, or its own file. */
     fun setClipEnhanced(clipId: String, on: Boolean) = op("setClipEnhanced").put("clipId", clipId).put("on", on)

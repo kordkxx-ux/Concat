@@ -591,7 +591,7 @@ fn seen_of(document: &Model, item: &dm::Item) -> Option<(f64, f64)> {
 
 /// A plan's effect as the document holds one. A card or a cube on a picture
 /// that covers the frame is made to fit what of it is seen.
-fn made_of(put: &PlanEffect, seen: Option<(f64, f64)>) -> dm::Effect {
+pub(crate) fn made_of(put: &PlanEffect, seen: Option<(f64, f64)>) -> dm::Effect {
     let mut effect = dm::Effect::new(commands::placeholder(), put.package.clone());
     for (key, value) in &put.params {
         if value.is_finite() {

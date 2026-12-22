@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Zakk Media
+
+package app.concat.editor.ui.editor
+
+import androidx.annotation.StringRes
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.concat.editor.R
+import app.concat.editor.ui.icons.ConcatIcons
+
+/** One tool of the menu shown while nothing is selected; [id] is what the person's order names it by. */
+class MainTool(val id: String, val icon: ImageVector, @StringRes val label: Int)
+
+/** The main menu, in the order it comes in. */
+val MAIN_TOOLS: List<MainTool> = listOf(
+    MainTool("beats", ConcatIcons.Wand, R.string.beats_title),
+    MainTool("effects", ConcatIcons.Sparkle, R.string.common_effects),
+    MainTool("presets", ConcatIcons.Sun, R.string.phoneLibrary_presets),
+    MainTool("ai", ConcatIcons.CirclePlay, R.string.phoneAi_title),
+    MainTool("colour", ConcatIcons.Pipette, R.string.phoneLibrary_colour),
+    MainTool("cutout", ConcatIcons.Razor, R.string.phoneCutout_title),
+    MainTool("transitions", ConcatIcons.Transition, R.string.mediaPane_transitions),
+    MainTool("media", ConcatIcons.Import, R.string.common_media),
+    MainTool("audio", ConcatIcons.Music, R.string.common_audio),
+    MainTool("text", ConcatIcons.TextMark, R.string.common_text),
+    MainTool("captions", ConcatIcons.Rows, R.string.captions_captions),
+    MainTool("overlay", ConcatIcons.Image, R.string.phoneEditor_overlay),
+    MainTool("stickers", ConcatIcons.Sticker, R.string.mediaPane_stickers),
+    MainTool("filters", ConcatIcons.Filter, R.string.mediaPane_filters),
+    MainTool("hits", ConcatIcons.Curves, R.string.phoneHits_title),
+    MainTool("aspect", ConcatIcons.Fit, R.string.phoneEditor_aspect),
+    MainTool("background", ConcatIcons.Slot, R.string.clipInspector_background),
+    MainTool("edit", ConcatIcons.Split, R.string.titleBar_edit),
+)
+
+/** The main menu in the person's [order]; tools newer than the order come after it. */
+fun orderedTools(order: List<String>): List<MainTool> {
+    val placed = order.mapNotNull { id -> MAIN_TOOLS.firstOrNull { it.id == id } }.distinct()
+    return placed + MAIN_TOOLS.filter { it !in placed }
+}

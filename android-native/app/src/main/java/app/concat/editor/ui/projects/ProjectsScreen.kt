@@ -72,6 +72,16 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.concat.editor.api.ProjectInfo
 import app.concat.editor.concat
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.sp
+import app.concat.editor.settings.AppSettings
+import app.concat.editor.ui.editor.Library
+import app.concat.editor.ui.editor.ReelClock
+import app.concat.editor.ui.editor.SmallTile
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
@@ -160,10 +170,10 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         return ProjectCard(info, image, duration, bytes)
     }
 
-    fun create(name: String, aspect: Aspect, onOpen: (String) -> Unit) {
+    fun create(name: String, aspect: Aspect, rate: Int, onOpen: (String) -> Unit) {
         viewModelScope.launch {
             try {
-                val path = app.api.createProject(app.projectsDir.absolutePath, name.trim(), aspect.width, aspect.height, 30)
+                val path = app.api.createProject(app.projectsDir.absolutePath, name.trim(), aspect.width, aspect.height, rate)
                 onOpen(path)
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message) }
@@ -283,8 +293,14 @@ fun ProjectsScreen(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("OverFlow", style = ConcatType.display, color = ConcatColors.fg, modifier = Modifier.weight(1f))
-                    IconAction(ConcatIcons.Settings, stringResource(R.string.common_settings), onSettings)
+                    Text(
+                        "OverFlow",
+                        style = ConcatType.display.copy(brush = Brush.linearGradient(listOf(ConcatColors.fgHot, ConcatColors.accent)), fontSize = 32.sp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(Modifier.clip(CircleShape).background(ConcatColors.raised.copy(alpha = 0.7f))) {
+                        IconAction(ConcatIcons.Settings, stringResource(R.string.common_settings), onSettings)
+                    }
                 }
                 if (ui.fake) {
                     Text(stringResource(R.string.phoneProjects_inMemory), style = ConcatType.caption, color = ConcatColors.fgDim)
@@ -295,10 +311,12 @@ fun ProjectsScreen(
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 QuickAction(ConcatIcons.Wand, stringResource(R.string.beats_title), Modifier.weight(1f)) { creating = "beats" }
-                QuickAction(ConcatIcons.Rows, stringResource(R.string.mediaPane_autoCaptions), Modifier.weight(1f)) { creating = "captions" }
+                QuickAction(ConcatIcons.Sparkle, stringResource(R.string.phoneAi_title), Modifier.weight(1f)) { creating = "ai" }
+                QuickAction(ConcatIcons.Rows, stringResource(R.string.captions_captions), Modifier.weight(1f)) { creating = "captions" }
                 QuickAction(ConcatIcons.Slot, stringResource(R.string.mediaPane_templates), Modifier.weight(1f)) { templates = true }
             }
         }
+        item(span = { GridItemSpan(maxLineSpan) }) { Showcase { creating = "presets" } }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.padding(top = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.phoneProjects_projects), style = ConcatType.title, color = ConcatColors.fg)
@@ -340,9 +358,9 @@ fun ProjectsScreen(
     creating?.let { tool ->
         NewProjectDialog(
             onDismiss = { creating = null },
-            onCreate = { name, aspect ->
+            onCreate = { name, aspect, rate ->
                 creating = null
-                model.create(name, aspect) { path -> onOpen(path, tool.ifEmpty { null }) }
+                model.create(name, aspect, rate) { path -> onOpen(path, tool.ifEmpty { null }) }
             },
         )
     }
@@ -386,45 +404,64 @@ fun ProjectsScreen(
 
 @Composable
 private fun NewProjectCard(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
     Box(
-        Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(Radii.xl))
-            .background(Brush.linearGradient(listOf(Glow.violet.copy(alpha = 0.42f), Glow.magenta.copy(alpha = 0.22f), ConcatColors.launchRaised)))
-            .border(1.dp, Brush.linearGradient(listOf(ConcatColors.lineStrong, Color.Transparent)), RoundedCornerShape(Radii.xl))
+        Modifier.fillMaxWidth().height(132.dp).clip(shape)
+            .background(Brush.linearGradient(listOf(Glow.violet, Glow.magenta, Glow.blue)))
+            .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = 0.4f), Color.Transparent)), shape)
             .clickable(onClickLabel = stringResource(R.string.start_newProject), onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
+        // Soft rings off the corner, so the card is not a flat slab.
+        Canvas(Modifier.fillMaxSize()) {
+            for (ring in 1..4) {
+                drawCircle(Color.White.copy(alpha = 0.09f / ring + 0.03f), radius = size.height * 0.42f * ring, center = Offset(size.width * 0.94f, size.height * 0.1f), style = Stroke(1.5.dp.toPx()))
+            }
+        }
         Row(Modifier.padding(horizontal = Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(56.dp).clip(CircleShape).background(Glow.button), contentAlignment = Alignment.Center) {
-                ConcatIcon(ConcatIcons.Plus, tint = Color.White, size = 28.dp)
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                ConcatIcon(ConcatIcons.Plus, tint = Color.White, size = 30.dp)
             }
             Spacer(Modifier.width(Spacing.lg))
             Column {
-                Text(stringResource(R.string.start_newProject), style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f), color = ConcatColors.fg)
+                Text(stringResource(R.string.start_newProject), style = ConcatType.title.copy(fontSize = 21.sp), color = Color.White)
                 Spacer(Modifier.height(2.dp))
-                Text(stringResource(R.string.phoneProjects_newTagline), style = ConcatType.label, color = ConcatColors.fgMuted)
+                Text(stringResource(R.string.phoneProjects_newTagline), style = ConcatType.label, color = Color.White.copy(alpha = 0.8f))
             }
         }
     }
 }
 
+/** A few presets on the move: what the library holds, seen before a project is open. */
 @Composable
-private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, note: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+private fun Showcase(onClick: () -> Unit) {
+    val library = Library.of(LocalContext.current)
+    val shown = remember { library.bundled.groupBy { it.category }.values.let { groups -> (0 until 3).flatMap { i -> groups.mapNotNull { it.getOrNull(i) } } } }
+    ReelClock()
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row(Modifier.fillMaxWidth().padding(top = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.phoneLibrary_presets), style = ConcatType.title, color = ConcatColors.fg)
+            Text("  ${library.presets.size}", style = ConcatType.label, color = ConcatColors.fgDim)
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            items(shown, key = { it.id }) { preset -> SmallTile(preset.card, preset.name, on = false, onClick = onClick) }
+        }
+    }
+}
+
+@Composable
+private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier.height(88.dp).clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.launchPanel)
-            .clickable(enabled = enabled, onClick = onClick).padding(Spacing.md),
+        modifier.height(84.dp).clip(shape).background(ConcatColors.panel.copy(alpha = 0.8f)).border(1.dp, ConcatColors.line, shape)
+            .clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(ConcatColors.raised), contentAlignment = Alignment.Center) {
-                ConcatIcon(icon, tint = if (enabled) ConcatColors.accent else ConcatColors.fgDim, size = 18.dp)
-            }
-            Spacer(Modifier.weight(1f))
-            if (note != null) {
-                Text(note, style = ConcatType.badge, color = ConcatColors.fgDim,
-                    modifier = Modifier.clip(RoundedCornerShape(Radii.xs)).background(ConcatColors.raised).padding(horizontal = 5.dp, vertical = 2.dp))
-            }
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(ConcatColors.accentSoft), contentAlignment = Alignment.Center) {
+            ConcatIcon(icon, tint = ConcatColors.accent, size = 20.dp)
         }
-        Text(label, style = ConcatType.label, color = if (enabled) ConcatColors.fg else ConcatColors.fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = ConcatType.caption, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -530,12 +567,13 @@ private fun openedLabel(openedAt: Long): String {
 }
 
 @Composable
-private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Aspect) -> Unit) {
+private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Aspect, Int) -> Unit) {
     // A name of its own by default: a second "Untitled" would be refused as a folder that exists.
     val initial = stringResource(R.string.phoneProjects_defaultName, SimpleDateFormat("MMM d HH.mm", Locale.getDefault()).format(Date()))
     val untitled = stringResource(R.string.phoneProjects_untitled)
     var name by remember { mutableStateOf(initial) }
-    var aspect by remember { mutableStateOf(Aspect.Portrait) }
+    var aspect by remember { mutableStateOf(Aspect.entries.firstOrNull { it.name == AppSettings.newAspect } ?: Aspect.Portrait) }
+    var rate by remember { mutableStateOf(AppSettings.newRate) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ConcatColors.launchRaised,
@@ -548,10 +586,12 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Aspect) -
                         ChoiceChip(option.label, selected = aspect == option, onClick = { aspect = option })
                     }
                 }
-                Text("30 fps", style = ConcatType.caption, color = ConcatColors.fgDim)
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    for (option in listOf(24, 30, 60)) ChoiceChip("$option fps", selected = rate == option, onClick = { rate = option })
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onCreate(name.ifBlank { untitled }, aspect) }) { Text(stringResource(R.string.start_create)) } },
+        confirmButton = { TextButton(onClick = { onCreate(name.ifBlank { untitled }, aspect, rate) }) { Text(stringResource(R.string.start_create)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }

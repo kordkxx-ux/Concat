@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.roll-shake"
+name = "Roll Shake"
+kind = "effect"
+category = "Shake"
+order = 0
+intensity = "amount"
+description = "Rocks round its middle and settles, like a coin on a table."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "fr"
+min = 4
+max = 60
+step = 1
+default = 18
+
+[[param]]
+key = "times"
+label = "Rocks"
+min = 1
+max = 12
+step = 1
+default = 4
+
+[[param]]
+key = "zoom"
+label = "Zoom"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 20
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.02

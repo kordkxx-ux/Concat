@@ -4,10 +4,6 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
-import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -33,13 +29,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.concat.editor.BuildConfig
 import app.concat.editor.R
+import app.concat.editor.ai.Accounts
+import app.concat.editor.ai.ConnectDialog
+import app.concat.editor.ai.Provider
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.PackageInfo
 import app.concat.editor.api.SpeedPoint
@@ -56,13 +52,6 @@ import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,53 +62,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * The person's own Claude key: kept on this phone only, under a key of the
- * phone's keystore, sent to nobody but Anthropic's API, and never logged.
- */
-private object KeySafe {
-    private const val PREFS = "ai"
-    private const val HELD = "key"
-    private const val ALIAS = "overflow-ai"
-
-    private fun secret(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build(),
-            )
-        }.generateKey()
-    }
-
-    fun put(context: Context, key: String?) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        if (key.isNullOrBlank()) return prefs.remove(HELD).apply()
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secret()) }
-        val sealed = cipher.iv + cipher.doFinal(key.trim().toByteArray())
-        prefs.putString(HELD, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
-    }
-
-    fun get(context: Context): String? = try {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(HELD, null)?.let { held ->
-            val sealed = Base64.decode(held, Base64.NO_WRAP)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, sealed, 0, 12))
-            String(cipher.doFinal(sealed, 12, sealed.size - 12))
-        }
-    } catch (_: Exception) {
-        // Another phone's backup, or a keystore that was wiped: asked for again.
-        null
-    }
-}
-
-/** The models a request may go to: the quick, cheap one and the cleverer one. */
-private val MODELS = listOf("claude-haiku-5-5" to "Haiku 5.5", "claude-sonnet-5-6" to "Sonnet 5.6")
-
 data class AiUi(
-    val hasKey: Boolean = false,
-    val model: String = MODELS.first().first,
     val busy: Boolean = false,
     /** What it said it did. */
     val said: String? = null,
@@ -128,40 +71,21 @@ data class AiUi(
 
 /**
  * An edit asked for in words: the request and what is on the timeline go to
- * Claude, which answers with a list of the app's own actions, and only those
- * are done. It never sees the footage and never runs code.
+ * the service the person connected, which answers with a list of the app's
+ * own actions, and only those are done. It never sees the footage and never
+ * runs code.
  */
 class AiViewModel(application: Application) : AndroidViewModel(application) {
-    private val prefs = application.getSharedPreferences("ai", Context.MODE_PRIVATE)
-    private val _ui = MutableStateFlow(
-        AiUi(model = prefs.getString("model", null)?.takeIf { held -> MODELS.any { it.first == held } } ?: MODELS.first().first),
-    )
+    private val _ui = MutableStateFlow(AiUi())
     val ui: StateFlow<AiUi> = _ui
+    val accounts = Accounts.of(application)
     private var packages: List<PackageInfo> = emptyList()
 
     init {
-        viewModelScope.launch {
-            val has = BuildConfig.SMOKE || withContext(Dispatchers.IO) { KeySafe.get(application) != null }
-            _ui.update { it.copy(hasKey = has) }
-        }
+        viewModelScope.launch(Dispatchers.IO) { accounts.refresh() }
     }
 
     private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
-
-    fun setKey(key: String?) {
-        viewModelScope.launch {
-            val kept = withContext(Dispatchers.IO) {
-                runCatching { KeySafe.put(getApplication(), key) }
-                KeySafe.get(getApplication()) != null
-            }
-            _ui.update { it.copy(hasKey = kept, error = null, said = null) }
-        }
-    }
-
-    fun setModel(model: String) {
-        prefs.edit().putString("model", model).apply()
-        _ui.update { it.copy(model = model) }
-    }
 
     fun ask(request: String, beats: BeatsViewModel, editor: EditorViewModel) {
         if (_ui.value.busy || request.isBlank()) return
@@ -169,22 +93,21 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 if (packages.isEmpty()) packages = getApplication<Application>().concat.api.catalogue()
-                val key = withContext(Dispatchers.IO) { KeySafe.get(getApplication()) } ?: throw IOException(t(R.string.phoneAi_noKey))
-                val answer = withContext(Dispatchers.IO) { send(key, body(request, beats, editor)) }
-                val content = answer.optJSONArray("content")?.objects().orEmpty()
-                val call = content.firstOrNull { it.optString("type") == "tool_use" }?.optJSONObject("input")
-                val words = content.filter { it.optString("type") == "text" }.joinToString("\n") { it.optString("text") }.trim()
+                val question = "The project now: ${state(beats, editor)}\n\nThe request, to be carried out with the edit tool: ${request.trim().take(2000)}"
+                val told = systemWords()
+                val answer = withContext(Dispatchers.IO) { accounts.ask(told, question, "edit", "Carries out actions in the editor, in order.", INPUT) }
+                val call = answer.call
                 if (call == null) {
-                    _ui.update { it.copy(said = words.ifEmpty { t(R.string.phoneAi_nothing) }) }
+                    _ui.update { it.copy(said = answer.words.ifEmpty { t(R.string.phoneAi_nothing) }) }
                     return@launch
                 }
                 val done = perform(call.optJSONArray("actions")?.objects().orEmpty(), beats, editor)
-                val said = call.optString("say").ifBlank { words }
+                val said = call.optString("say").ifBlank { answer.words }
                 _ui.update { it.copy(said = if (done == 0 && said.isBlank()) t(R.string.phoneAi_nothing) else said.ifBlank { t(R.string.phoneAi_done) }) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                // The message only: a request holds the key.
+                // The kind only: a request holds the key.
                 Log.w("overflow-ai", "the request failed: ${error.javaClass.simpleName}")
                 _ui.update { it.copy(error = error.message ?: t(R.string.phoneJobs_didNotWork)) }
             } finally {
@@ -193,45 +116,13 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** One request to the Messages API; its answer, or an exception with words for the screen. */
-    private fun send(key: String, body: JSONObject): JSONObject {
-        val connection = URL("https://api.anthropic.com/v1/messages").openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 20_000
-            connection.readTimeout = 120_000
-            connection.doOutput = true
-            connection.setRequestProperty("content-type", "application/json")
-            connection.setRequestProperty("x-api-key", key)
-            connection.setRequestProperty("anthropic-version", "2023-06-01")
-            connection.outputStream.use { it.write(body.toString().toByteArray()) }
-            val code = connection.responseCode
-            val text = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code in 200..299) return JSONObject(text)
-            val why = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
-            throw IOException(
-                when (code) {
-                    401, 403 -> t(R.string.phoneAi_badKey)
-                    429 -> t(R.string.phoneAi_tooMany)
-                    else -> t(R.string.phoneAi_failed, code) + if (why.isEmpty()) "" else " $why"
-                },
-            )
-        } catch (_: java.net.UnknownHostException) {
-            throw IOException(t(R.string.phoneAi_offline))
-        } catch (_: java.net.SocketTimeoutException) {
-            throw IOException(t(R.string.phoneAi_offline))
-        } finally {
-            connection.disconnect()
-        }
-    }
-
     // -- what it is told --
 
-    private fun body(request: String, beats: BeatsViewModel, editor: EditorViewModel): JSONObject {
+    private fun state(beats: BeatsViewModel, editor: EditorViewModel): JSONObject {
         val view = editor.ui.value.view
         val now = beats.ui.value
         val selected = view?.clip(editor.ui.value.selected)
-        val state = JSONObject()
+        return JSONObject()
             .put("frame", "${view?.width}x${view?.height}")
             .put("seconds", view?.duration ?: 0.0)
             .put("videos", view?.clips.orEmpty().count { it.kind == ClipKind.Video })
@@ -239,9 +130,13 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
             .put("song", BeatsViewModel.songsOf(view).any { it.kind == ClipKind.Audio })
             .put("playhead", editor.ui.value.position)
             .put("selected", selected?.let { JSONObject().put("kind", it.kind.name).put("seconds", it.duration).put("speed", it.speed) } ?: JSONObject.NULL)
+            .put("effectsOnSelected", JSONArray(selected?.videoEffects?.map { it.id }.orEmpty()))
             .put("lastBeatEdit", now.style.toJson().put("length", now.length ?: JSONObject.NULL))
+    }
+
+    private fun systemWords(): String {
         fun named(kind: String) = packages.filter { it.kind == kind }.joinToString("; ") { "${it.id} (${it.name})" }
-        val system = buildString {
+        return buildString {
             append("You are the hands of OverFlow, a phone video editor for fast velocity, glitch and brainrot edits. ")
             append("Turn the person's request into the app's own actions with the edit tool: call it once, with every action in order. ")
             append("Do only what was asked. Pass a field only when it matters; a beat_edit keeps the current settings for what you leave out. ")
@@ -251,19 +146,12 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
             append("Hits: ").append(STYLE_HITS.joinToString()).append(".\nTransitions for beat_edit: ").append(STYLE_TRANSITIONS.joinToString()).append(".\nLooks: ").append(STYLE_LOOKS.joinToString()).append(".\n")
             append("Speed graphs: 1 fast to slow, 2 slow to fast, 3 fast-slow-fast (velocity), 4 slow-fast-slow, 5 even.\n\n")
             append("Every effect by id, for add_effect: ").append(named("effect")).append(".\n\n")
+            val library = Library.of(getApplication())
+            append("Presets by id, several effects at once, for add_preset: ").append(library.presets.joinToString("; ") { "${it.id} (${it.name}, ${it.category})" }).append(".\n\n")
+            append("cutout puts the character on a layer of its own; its cutout_look is one of: ").append(library.presets.filter { it.category == "Cutout" }.joinToString { it.id })
+            append("; behind is one of: ").append(CUTOUT_BEHIND.joinToString()).append(".\n\n")
             append("Every transition by id, for add_transition: ").append(named("transition")).append(".")
         }
-        return JSONObject()
-            .put("model", _ui.value.model)
-            .put("max_tokens", 8000)
-            .put("system", system)
-            .put("tools", JSONArray().put(TOOL))
-            .put(
-                "messages",
-                JSONArray().put(
-                    JSONObject().put("role", "user").put("content", "The project now: $state\n\nThe request, to be carried out with the edit tool: ${request.trim().take(2000)}"),
-                ),
-            )
     }
 
     // -- what it asked for --
@@ -292,6 +180,22 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                 "add_transition" -> {
                     val found = packages.firstOrNull { it.id == action.optString("id") && it.kind == "transition" } ?: continue
                     editor.addTransitions(found.id, found.name, (number("seconds") ?: 0.36).coerceIn(0.1, 2.0), all)
+                }
+                "add_preset" -> {
+                    val found = Library.of(getApplication()).presets.firstOrNull { it.id == action.optString("id") } ?: continue
+                    if (action.optBoolean("layer")) editor.addLayer(found.name, found.links()) else editor.addChain(found.name, found.links(), all)
+                }
+                "colour" -> {
+                    val params = JSONObject()
+                    for (name in listOf("exposure", "contrast", "saturation", "highlights", "shadows", "sharpen", "fade", "vignette")) {
+                        number(name)?.let { params.put(name, if (name == "exposure") it.coerceIn(-3.0, 3.0) else it.coerceIn(-100.0, 100.0)) }
+                    }
+                    number("warmth")?.let { params.put("temperature", 6500 - it.coerceIn(-100.0, 100.0) * WARMTH) }
+                    editor.addEffect("concat.adjust", t(R.string.phoneLibrary_colour), params.keys().asSequence().associateWith { params.getDouble(it) }, all)
+                }
+                "cutout" -> {
+                    val library = Library.of(getApplication())
+                    editor.separate(if (action.optString("subject") == "object") "object" else "person", cutoutLook(action.optString("cutout_look"), library), cutoutBehind(action.optString("behind")), all)
                 }
                 "clear_effects" -> editor.clearEffects(all)
                 "speed" -> editor.setSpeeds((number("value") ?: continue).coerceIn(0.1, 10.0), all)
@@ -336,11 +240,9 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         fun names(about: String) = JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", about)
         fun one(of: List<String>, about: String) = kind("string", about).put("enum", JSONArray(of))
 
-        val TOOL: JSONObject = JSONObject()
-            .put("name", "edit")
-            .put("description", "Carries out actions in the editor, in order.")
-            .put(
-                "input_schema",
+        const val WARMTH = 35.0
+
+        val INPUT: JSONObject =
                 JSONObject().put("type", "object").put("required", JSONArray(listOf("say", "actions"))).put(
                     "properties",
                     JSONObject()
@@ -352,8 +254,8 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                                 JSONObject().put("type", "object").put("required", JSONArray(listOf("do"))).put(
                                     "properties",
                                     JSONObject()
-                                        .put("do", one(listOf("beat_edit", "add_effect", "add_transition", "clear_effects", "speed", "time_remap", "reverse_remap", "reverse", "smooth_slow_motion"), "The action."))
-                                        .put("scope", one(listOf("selected", "all"), "Which clips, for add_effect, add_transition, clear_effects, speed and time_remap. all when left out."))
+                                        .put("do", one(listOf("beat_edit", "add_effect", "add_preset", "add_transition", "colour", "cutout", "clear_effects", "speed", "time_remap", "reverse_remap", "reverse", "smooth_slow_motion"), "The action."))
+                                        .put("scope", one(listOf("selected", "all"), "Which clips, for add_effect, add_preset, add_transition, colour, cutout, clear_effects, speed and time_remap. all when left out."))
                                         .put("style", kind("string", "beat_edit: a style's name to start from."))
                                         .put("pace", one(listOf("auto", "bar", "second", "beat", "half"), "beat_edit: how often the picture changes; half is twice a beat."))
                                         .put("velocity", kind("number", "beat_edit: how strong the speed ramps are, 0 to 100."))
@@ -367,7 +269,20 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                                         .put("calm_before_drop", kind("boolean", "beat_edit: fewer cuts and light hits before the drop."))
                                         .put("start_near_drop", kind("boolean", "beat_edit, with a length: start the song so the drop is in the edit."))
                                         .put("shuffle", kind("boolean", "beat_edit: pick other moments than last time."))
-                                        .put("id", kind("string", "add_effect and add_transition: the exact id."))
+                                        .put("id", kind("string", "add_effect, add_preset and add_transition: the exact id."))
+                                        .put("layer", kind("boolean", "add_preset: on a layer over everything instead of on the clips."))
+                                        .put("exposure", kind("number", "colour: -3 to 3."))
+                                        .put("contrast", kind("number", "colour: -100 to 100, as are saturation, highlights, shadows and warmth."))
+                                        .put("saturation", kind("number", "colour."))
+                                        .put("highlights", kind("number", "colour."))
+                                        .put("shadows", kind("number", "colour."))
+                                        .put("warmth", kind("number", "colour: plus is warmer."))
+                                        .put("sharpen", kind("number", "colour: 0 to 100, as are fade and vignette."))
+                                        .put("fade", kind("number", "colour."))
+                                        .put("vignette", kind("number", "colour."))
+                                        .put("subject", one(listOf("person", "object"), "cutout: what is cut out."))
+                                        .put("cutout_look", kind("string", "cutout: what the character wears."))
+                                        .put("behind", one(CUTOUT_BEHIND, "cutout: what is done to the background."))
                                         .put("amount", kind("number", "add_effect: how much, usually 0 to 100."))
                                         .put("seconds", kind("number", "add_transition: how long."))
                                         .put("value", kind("number", "speed: 1 is normal, 0.5 half."))
@@ -385,90 +300,67 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                                 ),
                             ),
                         ),
-                ),
-            )
+                )
     }
 }
 
-/** Asking for an edit in words, and the key that pays for it. */
+/** Asking for an edit in words, and who answers. The keys are Settings' to hold. */
 @Composable
 fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, editor: EditorViewModel, onClose: () -> Unit) {
     val ui by ai.ui.collectAsStateWithLifecycle()
     val beatsUi by beats.ui.collectAsStateWithLifecycle()
+    val accounts = ai.accounts
     var request by rememberSaveable { mutableStateOf("") }
-    // Never saved with the screen's state: it is a secret.
-    var key by remember { mutableStateOf("") }
-    var changing by remember { mutableStateOf(false) }
+    var connecting by remember { mutableStateOf<Provider?>(null) }
     ToolPanel(stringResource(R.string.phoneAi_title), onClose = onClose, onConfirm = onClose) {
-        if (!ui.hasKey || changing) {
-            PanelLabel(stringResource(R.string.phoneAi_keyNote))
+        if (accounts.connected.isEmpty()) {
+            PanelLabel(stringResource(R.string.phoneAi_connectNote))
+            for (one in Provider.entries) GhostButton(stringResource(R.string.phoneAi_connect, one.title), { connecting = one }, icon = ConcatIcons.Plus, modifier = Modifier.fillMaxWidth())
+        } else {
             OutlinedTextField(
-                value = key,
-                onValueChange = { key = it },
-                singleLine = true,
-                label = { Text(stringResource(R.string.phoneAi_key)) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                value = request,
+                onValueChange = { request = it },
+                placeholder = { Text(stringResource(R.string.phoneAi_example), style = ConcatType.body, color = ConcatColors.fgDim) },
+                textStyle = ConcatType.body.copy(color = ConcatColors.fg),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                minLines = 2,
+                maxLines = 5,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                AccentButton(stringResource(R.string.phoneAi_keepKey), {
-                    ai.setKey(key)
-                    key = ""
-                    changing = false
-                }, enabled = key.trim().length > 20, modifier = Modifier.weight(1f))
-                if (ui.hasKey) {
-                    GhostButton(stringResource(R.string.common_delete), {
-                        ai.setKey(null)
-                        key = ""
-                        changing = false
-                    })
-                    GhostButton(stringResource(R.string.common_cancel), {
-                        key = ""
-                        changing = false
-                    })
+            if (ui.busy || beatsUi.listening) {
+                PanelLabel(
+                    when {
+                        ui.busy -> stringResource(R.string.phoneAi_thinking, accounts.provider.title)
+                        beatsUi.stage.first == "watching" -> stringResource(R.string.phoneBeats_watching)
+                        else -> stringResource(R.string.beats_listening)
+                    },
+                )
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            } else {
+                AccentButton(
+                    stringResource(R.string.phoneAi_go),
+                    { ai.ask(request, beats, editor) },
+                    enabled = request.isNotBlank(),
+                    icon = ConcatIcons.Sparkle,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            ui.said?.let { Said(it) }
+            (ui.error ?: beatsUi.error)?.let { Text(it, style = ConcatType.label, color = ConcatColors.warn) }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                for (one in Provider.entries.filter { it in accounts.connected }) ChoiceChip(one.title, selected = accounts.provider == one, onClick = { accounts.choose(one) })
+                ChoiceChip("+", selected = false, onClick = { connecting = Provider.entries.firstOrNull { it !in accounts.connected } ?: accounts.provider })
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                val known = accounts.provider.models.map { it.first }
+                for (id in (known + accounts.model).filter { it.isNotEmpty() }.distinct()) {
+                    ChoiceChip(accounts.modelName(accounts.provider, id), selected = accounts.model == id, onClick = { accounts.chooseModel(accounts.provider, id) })
                 }
             }
-            return@ToolPanel
+            PanelLabel(stringResource(R.string.phoneAi_note))
         }
-        OutlinedTextField(
-            value = request,
-            onValueChange = { request = it },
-            placeholder = { Text(stringResource(R.string.phoneAi_example), style = ConcatType.body, color = ConcatColors.fgDim) },
-            textStyle = ConcatType.body.copy(color = ConcatColors.fg),
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            minLines = 2,
-            maxLines = 5,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (ui.busy || beatsUi.listening) {
-            PanelLabel(
-                stringResource(
-                    when {
-                        ui.busy -> R.string.phoneAi_thinking
-                        beatsUi.stage.first == "watching" -> R.string.phoneBeats_watching
-                        else -> R.string.beats_listening
-                    },
-                ),
-            )
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
-        } else {
-            AccentButton(
-                stringResource(R.string.phoneAi_go),
-                { ai.ask(request, beats, editor) },
-                enabled = request.isNotBlank(),
-                icon = ConcatIcons.Sparkle,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        ui.said?.let { Said(it) }
-        (ui.error ?: beatsUi.error)?.let { Text(it, style = ConcatType.label, color = ConcatColors.warn) }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            for ((id, name) in MODELS) ChoiceChip(name, selected = ui.model == id, onClick = { ai.setModel(id) })
-            ChoiceChip(stringResource(R.string.phoneAi_key), selected = false, onClick = { changing = true })
-        }
-        PanelLabel(stringResource(R.string.phoneAi_note))
     }
+    connecting?.let { one -> ConnectDialog(accounts, one, onDismiss = { connecting = null }) }
 }
 
 @Composable

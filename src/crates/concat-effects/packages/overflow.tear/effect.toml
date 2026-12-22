@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.tear"
+name = "Screen Tear"
+kind = "effect"
+category = "Glitch"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Two or three clean tears across the frame, each part slid its own way."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "tears"
+label = "Tears"
+min = 1
+max = 8
+step = 1
+default = 3
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "/s"
+min = 1
+max = 30
+step = 1
+default = 10
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[[param]]
+key = "settle"
+label = "Settle"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.1

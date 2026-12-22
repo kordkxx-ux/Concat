@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.god-rays"
+name = "God Rays"
+kind = "effect"
+category = "Light"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Shafts of light thrown out of the bright parts."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "threshold"
+label = "Threshold"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 38
+
+[[param]]
+key = "across"
+label = "Source X"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "down"
+label = "Source Y"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[[param]]
+key = "hue"
+label = "Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 40
+
+[[param]]
+key = "tint"
+label = "Colour Strength"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3

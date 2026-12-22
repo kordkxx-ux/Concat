@@ -54,9 +54,12 @@ import app.concat.editor.api.ClipKind
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.ProjectView
 import app.concat.editor.api.errorMessage
+import app.concat.editor.api.objects
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.ui.components.AccentButton
+import app.concat.editor.api.ParamInfo
+import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
@@ -118,7 +121,18 @@ data class BeatsUi(
  */
 class BeatsViewModel(application: Application, private val path: String) : AndroidViewModel(application) {
     private val api = application.concat.api
-    private val _ui = MutableStateFlow(BeatsUi(own = StyleStore.own(application)))
+    private val _ui = MutableStateFlow(
+        StyleStore.own(application).let { own ->
+            BeatsUi(
+                own = own,
+                // Where Settings say an edit starts.
+                style = (STYLES + own).firstOrNull { it.name == AppSettings.beatStyle } ?: STYLES.first(),
+                length = AppSettings.beatLength.takeIf { it > 0 }?.toDouble(),
+                smart = AppSettings.beatSmart,
+                fill = AppSettings.beatFill,
+            )
+        },
+    )
     val ui: StateFlow<BeatsUi> = _ui
     private val tracker = JobTracker("beats", ::handle)
 
@@ -132,7 +146,7 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
     private var last: ProjectView? = null
     private var seed = 0
 
-    private class Pending(val clip: Clip, val editor: EditorViewModel, val shuffle: Boolean, val key: String)
+    private class Pending(val key: String, val then: (Heard) -> Unit)
 
     init {
         viewModelScope.launch { api.rawEvents.collect { tracker.offer(it) } }
@@ -188,14 +202,34 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
 
     /** Makes the edit, hearing the song first when it has not been; [shuffle] deals the moments out again. */
     fun make(clip: Clip, editor: EditorViewModel, shuffle: Boolean) {
+        whenHeard(clip, editor, _ui.value.smart) { lay(clip, editor, shuffle, it) }
+    }
+
+    /** One knob of the clip's effect made to jump on every beat of the song: its own value between them, or a third of it when that is already high. */
+    fun pulse(editor: EditorViewModel, clipId: String, entry: Int, knob: ParamInfo) {
+        val view = editor.ui.value.view
+        val song = songOf(view) ?: return editor.say(t(R.string.phoneBeats_needSong))
+        val held = view?.clip(clipId)?.videoEffects?.getOrNull(entry)?.params?.get(knob.key) ?: knob.default
+        val span = knob.max - knob.min
+        val high = held - knob.min > span * 0.4
+        val rest = if (high) knob.min + (held - knob.min) * 0.3 else held
+        val peak = if (high) held else knob.min + span * 0.75
+        editor.say(t(R.string.beats_listening))
+        whenHeard(song, editor, smart = false) { heard ->
+            val times = heard.beats.objects().map { song.start + (it.optDouble("time") - song.sourceStart) / song.speed.coerceAtLeast(1e-3) }
+            editor.pulse(clipId, entry, knob.key, rest, peak, times)
+        }
+    }
+
+    /** Does [then] with the song's beats, hearing it first when it has not been. */
+    private fun whenHeard(clip: Clip, editor: EditorViewModel, smart: Boolean, then: (Heard) -> Unit) {
         if (_ui.value.listening) return
         _ui.update { it.copy(error = null) }
-        val smart = _ui.value.smart
         val videos = editor.ui.value.view?.clips.orEmpty().filter { it.kind == ClipKind.Video }.map { it.mediaId }.distinct().sorted()
         val key = clip.mediaId + if (smart) videos.joinToString("|", "|") else ""
         val known = heard[key]
-        if (known != null) return lay(clip, editor, shuffle, known)
-        pending = Pending(clip, editor, shuffle, key)
+        if (known != null) return then(known)
+        pending = Pending(key, then)
         _ui.update { it.copy(listening = true, stage = "listening" to 0f) }
         tracker.expect()
         viewModelScope.launch {
@@ -223,7 +257,7 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
                 _ui.update { it.copy(listening = false, tempo = found.tempo, error = if (none) t(R.string.beats_none) else null) }
                 if (none || wanted == null) return
                 heard[wanted.key] = found
-                lay(wanted.clip, wanted.editor, wanted.shuffle, found)
+                wanted.then(found)
             }
             "beats.failed" -> {
                 tracker.stop()

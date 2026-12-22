@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.hologram"
+name = "Hologram"
+kind = "effect"
+category = "Glitch"
+order = 0
+intensity = "amount"
+description = "A projection in the air: tinted, lined, flickering, slipping sideways."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "hue"
+label = "Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 190
+
+[[param]]
+key = "lines"
+label = "Lines"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "slip"
+label = "Slip"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "glow"
+label = "Glow"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3

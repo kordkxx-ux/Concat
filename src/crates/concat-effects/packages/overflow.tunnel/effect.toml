@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.tunnel"
+name = "Tunnel"
+kind = "effect"
+category = "Distort"
+order = 0
+intensity = "amount"
+description = "The picture rolled into a tunnel you fly down."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "/s"
+min = 1
+max = 8
+step = 1
+default = 1
+
+[[param]]
+key = "twist"
+label = "Twist"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[[param]]
+key = "depth"
+label = "Depth"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3

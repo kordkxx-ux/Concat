@@ -28,6 +28,7 @@
 //! once and the job reports through the [`EventSink`] the API was made
 //! with, from that thread, which is why the sink must be `Send + Sync`.
 
+mod apart;
 mod beats;
 #[cfg(feature = "schema")]
 mod contract;
@@ -557,6 +558,18 @@ impl Api {
             } => {
                 view(self.boomerang(&path, &clip_id, &file, source_start, covered, &out, &back)?)
             }
+            Request::CutoutPrepare { path } => Ok(Reply::Started(self.prepare_cutouts(&path)?)),
+            Request::CutoutCancel { job } => {
+                self.cancel_cutouts(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::ClipsSeparate {
+                path,
+                clip_ids,
+                subject,
+                front,
+                back,
+            } => view(self.separate(&path, &clip_ids, subject, &front, &back)?),
             Request::ClipsSmooth { path, clip_id } => {
                 Ok(Reply::Started(self.smooth(&path, &clip_id)?))
             }

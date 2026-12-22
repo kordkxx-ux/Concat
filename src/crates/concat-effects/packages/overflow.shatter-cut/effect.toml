@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.shatter-cut"
+name = "Shatter Cut"
+kind = "transition"
+category = "Distort"
+shelves = ["Featured"]
+order = 0
+description = "The old shot breaks like glass and the shards fly off the new one."
+
+[[param]]
+key = "shards"
+label = "Shards"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "spin"
+label = "Spin"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

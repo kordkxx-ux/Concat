@@ -342,6 +342,40 @@ pub enum Request {
         #[serde(default)]
         watch: bool,
     },
+    /// Finds the masks the active timeline's cutouts are missing, as a job,
+    /// so the preview cuts them out now and not only the export:
+    /// [`Event::CutoutProgress`] as it goes, ending in
+    /// [`Event::CutoutDone`] or [`Event::CutoutFailed`]. Nothing is changed.
+    #[serde(rename = "cutout.prepare")]
+    CutoutPrepare {
+        /// The project folder.
+        path: String,
+    },
+    /// Stops the cutout job after the frame in hand.
+    #[serde(rename = "cutout.cancel")]
+    CutoutCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// Sets the subjects of clips apart from what is behind them, in one
+    /// undo step: a silent copy of each, cut out, on a track above, with
+    /// effects of its own, and others for the clip under it.
+    #[serde(rename = "clips.separate")]
+    ClipsSeparate {
+        /// The project folder.
+        path: String,
+        /// The clips.
+        clip_ids: Vec<String>,
+        /// What is cut out.
+        #[serde(default)]
+        subject: crate::wire::Subject,
+        /// What goes on the copy.
+        #[serde(default)]
+        front: Vec<PlanEffect>,
+        /// What goes on the clip under it.
+        #[serde(default)]
+        back: Vec<PlanEffect>,
+    },
     /// Writes the span a clip shows once more with the frames between its
     /// frames, for slow motion that moves instead of stepping, as a job:
     /// [`Event::SmoothProgress`] as it goes, ending in
@@ -1562,6 +1596,24 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         drop: Option<f64>,
     },
+    /// Every mask the timeline's cutouts need is found. The job is over.
+    #[serde(rename = "cutout.done")]
+    CutoutDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+    },
+    /// The masks could not be found. The job is over.
+    #[serde(rename = "cutout.failed")]
+    CutoutFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// A smoothing moved on.
     #[serde(rename = "smooth.progress")]
     SmoothProgress {
@@ -1745,6 +1797,8 @@ impl Event {
     pub fn job(&self) -> &str {
         match self {
             Event::CutoutProgress { job, .. }
+            | Event::CutoutDone { job, .. }
+            | Event::CutoutFailed { job, .. }
             | Event::StabilizeProgress { job, .. }
             | Event::ExportProgress { job, .. }
             | Event::ExportDone { job, .. }

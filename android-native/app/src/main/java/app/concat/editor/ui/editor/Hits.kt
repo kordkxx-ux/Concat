@@ -4,9 +4,10 @@
 package app.concat.editor.ui.editor
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,14 +38,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.R
 import app.concat.editor.api.ClipKind
+import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
@@ -53,6 +56,7 @@ import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** A one-tap look: a package, and its knobs besides the strength. */
@@ -83,9 +87,9 @@ val HITS: List<Hit> = listOf(
     Hit("overflow.edit-sharp", "4K Sharp", onCuts = false),
 )
 
-/** The effects' pictures, bundled under assets/cards. */
+/** The effects' pictures, bundled under assets/cards: one square, or the frames of a moving one side by side. */
 private object Cards {
-    private val held = LruCache<String, ImageBitmap>(160)
+    private val held = LruCache<String, ImageBitmap>(140)
     private var names: Set<String>? = null
 
     fun load(context: Context, id: String): ImageBitmap? {
@@ -93,7 +97,27 @@ private object Cards {
         val all = names ?: context.assets.list("cards").orEmpty().toSet().also { names = it }
         val file = "$id.webp"
         if (file !in all) return null
-        return context.assets.open("cards/$file").use { BitmapFactory.decodeStream(it) }?.asImageBitmap()?.also { held.put(id, it) }
+        // Half the memory of a full picture, and no eye tells them apart at this size.
+        val how = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+        return context.assets.open("cards/$file").use { BitmapFactory.decodeStream(it, null, how) }?.asImageBitmap()?.also { held.put(id, it) }
+    }
+}
+
+/** Which frame the moving pictures show: read as they are drawn, so only the drawing is done again. */
+private object Reel {
+    var frame by mutableIntStateOf(0)
+}
+
+/** Keeps the moving pictures moving while the page it is on is up. */
+@Composable
+fun ReelClock() {
+    val moving = AppSettings.movingCards
+    LaunchedEffect(moving) {
+        Reel.frame = 0
+        while (moving) {
+            delay(90)
+            Reel.frame += 1
+        }
     }
 }
 
@@ -105,7 +129,21 @@ fun PackagePicture(id: String, name: String, modifier: Modifier = Modifier) {
     LaunchedEffect(id) { picture = withContext(Dispatchers.IO) { runCatching { Cards.load(context, id) }.getOrNull() } }
     val shown = picture
     if (shown != null) {
-        Image(shown, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+        Canvas(modifier) {
+            val side = shown.height
+            val frames = (shown.width / side).coerceAtLeast(1)
+            val frame = if (frames > 1) Reel.frame % frames else 0
+            // The square cropped to the box it is given.
+            val wide = size.width >= size.height
+            val w = if (wide) side else (side * size.width / size.height).toInt().coerceAtLeast(1)
+            val h = if (wide) (side * size.height / size.width).toInt().coerceAtLeast(1) else side
+            drawImage(
+                shown,
+                srcOffset = IntOffset(frame * side + (side - w) / 2, (side - h) / 2),
+                srcSize = IntSize(w, h),
+                dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+            )
+        }
     } else {
         val hue = 210f + (id.hashCode() and 0xff) * 120f / 256f
         Box(

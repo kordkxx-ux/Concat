@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.film-cut"
+name = "Film Roll"
+kind = "transition"
+category = "Slide"
+order = 0
+description = "The shots run past like frames of film, blurred, and stop on the new one."
+
+[[param]]
+key = "frames"
+label = "Frames"
+min = 1
+max = 8
+step = 1
+default = 3
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "gap"
+label = "Frame Gap"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

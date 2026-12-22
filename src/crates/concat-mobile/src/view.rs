@@ -283,6 +283,12 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     );
 
     let picture = &item.picture;
+    if let Some(cutout) = &picture.cutout {
+        put(
+            "cutout",
+            json!({"subject": format!("{:?}", cutout.subject).to_lowercase()}),
+        );
+    }
     put("scale", json!(picture.scale.value));
     put("offsetX", json!(picture.offset_x.value));
     put("offsetY", json!(picture.offset_y.value));

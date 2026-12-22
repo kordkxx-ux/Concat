@@ -339,6 +339,13 @@ doing="on start"
 deadline=$((SECONDS + wait_secs))
 while [ "$SECONDS" -lt "$deadline" ]; do
   sleep 2
+  # A screen the app says is up, pictured once.
+  if [ -n "$export_clip" ]; then
+    while IFS= read -r shot; do
+      [ -n "$shot" ] && [ ! -e "$out/shot-$shot.png" ] || continue
+      adb exec-out screencap -p < /dev/null > "$out/shot-$shot.png" 2>/dev/null || rm -f "$out/shot-$shot.png"
+    done < <(sed -n 's/.*smoke: shot: \([A-Za-z.]*\).*/\1/p' "$logcat_file" | tail -n 1)
+  fi
   app_pids
   found=$(fatal_lines)
   if [ -n "$found" ]; then

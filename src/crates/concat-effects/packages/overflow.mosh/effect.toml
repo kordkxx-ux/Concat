@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.mosh"
+name = "Datamosh"
+kind = "effect"
+category = "Glitch"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Blocks of the picture smear on along a motion that is no longer theirs, as when a video loses its key frames."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "size"
+label = "Block Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "drift"
+label = "Drift"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "/s"
+min = 1
+max = 24
+step = 1
+default = 6
+
+[[param]]
+key = "keep"
+label = "Clean Blocks"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "settle"
+label = "Settle"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.2

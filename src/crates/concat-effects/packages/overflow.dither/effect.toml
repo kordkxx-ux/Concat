@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.dither"
+name = "Dither"
+kind = "effect"
+category = "Retro"
+order = 0
+intensity = "amount"
+description = "A few colours and a pattern of dots, as an old handheld drew."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "size"
+label = "Pixel Size"
+unit = "px"
+min = 1
+max = 20
+step = 1
+default = 4
+
+[[param]]
+key = "levels"
+label = "Shades"
+min = 2
+max = 8
+step = 1
+default = 3
+
+[[param]]
+key = "colour"
+label = "Colour"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "hue"
+label = "Tint"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 100
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3

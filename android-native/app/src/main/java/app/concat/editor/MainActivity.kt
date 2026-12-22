@@ -10,16 +10,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.concat.editor.engine.Wakefulness
+import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.EngineFailedScreen
 import app.concat.editor.ui.editor.EditorScreen
 import app.concat.editor.ui.projects.ProjectsScreen
@@ -42,6 +49,7 @@ class MainActivity : ComponentActivity() {
         // For a run driven over adb: --es open <project folder> [--es tool captions|speech]
         val opening = intent.getStringExtra("open")
         val openingTool = intent.getStringExtra("tool")
+        AppSettings.load(applicationContext)
         val failure = concat.engineFailure
         if (failure != null) {
             setContent { ConcatTheme { EngineFailedScreen(failure) } }
@@ -62,23 +70,42 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             ConcatTheme {
+                // Buzzes only for those who want them.
+                val buzz = LocalHapticFeedback.current
+                val haptics = remember(buzz) {
+                    object : HapticFeedback {
+                        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                            if (AppSettings.haptics) buzz.performHapticFeedback(hapticFeedbackType)
+                        }
+                    }
+                }
+                CompositionLocalProvider(LocalHapticFeedback provides haptics) {
                 var open by rememberSaveable { mutableStateOf(opening) }
                 var tool by rememberSaveable { mutableStateOf(openingTool) }
                 // A new editor each time a project opens, even the same one again.
                 var session by rememberSaveable { mutableIntStateOf(0) }
                 var settings by rememberSaveable { mutableStateOf(false) }
+                var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
                 if (BuildConfig.SMOKE) {
                     LaunchedEffect(Unit) {
                         Smoke.show.collect { shown ->
                             session += 1
                             tool = shown?.second
-                            open = shown?.first
+                            // A screen outside the editor is shown with no project.
+                            settingsPage = shown?.second?.takeIf { it.startsWith("settings") }?.substringAfter('.', "")
+                            settings = settingsPage != null
+                            open = shown?.first?.ifEmpty { null }
                         }
                     }
                 }
                 val path = open
                 if (path == null && settings) {
-                    SettingsScreen(onBack = { settings = false })
+                    key(settingsPage) {
+                        SettingsScreen(onBack = {
+                            settings = false
+                            settingsPage = null
+                        }, start = settingsPage)
+                    }
                 } else if (path == null) {
                     ProjectsScreen(
                         onOpen = { project, startTool ->
@@ -93,6 +120,7 @@ class MainActivity : ComponentActivity() {
                         open = null
                         tool = null
                     }, startTool = tool)
+                }
                 }
             }
         }

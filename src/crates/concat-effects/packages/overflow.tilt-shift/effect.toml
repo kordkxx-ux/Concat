@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.tilt-shift"
+name = "Focus Blur"
+kind = "effect"
+category = "Blur"
+order = 0
+intensity = "amount"
+description = "Sharp where you point it, soft everywhere else."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "size"
+label = "Sharp Area"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "across"
+label = "Focus X"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "down"
+label = "Focus Y"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "shape"
+label = "Shape"
+type = "enum"
+values = [0, 1]
+labels = ["Round", "Band"]
+default = 0
+min = 0
+max = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3

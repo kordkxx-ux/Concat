@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.prism"
+name = "Prism Lens"
+kind = "effect"
+category = "Blur"
+order = 0
+intensity = "amount"
+description = "Split into ghosts round the edge, as through cut glass."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "ghosts"
+label = "Ghosts"
+min = 2
+max = 10
+step = 1
+default = 5
+
+[[param]]
+key = "spread"
+label = "Spread"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "spin"
+label = "Spin"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 20
+
+[[param]]
+key = "clear"
+label = "Clear Middle"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3

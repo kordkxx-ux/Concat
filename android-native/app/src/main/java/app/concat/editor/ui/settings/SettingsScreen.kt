@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -60,6 +59,44 @@ import app.concat.editor.models.sizeLabel
 import app.concat.editor.ui.Palette
 import app.concat.editor.ui.editor.ModelFacts
 import app.concat.editor.ui.icons.ConcatIcons
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import app.concat.editor.ai.Accounts
+import app.concat.editor.ai.ConnectDialog
+import app.concat.editor.ai.Provider
+import app.concat.editor.export.EXPORT_RATES
+import app.concat.editor.export.EXPORT_SIDES
+import app.concat.editor.export.ExportChoice
+import app.concat.editor.export.ExportQuality
+import app.concat.editor.settings.AppSettings
+import app.concat.editor.ui.components.ChoiceChip
+import app.concat.editor.ui.components.ConcatIcon
+import app.concat.editor.ui.components.GhostButton
+import app.concat.editor.ui.components.IconAction
+import app.concat.editor.ui.editor.STYLES
+import app.concat.editor.ui.editor.StyleStore
+import app.concat.editor.ui.editor.orderedTools
+import app.concat.editor.ui.projects.Aspect
+import app.concat.editor.ui.theme.COLOUR_THEMES
+import app.concat.editor.ui.theme.ConcatColors
+import app.concat.editor.ui.theme.ConcatType
+import app.concat.editor.ui.theme.Glow
+import app.concat.editor.ui.theme.nightLights
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,75 +121,75 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 }
 
-/**
- * Settings: the speech models (download, delete) and what this build is.
- * There is no log to share: the API offers none, so the engine's lines go
- * to logcat only.
- */
-@Composable
-fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
-    val models by model.models.state.collectAsStateWithLifecycle()
-    val version by model.version.collectAsStateWithLifecycle()
-    var deleting by remember { mutableStateOf<ModelInfo?>(null) }
-    LaunchedEffect(Unit) { model.load() }
-    BackHandler(onBack = onBack)
+/** Settings' pages: the first lists the others. */
+private enum class Page(val title: Int, val icon: ImageVector) {
+    Root(R.string.common_settings, ConcatIcons.Settings),
+    Ai(R.string.phoneSettings_ai, ConcatIcons.Sparkle),
+    Look(R.string.phoneSettings_look, ConcatIcons.Brush),
+    Editing(R.string.phoneSettings_editing, ConcatIcons.Wand),
+    Tools(R.string.phoneSettings_tools, ConcatIcons.Rows),
+    Export(R.string.common_export, ConcatIcons.Export),
+    Models(R.string.phoneSettings_models, ConcatIcons.Mic),
+    About(R.string.settings_about, ConcatIcons.Info),
+}
 
-    Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(ConcatIcons.ChevronLeft, contentDescription = stringResource(R.string.phoneCommon_back), tint = Palette.text)
-            }
-            Text(stringResource(R.string.common_settings), color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+/** Settings: a page for each thing that can be set, what it is set to in a line under its name. */
+@Composable
+fun SettingsScreen(onBack: () -> Unit, start: String? = null, model: SettingsViewModel = viewModel()) {
+    val models by model.models.state.collectAsStateWithLifecycle()
+    var page by rememberSaveable { mutableStateOf(Page.entries.firstOrNull { it.name == start } ?: Page.Root) }
+    var deleting by remember { mutableStateOf<ModelInfo?>(null) }
+    val accounts = Accounts.of(LocalContext.current)
+    LaunchedEffect(Unit) {
+        model.load()
+        withContext(Dispatchers.IO) { accounts.refresh() }
+    }
+    fun back() {
+        if (page == Page.Root) onBack() else page = Page.Root
+    }
+    BackHandler(onBack = ::back)
+
+    Column(Modifier.fillMaxSize().nightLights().safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconAction(ConcatIcons.ChevronLeft, stringResource(R.string.phoneCommon_back), ::back)
+            Text(stringResource(page.title), style = ConcatType.title.copy(fontSize = 20.sp), color = ConcatColors.fg)
         }
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item { Heading(stringResource(R.string.settings_language)) }
-            item { LanguageRow() }
-            item { Heading(stringResource(R.string.phoneSettings_captionsModels)) }
-            items(models.info.transcribers, key = { "t-${it.id}" }) { info ->
-                ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
-            }
-            item { Heading(stringResource(R.string.phoneSettings_readAloudModels)) }
-            items(models.info.speech, key = { "s-${it.id}" }) { info ->
-                ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
-            }
-            if (!models.loaded) item { Text(stringResource(R.string.phoneCommon_loading), color = Palette.muted, fontSize = 12.sp) }
-            item { Heading(stringResource(R.string.settings_about)) }
-            item {
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    About(stringResource(R.string.phoneSettings_app), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    // What the AGPL asks of a changed copy: whose work it is, and where its source is.
-                    Text("A modified version of Concat by Jareer Abdullah, AGPL-3.0. Source: github.com/kordkxx-ux/Concat", color = Palette.muted, fontSize = 12.sp)
-                    // What a bug report needs, kept off the screen: copied whole.
-                    val context = LocalContext.current
-                    var copied by remember { mutableStateOf(false) }
-                    TextButton(onClick = {
-                        val details = listOf(
-                            "OverFlow ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                            "Engine ${version?.concat ?: "?"}, API ${version?.apiVersion ?: "?"}" + if (model.fake) ", in memory" else "",
-                            "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
-                            "ABI ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?"}",
-                        ).joinToString("\n")
-                        context.getSystemService(android.content.ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("OverFlow", details))
-                        copied = true
-                    }) {
-                        Text(stringResource(if (copied) R.string.phoneSettings_copied else R.string.phoneSettings_copyDetails))
+            when (page) {
+                Page.Root -> {
+                    item {
+                        Group {
+                            for ((i, one) in listOf(Page.Ai, Page.Look, Page.Editing, Page.Tools, Page.Export, Page.Models, Page.About).withIndex()) {
+                                if (i > 0) Rule()
+                                PageRow(one.icon, stringResource(one.title), summary(one, accounts)) { page = one }
+                            }
+                        }
                     }
                 }
-            }
-            item {
-                val context = LocalContext.current
-                var noLog by remember { mutableStateOf(false) }
-                OutlinedButton(onClick = { noLog = !shareLatestLog(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.phoneSettings_shareLog))
+                Page.Ai -> {
+                    item { Note(stringResource(R.string.phoneAi_connectNote)) }
+                    items(Provider.entries.toList(), key = { it.id }) { AccountCard(accounts, it) }
                 }
-                if (noLog) Text(stringResource(R.string.phoneSettings_noLog), color = Palette.muted, fontSize = 12.sp)
+                Page.Look -> item { LookPage() }
+                Page.Editing -> item { EditingPage() }
+                Page.Tools -> item { ToolsPage() }
+                Page.Export -> item { ExportPage() }
+                Page.Models -> {
+                    item { Heading(stringResource(R.string.phoneSettings_captionsModels)) }
+                    items(models.info.transcribers, key = { "t-${it.id}" }) { info ->
+                        ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
+                    }
+                    item { Heading(stringResource(R.string.phoneSettings_readAloudModels)) }
+                    items(models.info.speech, key = { "s-${it.id}" }) { info ->
+                        ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
+                    }
+                    if (!models.loaded) item { Text(stringResource(R.string.phoneCommon_loading), color = Palette.muted, fontSize = 12.sp) }
+                }
+                Page.About -> item { AboutPage(model) }
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -180,6 +217,240 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     }
 }
 
+@Composable
+private fun summary(page: Page, accounts: Accounts): String = when (page) {
+    Page.Ai -> accounts.connected.joinToString { it.title }.ifEmpty { stringResource(R.string.phoneSettings_nothingConnected) }
+    Page.Look -> COLOUR_THEMES.firstOrNull { it.id == AppSettings.theme }?.name.orEmpty()
+    Page.Editing -> "${AppSettings.newRate} fps, ${AppSettings.beatStyle}"
+    Page.Tools -> stringResource(R.string.phoneSettings_toolsNote)
+    Page.Export -> LocalContext.current.concat.exports.lastChoice.let { choice -> "${EXPORT_SIDES.firstOrNull { it.first == choice.shortSide }?.second ?: choice.shortSide}, ${choice.fps?.let { "$it fps" } ?: stringResource(R.string.export_asTheTimeline)}" }
+    Page.Models -> stringResource(R.string.phoneSettings_modelsNote)
+    else -> "OverFlow ${BuildConfig.VERSION_NAME}"
+}
+
+@Composable
+private fun Group(content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).background(ConcatColors.panel.copy(alpha = 0.86f)).border(1.dp, ConcatColors.line, shape), content = content)
+}
+
+@Composable
+private fun Rule() = Box(Modifier.fillMaxWidth().padding(start = 62.dp).height(1.dp).background(ConcatColors.line))
+
+@Composable
+private fun Note(text: String) = Text(text, style = ConcatType.label, color = ConcatColors.fgMuted)
+
+@Composable
+private fun PageRow(icon: ImageVector, title: String, note: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(Glow.button), contentAlignment = Alignment.Center) { ConcatIcon(icon, tint = Color.White, size = 20.dp) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = ConcatType.heading, color = ConcatColors.fg)
+            Text(note, style = ConcatType.caption, color = ConcatColors.fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        ConcatIcon(ConcatIcons.ChevronRight, tint = ConcatColors.fgDim, size = 18.dp)
+    }
+}
+
+/** A switch with its name and what it does. */
+@Composable
+private fun SwitchRow(title: String, note: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = ConcatType.heading, color = ConcatColors.fg)
+            if (note != null) Text(note, style = ConcatType.caption, color = ConcatColors.fgDim)
+        }
+        Switch(checked = on, onCheckedChange = onChange)
+    }
+}
+
+/** One of a few, as chips under a name. */
+@Composable
+private fun <T> PickRow(title: String, options: List<T>, picked: T, label: @Composable (T) -> String, onPick: (T) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = ConcatType.heading, color = ConcatColors.fg)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (option in options) ChoiceChip(label(option), picked == option, { onPick(option) })
+        }
+    }
+}
+
+/** A service: connected or not, its model, and its key put in, tried or taken off. */
+@Composable
+private fun AccountCard(accounts: Accounts, provider: Provider) {
+    var connecting by remember { mutableStateOf(false) }
+    val on = provider in accounts.connected
+    val answers = on && accounts.provider == provider
+    Group {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Glow.button else SolidColor(ConcatColors.raised)),
+                contentAlignment = Alignment.Center,
+            ) { Text(provider.title.take(1), style = ConcatType.title, color = Color.White) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(provider.title, style = ConcatType.heading, color = ConcatColors.fg)
+                Text(
+                    stringResource(
+                        when {
+                            answers -> R.string.phoneAi_answers
+                            on -> R.string.phoneAi_connected
+                            provider == Provider.Other -> R.string.phoneAi_otherNote
+                            else -> R.string.phoneAi_notConnected
+                        },
+                    ),
+                    style = ConcatType.caption, color = if (on) ConcatColors.green else ConcatColors.fgDim,
+                )
+            }
+            GhostButton(stringResource(if (on) R.string.phoneEditor_change else R.string.phoneAi_connectShort), { connecting = true }, height = 34.dp)
+        }
+        if (on) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!answers) ChoiceChip(stringResource(R.string.phoneAi_use), false, { accounts.choose(provider) })
+                val held = accounts.picked[provider].orEmpty()
+                val names = (provider.models.map { it.first } + held + accounts.offered[provider].orEmpty()).filter { it.isNotEmpty() }.distinct()
+                for (id in names.take(40)) ChoiceChip(accounts.modelName(provider, id), held == id, { accounts.chooseModel(provider, id) })
+            }
+        }
+    }
+    if (connecting) ConnectDialog(accounts, provider, onDismiss = { connecting = false })
+}
+
+@Composable
+private fun LookPage() {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Group {
+            Text(stringResource(R.string.phoneSettings_theme), style = ConcatType.heading, color = ConcatColors.fg, modifier = Modifier.padding(start = 14.dp, top = 12.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (one in COLOUR_THEMES) {
+                    val on = AppSettings.theme == one.id
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { AppSettings.theme = one.id }) {
+                        Box(
+                            Modifier.size(54.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(one.first, one.second)))
+                                .border(if (on) 3.dp else 1.dp, if (on) ConcatColors.fgHot else ConcatColors.line, RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) { Box(Modifier.size(18.dp).clip(CircleShape).background(one.accent)) }
+                        Spacer(Modifier.height(4.dp))
+                        Text(one.name, style = ConcatType.caption, color = if (on) ConcatColors.accent else ConcatColors.fgMuted)
+                    }
+                }
+            }
+        }
+        LanguageRow()
+        Group {
+            SwitchRow(stringResource(R.string.phoneSettings_moving), stringResource(R.string.phoneSettings_movingNote), AppSettings.movingCards) { AppSettings.movingCards = it }
+            Rule()
+            SwitchRow(stringResource(R.string.phoneSettings_large), null, AppSettings.largeCards) { AppSettings.largeCards = it }
+            Rule()
+            SwitchRow(stringResource(R.string.phoneSettings_haptics), null, AppSettings.haptics) { AppSettings.haptics = it }
+        }
+    }
+}
+
+@Composable
+private fun EditingPage() {
+    val own = StyleStore.own(LocalContext.current).map { it.name }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Group {
+            PickRow(stringResource(R.string.phoneSettings_newAspect), Aspect.entries, Aspect.entries.firstOrNull { it.name == AppSettings.newAspect } ?: Aspect.Portrait, { it.label }) { AppSettings.newAspect = it.name }
+            PickRow(stringResource(R.string.phoneSettings_newRate), listOf(24, 25, 30, 50, 60), AppSettings.newRate, { "$it" }) { AppSettings.newRate = it }
+            PickRow(stringResource(R.string.phonePreview_quality), listOf(1, 2, 3, 4), AppSettings.quality, { if (it == 1) "Full" else "1/$it" }) { AppSettings.quality = it }
+        }
+        Heading(stringResource(R.string.beats_title))
+        Group {
+            PickRow(stringResource(R.string.phoneSettings_style), STYLES.map { it.name } + own, AppSettings.beatStyle, { it }) { AppSettings.beatStyle = it }
+            val whole = stringResource(R.string.phoneBeats_wholeSong)
+            PickRow(stringResource(R.string.phoneBeats_length), listOf(0, 10, 15, 20, 30), AppSettings.beatLength, { if (it == 0) whole else "$it s" }) { AppSettings.beatLength = it }
+            SwitchRow(stringResource(R.string.phoneBeats_smart), null, AppSettings.beatSmart) { AppSettings.beatSmart = it }
+            SwitchRow(stringResource(R.string.phoneBeats_fill), null, AppSettings.beatFill) { AppSettings.beatFill = it }
+        }
+    }
+}
+
+/** The main menu's tools: their order, and which are there at all. */
+@Composable
+private fun ToolsPage() {
+    val order = orderedTools(AppSettings.toolOrder)
+    fun move(from: Int, to: Int) {
+        if (to !in order.indices) return
+        AppSettings.toolOrder = order.map { it.id }.toMutableList().apply { add(to, removeAt(from)) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Note(stringResource(R.string.phoneSettings_toolsAbout))
+        Group {
+            for ((i, tool) in order.withIndex()) {
+                if (i > 0) Rule()
+                val shown = tool.id !in AppSettings.toolsHidden
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ConcatIcon(tool.icon, tint = if (shown) ConcatColors.accent else ConcatColors.fgDim, size = 22.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text(stringResource(tool.label), style = ConcatType.body, color = if (shown) ConcatColors.fg else ConcatColors.fgDim, modifier = Modifier.weight(1f))
+                    IconAction(ConcatIcons.ChevronUp, stringResource(R.string.phoneLibrary_up), { move(i, i - 1) }, enabled = i > 0, size = 18.dp, box = 38.dp)
+                    IconAction(ConcatIcons.ChevronDown, stringResource(R.string.phoneLibrary_down), { move(i, i + 1) }, enabled = i < order.size - 1, size = 18.dp, box = 38.dp)
+                    IconAction(if (shown) ConcatIcons.Eye else ConcatIcons.EyeOff, stringResource(R.string.phoneLibrary_onOff), {
+                        AppSettings.toolsHidden = if (shown) AppSettings.toolsHidden + tool.id else AppSettings.toolsHidden - tool.id
+                    }, size = 20.dp, box = 38.dp, tint = if (shown) ConcatColors.fg else ConcatColors.fgDim)
+                }
+            }
+        }
+        GhostButton(stringResource(R.string.phoneCommon_reset), {
+            AppSettings.toolOrder = emptyList()
+            AppSettings.toolsHidden = emptySet()
+        }, icon = ConcatIcons.Reset)
+    }
+}
+
+@Composable
+private fun ExportPage() {
+    val exports = LocalContext.current.concat.exports
+    var choice by remember { mutableStateOf(exports.lastChoice) }
+    fun keep(next: ExportChoice) {
+        choice = next
+        exports.lastChoice = next
+    }
+    val same = stringResource(R.string.export_asTheTimeline)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Note(stringResource(R.string.phoneSettings_exportNote))
+        Group {
+            PickRow(stringResource(R.string.export_resolution), EXPORT_SIDES.map { it.first }, choice.shortSide, { side -> EXPORT_SIDES.first { it.first == side }.second }) { keep(choice.copy(shortSide = it)) }
+            PickRow(stringResource(R.string.common_frameRate), listOf<Int?>(null) + EXPORT_RATES, choice.fps, { it?.toString() ?: same }) { keep(choice.copy(fps = it)) }
+            PickRow(stringResource(R.string.phoneExport_quality), ExportQuality.entries, choice.quality, { stringResource(it.label) }) { keep(choice.copy(quality = it)) }
+        }
+    }
+}
+
+@Composable
+private fun AboutPage(model: SettingsViewModel) {
+    val version by model.version.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    var noLog by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Group {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                About(stringResource(R.string.phoneSettings_app), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                // What the AGPL asks of a changed copy: whose work it is, and where its source is.
+                Text("A modified version of Concat by Jareer Abdullah, AGPL-3.0. Source: github.com/kordkxx-ux/Concat", color = Palette.muted, fontSize = 12.sp)
+            }
+        }
+        // What a bug report needs, kept off the screen: copied whole.
+        GhostButton(stringResource(if (copied) R.string.phoneSettings_copied else R.string.phoneSettings_copyDetails), {
+            val details = listOf(
+                "OverFlow ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                "Engine ${version?.concat ?: "?"}, API ${version?.apiVersion ?: "?"}" + if (model.fake) ", in memory" else "",
+                "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                "ABI ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?"}",
+            ).joinToString("\n")
+            context.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("OverFlow", details))
+            copied = true
+        }, modifier = Modifier.fillMaxWidth(), icon = ConcatIcons.Copy)
+        GhostButton(stringResource(R.string.phoneSettings_shareLog), { noLog = !shareLatestLog(context) }, modifier = Modifier.fillMaxWidth(), icon = ConcatIcons.Bug)
+        if (noLog) Text(stringResource(R.string.phoneSettings_noLog), color = Palette.muted, fontSize = 12.sp)
+    }
+}
+
 /** The app's language: the phone's own, or one of the 27 Concat speaks. */
 @Composable
 private fun LanguageRow() {
@@ -192,7 +463,7 @@ private fun LanguageRow() {
     val picked = AppLanguage.picked(context)
     val shown = picked?.let { tag -> tags.indexOfFirst { it.equals(tag, ignoreCase = true) }.takeIf { it >= 0 }?.let { names[it] } } ?: phone
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ConcatColors.panel.copy(alpha = 0.86f))
             .clickable { choosing = true }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

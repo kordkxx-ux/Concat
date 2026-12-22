@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.shatter"
+name = "Shatter"
+kind = "effect"
+category = "Distort"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Broken into shards of glass that fly apart, or come together."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "shards"
+label = "Shards"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "fr"
+min = 4
+max = 60
+step = 1
+default = 20
+
+[[param]]
+key = "way"
+label = "Direction"
+type = "enum"
+values = [0, 1]
+labels = ["Come Together", "Fly Apart"]
+default = 0
+min = 0
+max = 1
+
+[[param]]
+key = "spin"
+label = "Spin"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.12

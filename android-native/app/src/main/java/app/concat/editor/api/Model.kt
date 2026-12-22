@@ -65,6 +65,12 @@ data class SpeedPoint(val at: Double, val speed: Double, val slope: Double? = 0.
  * phone does not edit (keys).
  */
 data class AppliedEffect(val id: String, val params: Map<String, Double>, val enabled: Boolean, val raw: JSONObject) {
+    /** The knobs that ride, each with the shares of the clip it is keyed at. */
+    val keys: Map<String, List<Double>> get() {
+        val held = raw.optJSONObject("keys") ?: return emptyMap()
+        return held.keys().asSequence().associateWith { key -> held.optJSONArray(key)?.objects().orEmpty().map { it.optDouble("at", 0.0) } }.filterValues { it.isNotEmpty() }
+    }
+
     /** The same link with one knob set. */
     fun withParam(key: String, value: Double): JSONObject {
         val out = JSONObject(raw.toString())
@@ -142,6 +148,8 @@ data class Clip(
     val speedCurve: List<SpeedPoint> = emptyList(),
     /** Shown from a copy with the frames between its frames. */
     val smooth: Boolean = false,
+    /** Its background is taken away. */
+    val cutout: Boolean = false,
     /** The masks, top first, as the document holds them. */
     val masks: List<JSONObject> = emptyList(),
     /** The entrance (`in`), exit (`out`) and loop (`loop`), or none. */
@@ -260,6 +268,7 @@ data class ProjectView(
                         crop = it.optJSONObject("crop"),
                         speedCurve = SpeedPoint.list(it.optJSONArray("speedCurve")),
                         smooth = it.optBoolean("smooth"),
+                        cutout = it.optJSONObject("cutout") != null || it.optBoolean("cutout"),
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
                     )

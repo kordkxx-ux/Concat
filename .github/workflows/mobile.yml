@@ -436,7 +436,7 @@ jobs:
           disable-animations: true
           script: |
             scripts/ci/smoke-android.sh --out smoke-android --wait 60 --package media.zykhor.editor apk/OverFlow-*.apk
-            scripts/ci/smoke-android.sh --out smoke-android/export --no-install --export src/crates/concat-media/fixtures/picture-starts-late.mov --package media.zykhor.editor apk/OverFlow-*.apk
+            scripts/ci/smoke-android.sh --out smoke-android/export --wait 640 --no-install --export src/crates/concat-media/fixtures/picture-starts-late.mov --package media.zykhor.editor apk/OverFlow-*.apk
 
       # The log, the screenshot and the rest, pass or fail.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -446,3 +446,35 @@ jobs:
           name: smoke-android-api${{ matrix.api }}
           path: smoke-android/
           if-no-files-found: warn
+
+  # The screens the emulators pictured, on a branch of their own (screens),
+  # each run in place of the last: how the app looks, without a phone at
+  # hand. Only for a push to the team's branch, and the only job here that
+  # may write to the repository.
+  screens:
+    name: Screens
+    needs: android-smoke
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/team-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: smoke-android-api*
+          path: shots
+      - name: Put them on their branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out && cd out && git init -q -b screens
+          for api in ../shots/*; do
+            name=$(basename "$api")
+            mkdir -p "$name"
+            find "$api" -name '*.png' -exec cp {} "$name/" \;
+            find "$api" -name 'concat.txt' -path '*export*' -exec cp {} "$name/log.txt" \;
+          done
+          git add -A
+          git -c user.name=screens -c user.email=noreply@users.noreply.github.com commit -q --allow-empty -m "Screens of ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screens

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -81,12 +82,22 @@ object Smoke {
         }
     }
 
-    /** Each of OverFlow's panels on screen for a moment: one that cannot be drawn takes the app down with it. */
+    /**
+     * Each of OverFlow's screens up for a moment: one that cannot be drawn
+     * takes the app down with it. The script takes a picture at each line.
+     */
     private suspend fun panels(path: String) {
-        for (tool in listOf("beats", "ai", "remap", "hits", "speed")) {
+        for (tool in listOf("library", "presets", "layer", "transitions", "colour", "cutout", "beats", "ai", "remap", "hits", "speed", "editor")) {
             show.value = path to tool
-            delay(4_000)
-            Log.i(TAG, "smoke: note: the $tool panel was up")
+            delay(3_500)
+            Log.i(TAG, "smoke: shot: $tool")
+            delay(1_500)
+        }
+        for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "home")) {
+            show.value = "" to page
+            delay(2_000)
+            Log.i(TAG, "smoke: shot: $page")
+            delay(1_500)
         }
         show.value = null
         delay(1_000)
@@ -98,8 +109,8 @@ object Smoke {
      * short piece of the clip, put back after.
      */
     private suspend fun copies(app: ConcatApplication, path: String, clip: Clip) {
-        suspend fun ends(prefix: String, start: suspend () -> String): JSONObject? = coroutineScope {
-            val ended = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(60_000) { app.api.rawEvents.first { it.optString("event").startsWith("$prefix.") && !it.optString("event").endsWith(".progress") } } }
+        suspend fun ends(prefix: String, within: Long = 60_000, start: suspend () -> String): JSONObject? = coroutineScope {
+            val ended = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(within) { app.api.rawEvents.first { it.optString("event").startsWith("$prefix.") && !it.optString("event").endsWith(".progress") } } }
             start()
             ended.await()
         }
@@ -123,6 +134,11 @@ object Smoke {
                 edits += 1
                 Log.i(TAG, "smoke: note: smooth shown: ${view.clip(clip.id)?.smooth}")
             }
+            val lifted = app.api.clipsSeparate(path, listOf(clip.id), "person", JSONArray().put(JSONObject().put("package", "overflow.outline").put("params", JSONObject())), JSONArray())
+            edits += 1
+            Log.i(TAG, "smoke: note: a cutout above: ${lifted.clips.any { it.cutout }}, ${lifted.clips.size} clips")
+            val masks = ends("cutout", 240_000) { app.api.cutoutPrepare(path) }
+            Log.i(TAG, "smoke: note: cutout ended in ${masks?.optString("event")} ${masks?.optJSONObject("error") ?: ""}")
         } catch (error: Exception) {
             Log.w(TAG, "smoke: note: copies failed: ${error.message}")
         }

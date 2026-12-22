@@ -29,6 +29,7 @@ import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.engine.PreviewBridge
 import app.concat.editor.export.ExportChoice
+import app.concat.editor.settings.AppSettings
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -47,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class EditorUi(
@@ -62,6 +64,8 @@ data class EditorUi(
     val reversing: Pair<String, Float>? = null,
     /** The clip a copy with the frames between is being written for, and how far it is. */
     val smoothing: Pair<String, Float>? = null,
+    /** Characters being cut out: whether the model is still being fetched, and how far it is. */
+    val cutting: Pair<Boolean, Float>? = null,
     /** What the preview's size is divided by: 1 full, 2 half, 3 a third, 4 a quarter. */
     val quality: Int = 1,
     /** Each title's and shape's block as the engine painted it, for the transform box. */
@@ -85,7 +89,6 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     val ui: StateFlow<EditorUi> = _ui
     val exports get() = app.exports
     val models get() = app.models
-    private val quality = application.getSharedPreferences("preview", Application.MODE_PRIVATE)
 
     @Volatile private var preview: PreviewBridge? = null
     /** The surface waiting for the preview, when it came first. */
@@ -111,7 +114,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 _ui.update { it.copy(view = view) }
                 val made = withContext(Dispatchers.IO) { api.engine.preview(path).also { it.refresh() } }
                 preview = made
-                val share = quality.getInt(QUALITY, 1)
+                val share = AppSettings.quality
                 made.setQuality(share)
                 _ui.update { it.copy(quality = share) }
                 pending?.let { (surface, width, height) -> made.attachSurface(surface, width, height, MODE) }
@@ -202,7 +205,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** Draws the preview at [share] of its size, now and in every project after. */
     fun setQuality(share: Int) {
-        quality.edit().putInt(QUALITY, share).apply()
+        AppSettings.quality = share
         _ui.update { it.copy(quality = share) }
         viewModelScope.launch(Dispatchers.IO) { preview?.setQuality(share) }
     }
@@ -385,6 +388,245 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         if (index !in chain.indices) return
         chain[index] = link
         liveChains.trySend(Triple(clipId, field, chain))
+    }
+
+    private val liveCommands = Channel<JSONObject>(Channel.CONFLATED)
+
+    init {
+        viewModelScope.launch {
+            for (command in liveCommands) {
+                edits.withLock {
+                    try {
+                        val view = apply(command)
+                        saveSoon()
+                        withContext(Dispatchers.IO) { preview?.refresh() }
+                        _ui.update { it.copy(view = view) }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w(TAG, "live keyframe failed", error)
+                    }
+                }
+            }
+        }
+    }
+
+    /** One knob keyed at a share of the clip, as its slider moves. */
+    fun setKeyLive(clipId: String, entry: Int, key: String, at: Double, value: Double) {
+        liveCommands.trySend(Commands.setEffectKey(clipId, entry, key, at, value))
+    }
+
+    fun setKey(clipId: String, entry: Int, key: String, at: Double, value: Double) =
+        change(t(R.string.phoneLibrary_key)) { apply(Commands.setEffectKey(clipId, entry, key, at, value)) }
+
+    fun clearKey(clipId: String, entry: Int, key: String, at: Double) =
+        change(t(R.string.phoneLibrary_key)) { apply(Commands.clearEffectKey(clipId, entry, key, at)) }
+
+    fun clearKeys(clipId: String, entry: Int, key: String) =
+        change(t(R.string.phoneLibrary_key)) { apply(Commands.clearEffectKeys(clipId, entry, key)) }
+
+    /** The knob jumps to [peak] on each of [beats] (seconds of the timeline) and falls back to [rest] before the next. */
+    fun pulse(clipId: String, entry: Int, key: String, rest: Double, peak: Double, beats: List<Double>) {
+        val clip = _ui.value.view?.clip(clipId) ?: return
+        val inside = beats.filter { it >= clip.start - 1e-3 && it < clip.end - 0.05 }.take(160)
+        if (inside.isEmpty()) return say(t(R.string.beats_none))
+        val commands = ArrayList<JSONObject>()
+        fun lay(seconds: Double, value: Double) {
+            commands += Commands.setEffectKey(clipId, entry, key, ((seconds - clip.start) / clip.duration).coerceIn(0.0, 1.0), value)
+        }
+        for ((i, beat) in inside.withIndex()) {
+            val room = (inside.getOrNull(i + 1) ?: clip.end) - beat
+            if (beat - clip.start > 0.08) lay(beat - 0.04, rest)
+            lay(beat, peak)
+            lay(beat + minOf(0.32, room * 0.7), rest)
+        }
+        change(t(R.string.phoneLibrary_pulse)) { apply(Commands.batch(commands)) }
+    }
+
+    private fun chainOf(clip: Clip, field: String): MutableList<JSONObject> =
+        (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }.toMutableList()
+
+    /** A link drawn later (over more of the others) or earlier. */
+    fun moveLink(clipId: String, field: String, from: Int, to: Int) {
+        val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, field)
+        if (from !in chain.indices || to !in chain.indices) return
+        chain.add(to, chain.removeAt(from))
+        change(t(R.string.phoneEditor_move)) { apply(Commands.setChain(clipId, field, chain)) }
+    }
+
+    fun duplicateLink(clipId: String, field: String, index: Int) {
+        val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, field)
+        if (index !in chain.indices) return
+        chain.add(index + 1, JSONObject(chain[index].toString()))
+        change(t(R.string.studio_duplicate)) { apply(Commands.setChain(clipId, field, chain)) }
+    }
+
+    /** The clip's whole stack on every picture of its track, in place of theirs. */
+    fun copyChainToAll(clipId: String, only: ((String) -> Boolean)? = null) {
+        val view = _ui.value.view ?: return
+        val clip = view.clip(clipId) ?: return
+        val commands = view.clips.filter { it.id != clipId && it.trackId == clip.trackId && it.isPicture() }.map { other ->
+            val chain = if (only == null) {
+                clip.videoEffects.map { it.raw }
+            } else {
+                clip.videoEffects.filter { only(it.id) }.map { it.raw } + other.videoEffects.filter { !only(it.id) }.map { it.raw }
+            }
+            Commands.setChain(other.id, "videoEffects", chain)
+        }
+        if (commands.isEmpty()) return say(t(R.string.phoneLibrary_onlyClip))
+        change(t(R.string.phoneHits_allClips)) {
+            val after = apply(if (commands.size == 1) commands[0] else Commands.batch(commands))
+            say(t(R.string.phoneLibrary_copied, commands.size))
+            after
+        }
+    }
+
+    /** [links] over what the clip has, or over what every picture of its track has: one undo step. */
+    fun addChain(name: String, links: List<JSONObject>, everywhere: Boolean) {
+        val chosen = selectedClip()?.takeIf { it.kind != ClipKind.Transition && it.kind != ClipKind.Audio && it.kind != ClipKind.SoundLayer }
+        val clips = if (!everywhere && chosen != null) listOf(chosen) else pictures(everywhere)
+        if (clips.isEmpty() || links.isEmpty()) return say(t(R.string.phoneEditor_selectClipFirst))
+        if (chosen == null && !everywhere) select(clips.first().id)
+        val commands = clips.map { clip -> Commands.setChain(clip.id, "videoEffects", clip.videoEffects.map { it.raw } + links.map { JSONObject(it.toString()) }) }
+        change(name) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+    }
+
+    /** The first link of package [id] on the clip changed, or put under the others when it has none: as a slider moves. */
+    fun setOnly(clipId: String, id: String, link: JSONObject) {
+        val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, "videoEffects")
+        val at = chain.indexOfFirst { it.optString("id") == id }
+        if (at >= 0) chain[at] = link else chain.add(0, link)
+        liveChains.trySend(Triple(clipId, "videoEffects", chain))
+    }
+
+    /** A layer over everything, wearing [links]: as long as the selected clip, or from the playhead for three seconds. */
+    fun addLayer(name: String, links: List<JSONObject>) {
+        val view = _ui.value.view ?: return
+        val first = links.firstOrNull()?.optString("id") ?: return
+        val clip = selectedClip()
+        val start = clip?.start ?: _ui.value.position.coerceAtMost((view.duration - 0.5).coerceAtLeast(0.0))
+        val length = clip?.duration ?: (view.duration - start).coerceIn(0.5, 3.0)
+        change(name) {
+            val made = apply(Commands.addLayerClip(first, name, start, length))
+            val id = made.createdId ?: return@change made
+            val after = apply(Commands.setChain(id, "videoEffects", links))
+            _ui.update { it.copy(selected = id) }
+            after
+        }
+    }
+
+    // -- a character cut out --
+
+    private val cutouts = JobTracker("cutout", ::onCutout)
+
+    init {
+        viewModelScope.launch { api.rawEvents.collect { cutouts.offer(it) } }
+    }
+
+    /** The clip's subject on a track of its own above it, wearing [front], with [back] on what stays beneath. */
+    fun separate(subject: String, front: List<JSONObject>, back: List<JSONObject>, everywhere: Boolean) {
+        val clips = pictures(everywhere)
+        if (clips.isEmpty()) return say(t(R.string.phoneEditor_selectClipFirst))
+        change(t(R.string.phoneCutout_title)) {
+            val view = api.clipsSeparate(path, clips.map { it.id }, subject, plan(front), plan(back))
+            prepareCutouts()
+            view
+        }
+    }
+
+    private fun plan(links: List<JSONObject>) = JSONArray().apply {
+        links.forEach { put(JSONObject().put("package", it.optString("id")).put("params", it.optJSONObject("params") ?: JSONObject())) }
+    }
+
+    /** The clip's background taken away, or given back. */
+    fun setCutout(subject: String?) {
+        val clip = pictures(false).firstOrNull() ?: return say(t(R.string.phoneEditor_selectClipFirst))
+        change(t(R.string.phoneCutout_title)) {
+            val view = apply(Commands.setClipCutout(clip.id, subject))
+            if (subject != null) prepareCutouts()
+            view
+        }
+    }
+
+    /** Finds the masks that are missing, so the cutouts show while editing. */
+    private fun prepareCutouts() {
+        if (_ui.value.cutting != null) return
+        _ui.update { it.copy(cutting = false to 0f) }
+        cutouts.expect()
+        viewModelScope.launch {
+            try {
+                cutouts.start(api.cutoutPrepare(path))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                cutouts.stop()
+                _ui.update { it.copy(cutting = null) }
+                say(error.message ?: t(R.string.phoneJobs_didNotWork))
+            }
+        }
+    }
+
+    fun cancelCutouts() {
+        val job = cutouts.job ?: return
+        viewModelScope.launch {
+            try {
+                api.cutoutCancel(job)
+            } catch (error: Exception) {
+                Log.w(TAG, "cutout cancel failed", error)
+            }
+        }
+    }
+
+    private fun onCutout(event: JSONObject) {
+        when (event.optString("event")) {
+            "cutout.progress" -> _ui.update { it.copy(cutting = event.optBoolean("fetching") to event.optDouble("fraction", 0.0).toFloat()) }
+            "cutout.done" -> {
+                cutouts.stop()
+                _ui.update { it.copy(cutting = null) }
+                viewModelScope.launch(Dispatchers.IO) { preview?.refresh() }
+                say(t(R.string.phoneCutout_done))
+            }
+            "cutout.failed" -> {
+                cutouts.stop()
+                _ui.update { it.copy(cutting = null) }
+                if (!event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+            }
+        }
+    }
+
+    /** A ready colour on the selected clip, in place of another one put on the same way. */
+    fun putLook(name: String, links: List<JSONObject>) {
+        val clip = pictures(false).firstOrNull() ?: return say(t(R.string.phoneEditor_selectClipFirst))
+        change(name) { apply(Commands.setChain(clip.id, "videoEffects", clip.videoEffects.filter { it.id !in LOOKS_BY_ID }.map { it.raw } + links)) }
+    }
+
+    // -- colour taken from a picture --
+
+    /** The clip's colour brought to the picture's at [uri]: both measured small, the difference laid on as one effect. */
+    fun matchColour(uri: Uri?) {
+        val clip = pictures(false).firstOrNull() ?: return say(t(R.string.phoneEditor_selectClipFirst))
+        if (uri == null) return
+        select(clip.id)
+        change(t(R.string.phoneColour_match)) {
+            val wanted = withContext(Dispatchers.IO) {
+                val how = BitmapFactory.Options().apply { inSampleSize = 8 }
+                getApplication<Application>().contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, how) }?.let(ColourStats::of)
+            } ?: throw IOException(t(R.string.phoneJobs_didNotWork))
+            val rest = clip.videoEffects.filter { it.id != MATCH }.map { it.raw }
+            if (rest.size != clip.videoEffects.size) apply(Commands.setChain(clip.id, "videoEffects", rest))
+            val view = _ui.value.view
+            val file = File(getApplication<Application>().cacheDir, "match.png")
+            val at = _ui.value.position.takeIf { it >= clip.start && it < clip.end } ?: (clip.start + clip.duration / 2)
+            val high = 240
+            val wide = (high * (view?.width ?: 9) / (view?.height ?: 16).coerceAtLeast(1)).coerceAtLeast(16)
+            api.previewFrameTo(path, at, file.absolutePath, wide, high)
+            val now = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath)?.let(ColourStats::of) } ?: throw IOException(t(R.string.phoneJobs_didNotWork))
+            val params = JSONObject().put("amount", 85.0)
+                .put("r_from", now.red).put("g_from", now.green).put("b_from", now.blue).put("spread_from", now.spread)
+                .put("r_to", wanted.red).put("g_to", wanted.green).put("b_to", wanted.blue).put("spread_to", wanted.spread)
+                .put("sat", (100.0 * wanted.colour / now.colour.coerceAtLeast(1.0)).coerceIn(40.0, 220.0))
+            apply(Commands.setChain(clip.id, "videoEffects", listOf(JSONObject().put("id", MATCH).put("params", params).put("enabled", true)) + rest))
+        }
     }
 
     fun removeLink(clipId: String, field: String, index: Int) {
@@ -1074,11 +1316,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }
     private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
-    private fun say(message: String) = _ui.update { it.copy(message = message) }
+    fun say(message: String) = _ui.update { it.copy(message = message) }
     private fun selectedClip() = _ui.value.view?.clip(_ui.value.selected)
 
     companion object {
-        private const val QUALITY = "quality"
         private const val TAG = "concat-editor"
         /** Vulkan, falling back to OpenGL ES inside the engine. */
         private const val MODE = "vulkan"

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.split-tone"
+name = "Split Tone"
+kind = "effect"
+category = "Color"
+order = 0
+intensity = "amount"
+description = "A tint for the shadows and another for the highlights."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "dark"
+label = "Shadow Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 215
+
+[[param]]
+key = "light"
+label = "Highlight Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 35
+
+[[param]]
+key = "balance"
+label = "Balance"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "keep"
+label = "Keep Brightness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 80
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3

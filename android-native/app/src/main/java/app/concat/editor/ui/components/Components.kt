@@ -251,7 +251,7 @@ fun ToolPanel(
     }
 }
 
-/** One tool of the bottom toolbar: the glyph over its 11sp label. */
+/** One tool of the bottom toolbar: the glyph on a small plate over its 11sp label; a [strong] one wears the app's colour. */
 @Composable
 fun ToolButton(
     icon: ImageVector,
@@ -260,7 +260,8 @@ fun ToolButton(
     modifier: Modifier = Modifier,
     active: Boolean = false,
     enabled: Boolean = true,
-    width: Dp = 64.dp,
+    strong: Boolean = false,
+    width: Dp = 62.dp,
 ) {
     Column(
         modifier
@@ -275,12 +276,24 @@ fun ToolButton(
                 onClick = onClick,
             )
             .alpha(if (enabled) 1f else 0.35f)
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        ConcatIcon(icon, tint = if (active) ConcatColors.accent else ConcatColors.fg, size = 24.dp)
-        Spacer(Modifier.height(6.dp))
+        val plate = RoundedCornerShape(12.dp)
+        Box(
+            Modifier.width(44.dp).height(34.dp).clip(plate)
+                .background(
+                    when {
+                        active -> SolidColor(ConcatColors.accentSoft)
+                        strong -> Glow.button
+                        else -> SolidColor(ConcatColors.raised.copy(alpha = 0.7f))
+                    },
+                )
+                .border(1.dp, if (active) ConcatColors.accent else Color.Transparent, plate),
+            contentAlignment = Alignment.Center,
+        ) { ConcatIcon(icon, tint = if (active) ConcatColors.accent else if (strong) Color.White else ConcatColors.fg, size = 20.dp) }
+        Spacer(Modifier.height(5.dp))
         Text(
             label,
             style = ConcatType.caption,

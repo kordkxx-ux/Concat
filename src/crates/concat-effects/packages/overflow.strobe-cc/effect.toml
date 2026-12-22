@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.strobe-cc"
+name = "Colour Strobe"
+kind = "effect"
+category = "Flash"
+order = 0
+intensity = "amount"
+description = "The picture flashes through loud colours on every tick."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "/s"
+min = 1
+max = 30
+step = 1
+default = 10
+
+[[param]]
+key = "hue"
+label = "First Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 285
+
+[[param]]
+key = "spread"
+label = "Colour Spread"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "hard"
+label = "Two-Tone"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "settle"
+label = "Settle"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.12

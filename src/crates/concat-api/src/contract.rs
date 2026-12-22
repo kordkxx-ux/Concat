@@ -78,6 +78,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "captions.place"
         | "beats.lay"
         | "clips.boomerang"
+        | "clips.separate"
         | "clips.useSmooth"
         | "clips.shapeSpeed"
         | "captions.import"
@@ -85,9 +86,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.replace"
         | "clips.useReversed" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
-        | "models.delete" | "speech.cancel" | "reverse.cancel" | "smooth.cancel" => {
-            of::<Done>(generator)
-        }
+        | "models.delete" | "speech.cancel" | "reverse.cancel" | "smooth.cancel"
+        | "cutout.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
@@ -104,7 +104,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "models.download"
         | "speech.speak"
         | "clips.reverse"
-        | "clips.smooth" => of::<Started>(generator),
+        | "clips.smooth"
+        | "cutout.prepare" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
         "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),

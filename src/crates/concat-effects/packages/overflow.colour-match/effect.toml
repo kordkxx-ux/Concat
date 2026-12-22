@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.colour-match"
+name = "Colour Match"
+kind = "effect"
+category = "Color"
+order = 0
+intensity = "amount"
+description = "The colour of another picture laid on this one. Set from Colour: a picture picked there fills these in."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 80
+
+[[param]]
+key = "r_from"
+label = "Red Middle"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "g_from"
+label = "Green Middle"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "b_from"
+label = "Blue Middle"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "spread_from"
+label = "Contrast"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 22
+
+[[param]]
+key = "r_to"
+label = "Red Target"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "g_to"
+label = "Green Target"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "b_to"
+label = "Blue Target"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "spread_to"
+label = "Contrast Target"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 22
+
+[[param]]
+key = "sat"
+label = "Saturation"
+unit = "%"
+min = 0
+max = 300
+step = 1
+default = 100
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3
