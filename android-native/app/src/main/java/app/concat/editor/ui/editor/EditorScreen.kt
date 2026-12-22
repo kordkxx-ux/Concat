@@ -123,7 +123,7 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai }
+private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
@@ -164,7 +164,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     )
     val ai: AiViewModel = viewModel(
         key = "$path#$session#ai",
-        factory = viewModelFactory { initializer { AiViewModel(application) } },
+        factory = viewModelFactory { initializer { AiViewModel(application, path) } },
+    )
+    val critic: CriticViewModel = viewModel(
+        key = "$path#$session#critic",
+        factory = viewModelFactory { initializer { CriticViewModel(application, path) } },
     )
     val catalogue: CatalogueViewModel = viewModel(
         key = "catalogue",
@@ -180,6 +184,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "beats" -> Panel.Beats
                 "speech" -> Panel.Speech
                 "ai" -> Panel.Ai
+                "critic" -> Panel.Critic
                 "colour" -> Panel.Colour
                 "cutout" -> Panel.Cutout
                 else -> null
@@ -480,6 +485,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Hits -> HitsPanel(model, close)
                                 Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
                                 Panel.Ai -> AiPanel(ai, beats, model, close)
+                                Panel.Critic -> CriticPanel(critic, beats, model, close)
                                 null -> Unit
                             }
                         }
@@ -788,6 +794,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     "effects" -> false to onClip { a.library(LibraryTab.Effects) }
                     "presets" -> false to onClip { a.library(LibraryTab.Presets) }
                     "ai" -> (panel == Panel.Ai) to open(Panel.Ai)
+                    "critic" -> (panel == Panel.Critic) to open(Panel.Critic)
                     "colour" -> (panel == Panel.Colour) to onClip(open(Panel.Colour))
                     "cutout" -> (panel == Panel.Cutout) to onClip(open(Panel.Cutout))
                     "transitions" -> false to onClip { a.library(LibraryTab.Transitions) }

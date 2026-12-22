@@ -258,6 +258,14 @@ class ConcatApi(val engine: EngineBridge) {
 
     // -- beats --
 
+    /** What could be better in the edit, each with the command that puts it right where there is one. Changes nothing. */
+    suspend fun projectCheck(path: String): List<Suggestion> =
+        (request(method("project.check").put("path", path)) as JSONArray).objects().map(Suggestion::from)
+
+    /** One read-only look at the edit, as text: for a service that has to understand it. */
+    suspend fun projectLook(path: String, tool: String, id: String?): String =
+        request(method("project.look").put("path", path).put("tool", tool).put("id", id ?: JSONObject.NULL)).toString()
+
     /** Starts hearing the beats of [clipId]'s file; the job's name. They come in `beats.done`. */
     suspend fun beatsFind(path: String, clipId: String, watch: Boolean = false): String =
         (request(method("beats.find").put("path", path).put("clipId", clipId).put("watch", watch)) as JSONObject).getString("job")

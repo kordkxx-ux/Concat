@@ -519,6 +519,30 @@ pub enum Request {
         #[serde(default)]
         height: Option<u32>,
     },
+    /// One look at an open project, for whoever has to understand the edit
+    /// before suggesting anything about it: nothing is changed, and nothing
+    /// is found that was not found before - what a song's beats or a clip's
+    /// action are is known once `beats.find` has listened and watched.
+    #[serde(rename = "project.look")]
+    ProjectLook {
+        /// The project folder.
+        path: String,
+        /// What to look at.
+        tool: LookTool,
+        /// The lane, clip or song it is about; not needed for the timeline.
+        #[serde(default)]
+        id: Option<String>,
+    },
+    /// What could be better in an open project: places where the edit is
+    /// off its beat, black, blurred by being slowed or enlarged, or has a
+    /// flash of another shot in it, each with how sure that is and, where
+    /// there is a plain one, the edit that puts it right. Nothing is
+    /// changed: an edit is made only by sending its command.
+    #[serde(rename = "project.check")]
+    ProjectCheck {
+        /// The project folder.
+        path: String,
+    },
     /// Where each title and shape is drawn, as the painter measured it:
     /// what a transform box is drawn from, so it sits on the words rather
     /// than on a guess at them. Sizes are before the clip's own scale.
@@ -936,12 +960,71 @@ pub enum Reply {
     CaptionStyles(Vec<CaptionStyleInfo>),
     /// [`Request::ClipsBounds`].
     Bounds(Vec<ClipBounds>),
+    /// [`Request::ProjectLook`].
+    Look(Value),
+    /// [`Request::ProjectCheck`].
+    Suggestions(Vec<Suggestion>),
     /// [`Request::MediaPeaks`].
     Peaks(PeaksInfo),
     /// [`Request::CaptionsList`].
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
     CaptionsEdited(Box<CaptionsEdited>),
+}
+
+/// What [`Request::ProjectLook`] looks at. The names are those an agent is
+/// given them by.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LookTool {
+    /// The timeline showing: its frame, lanes and clips in time order.
+    GetProjectTimeline,
+    /// One lane and what is on it.
+    GetTrackDetails,
+    /// One clip whole: its place, footage, speed and look.
+    GetClipProperties,
+    /// One clip's keyframes, by property, in the timeline's seconds.
+    GetClipKeyframes,
+    /// A song clip's beats, tempo and drop, in the timeline's seconds.
+    GetAudioBeatMap,
+    /// Where the footage of a clip already changes shot.
+    GetSceneAnalysis,
+    /// How much moves in a clip, and when it moves most.
+    GetMotionAnalysis,
+    /// A clip's effects in order, each knob with its value.
+    GetEffectStack,
+}
+
+/// One thing [`Request::ProjectCheck`] found.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    /// What it is, in a word: `gap`, `offBeat`, `otherShot`, `tooShort`,
+    /// `songOver`, `noSound`, `bars`, `enlarged`, `choppy`, `emptyDrop`,
+    /// `quiet`, `repeated`, `crowded`, `missing`, `readFast`.
+    pub kind: String,
+    /// Where, in the timeline's seconds.
+    pub time: f64,
+    /// Where it ends; `time` for a moment.
+    pub end: f64,
+    /// The clips it is about.
+    pub clip_ids: Vec<String>,
+    /// The problem, in a sentence.
+    pub problem: String,
+    /// Why it matters.
+    pub explanation: String,
+    /// What to do about it.
+    pub suggestion: String,
+    /// How sure it is, 0 to 1.
+    pub confidence: f64,
+    /// What was measured, by name, for a caller with words of its own.
+    pub numbers: std::collections::BTreeMap<String, f64>,
+    /// The edit that puts it right, for `edit.apply`; none when a person
+    /// has to choose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Value>,
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before

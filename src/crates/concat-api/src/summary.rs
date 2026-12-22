@@ -160,7 +160,7 @@ fn packages(chain: &[Entry<Effect>]) -> Vec<Value> {
 
 /// One clip: where it is, what it is, and whatever about it is not the
 /// default.
-fn clip_of(doc: &Model, project: &Value, id: ItemId, item: &Item) -> Value {
+pub(crate) fn clip_of(doc: &Model, project: &Value, id: ItemId, item: &Item) -> Value {
     let start = item.start.display_seconds();
     let duration = item.len.dur().display_seconds();
     let mut out = Map::new();
@@ -294,7 +294,7 @@ fn media_of(id: MediaId, media: &Media) -> Value {
     out
 }
 
-fn round(value: f64, places: i32) -> f64 {
+pub(crate) fn round(value: f64, places: i32) -> f64 {
     let scale = 10f64.powi(places);
     (value * scale).round() / scale
 }

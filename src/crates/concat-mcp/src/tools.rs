@@ -460,6 +460,22 @@ pub fn catalogue() -> Vec<Tool> {
         )
         .reading(),
         method(
+            "project_look",
+            "Look at one thing in the edit",
+            "One read-only look at an open project. `tool` is one of: `get_project_timeline`, `get_track_details`, `get_clip_properties`, `get_clip_keyframes`, `get_audio_beat_map` (a song's beats, tempo and drop in the timeline's seconds), `get_scene_analysis` (where the footage of a clip changes shot by itself), `get_motion_analysis` (how much moves in a clip, and when most), `get_effect_stack`. All but the first take the lane's or clip's `id`. Beats, scenes and motion say `known: false` until the song has been listened to and the footage watched.",
+            "project.look",
+            Raw,
+        )
+        .reading(),
+        method(
+            "project_check",
+            "Find what could be better",
+            "What the app's own check finds wrong with an open project: cuts that miss the beat, black gaps, flashes of another shot, choppy slow motion, bars, a drop with nothing on it, text gone too soon. Each has its time, problem, explanation, suggestion and confidence and, where there is a plain one, `fix`: a command for `edit_apply`. It changes nothing; apply a fix only when the person agreed to it.",
+            "project.check",
+            Raw,
+        )
+        .reading(),
+        method(
             "shapes_list",
             "List stickers",
             "Every card on the Stickers page, in order: its `id` and the `style` it places. Lay one with `edit_apply` and an `addShapeClip` command carrying the card's style, so it lands as the editor's own card would.",
@@ -1138,6 +1154,11 @@ mod tests {
             ("effects_list", json!({ "kind": "transition" })),
             ("template_list", json!({})),
             ("shapes_list", json!({})),
+            (
+                "project_look",
+                json!({ "path": "/tmp/Cut", "tool": "get_clip_properties", "id": "c1" }),
+            ),
+            ("project_check", json!({ "path": "/tmp/Cut" })),
             ("clips_bounds", json!({ "path": "/tmp/Cut" })),
             (
                 "project_cover",

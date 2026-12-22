@@ -21,6 +21,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -36,6 +38,15 @@ enum class Provider(val id: String, val title: String, val site: String, val mod
 
 /** What came back: the tool's input when it was called, and what was said beside it. */
 class Answer(val call: JSONObject?, val words: String)
+
+/** Something a service may call: one that only reads is answered and asked on, the last one is the answer. */
+class AiTool(val name: String, val about: String, val input: JSONObject?)
+
+/** Looks a service may take before it answers. */
+private const val TURNS = 10
+
+/** How much of one look is sent: a long song's every beat is more than anybody needs. */
+private const val LOOK = 24_000
 
 /**
  * The person's own keys: kept on this phone only, under a key of the
@@ -159,47 +170,138 @@ class Accounts private constructor(private val context: Context) {
         return address
     }
 
-    /** One question with one tool to answer it with. */
-    fun ask(system: String, question: String, tool: String, about: String, input: JSONObject): Answer {
+    /**
+     * One question, answered by calling [final]. The service may first look
+     * at what it needs with [looks], which [read] answers; whatever it asks
+     * for beside those is told there is no such tool. [looked] hears of each.
+     */
+    suspend fun ask(
+        system: String,
+        question: String,
+        looks: List<AiTool>,
+        final: AiTool,
+        read: suspend (String, JSONObject) -> String,
+        looked: (String) -> Unit = {},
+    ): Answer {
         val of = provider
         val key = keyOf(of)
         val name = model
         if (name.isEmpty()) throw IOException(t(R.string.phoneAi_pickModel))
-        return when (of) {
+        val talk = JSONArray().put(
+            when (of) {
+                Provider.Gemini -> JSONObject().put("role", "user").put("parts", said(question))
+                else -> JSONObject().put("role", "user").put("content", question)
+            },
+        )
+        var words = ""
+        for (round in 1..TURNS) {
+            // The last turn has the one tool left that ends it.
+            val tools = if (round < TURNS) looks + final else listOf(final)
+            val heard = turn(of, key, name, system, talk, tools)
+            if (heard.words.isNotEmpty()) words = heard.words
+            heard.calls.firstOrNull { it.name == final.name }?.let { return Answer(it.input, words) }
+            if (heard.calls.isEmpty()) return Answer(null, words)
+            val answers = heard.calls.map { call ->
+                looked(call.name)
+                val known = looks.any { it.name == call.name }
+                val found = if (!known) "There is no tool of that name." else try {
+                    read(call.name, call.input)
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    "It could not be read: ${error.message}"
+                }
+                call to if (found.length > LOOK) found.take(LOOK) + "\n(cut short here)" else found
+            }
+            talk.put(heard.raw)
+            when (of) {
+                Provider.Claude -> talk.put(
+                    JSONObject().put("role", "user").put(
+                        "content",
+                        JSONArray().apply { for ((call, text) in answers) put(JSONObject().put("type", "tool_result").put("tool_use_id", call.id).put("content", text)) },
+                    ),
+                )
+                Provider.Gemini -> talk.put(
+                    JSONObject().put("role", "user").put(
+                        "parts",
+                        JSONArray().apply {
+                            for ((call, text) in answers) {
+                                val reply = JSONObject().put("name", call.name).put("response", JSONObject().put("result", text))
+                                if (call.id.isNotEmpty()) reply.put("id", call.id)
+                                put(JSONObject().put("functionResponse", reply))
+                            }
+                        },
+                    ),
+                )
+                Provider.OpenAi, Provider.Other -> for ((call, text) in answers) talk.put(JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", text))
+            }
+        }
+        return Answer(null, words)
+    }
+
+    private fun said(text: String) = JSONArray().put(JSONObject().put("text", text))
+
+    private class Call(val id: String, val name: String, val input: JSONObject)
+
+    /** One turn of theirs: what they called, what they said, and the turn as it came, to be sent back whole. */
+    private class Turn(val calls: List<Call>, val words: String, val raw: JSONObject)
+
+    private suspend fun turn(of: Provider, key: String, name: String, system: String, talk: JSONArray, tools: List<AiTool>): Turn = withContext(Dispatchers.IO) {
+        fun nothing() = JSONObject().put("type", "object").put("properties", JSONObject())
+        when (of) {
             Provider.Claude -> {
-                val body = JSONObject().put("model", name).put("max_tokens", 8000).put("system", system)
-                    .put("tools", JSONArray().put(JSONObject().put("name", tool).put("description", about).put("input_schema", input)))
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", question)))
-                val content = call(of, "https://api.anthropic.com/v1/messages", key, body).optJSONArray("content")?.objects().orEmpty()
-                Answer(
-                    content.firstOrNull { it.optString("type") == "tool_use" }?.optJSONObject("input"),
-                    content.filter { it.optString("type") == "text" }.joinToString("\n") { it.optString("text") }.trim(),
+                val body = JSONObject().put("model", name).put("max_tokens", 8000).put("system", system).put("messages", talk)
+                    .put("tools", JSONArray().apply { for (tool in tools) put(JSONObject().put("name", tool.name).put("description", tool.about).put("input_schema", tool.input ?: nothing())) })
+                val content = call(of, "https://api.anthropic.com/v1/messages", key, body).optJSONArray("content") ?: JSONArray()
+                Turn(
+                    content.objects().filter { it.optString("type") == "tool_use" }.map { Call(it.optString("id"), it.optString("name"), it.optJSONObject("input") ?: JSONObject()) },
+                    content.objects().filter { it.optString("type") == "text" }.joinToString("\n") { it.optString("text") }.trim(),
+                    JSONObject().put("role", "assistant").put("content", content),
                 )
             }
             Provider.Gemini -> {
-                fun said(text: String) = JSONArray().put(JSONObject().put("text", text))
-                val body = JSONObject().put("systemInstruction", JSONObject().put("parts", said(system)))
-                    .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", said(question))))
-                    .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", JSONArray().put(JSONObject().put("name", tool).put("description", about).put("parameters", input)))))
+                val body = JSONObject().put("systemInstruction", JSONObject().put("parts", said(system))).put("contents", talk)
+                    .put(
+                        "tools",
+                        JSONArray().put(
+                            JSONObject().put(
+                                "functionDeclarations",
+                                JSONArray().apply {
+                                    for (tool in tools) put(JSONObject().put("name", tool.name).put("description", tool.about).also { one -> tool.input?.let { one.put("parameters", it) } })
+                                },
+                            ),
+                        ),
+                    )
                 val reply = call(of, "https://generativelanguage.googleapis.com/v1beta/models/$name:generateContent", key, body)
-                val parts = reply.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.objects().orEmpty()
-                Answer(
-                    parts.firstNotNullOfOrNull { it.optJSONObject("functionCall")?.optJSONObject("args") },
+                val content = reply.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content") ?: JSONObject()
+                val parts = content.optJSONArray("parts")?.objects().orEmpty()
+                Turn(
+                    parts.mapNotNull { it.optJSONObject("functionCall") }.map { Call(it.optString("id"), it.optString("name"), it.optJSONObject("args") ?: JSONObject()) },
                     parts.filter { !it.optBoolean("thought") }.joinToString("\n") { it.optString("text") }.trim(),
+                    content.put("role", "model"),
                 )
             }
             Provider.OpenAi, Provider.Other -> {
-                val body = JSONObject().put("model", name)
-                    .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system)).put(JSONObject().put("role", "user").put("content", question)))
-                    .put("tools", JSONArray().put(JSONObject().put("type", "function").put("function", JSONObject().put("name", tool).put("description", about).put("parameters", input))))
+                val messages = JSONArray().put(JSONObject().put("role", "system").put("content", system))
+                for (i in 0 until talk.length()) messages.put(talk.get(i))
+                val body = JSONObject().put("model", name).put("messages", messages)
+                    .put(
+                        "tools",
+                        JSONArray().apply {
+                            for (tool in tools) put(JSONObject().put("type", "function").put("function", JSONObject().put("name", tool.name).put("description", tool.about).put("parameters", tool.input ?: nothing())))
+                        },
+                    )
                 // The small one calls a tool here only when it does not think first.
                 if (of == Provider.OpenAi && name.startsWith("gpt-6-luna")) body.put("reasoning_effort", "none")
                 val where = if (of == Provider.OpenAi) "https://api.openai.com/v1" else secure()
-                val message = call(of, "$where/chat/completions", key, body).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-                val asked = message?.optJSONArray("tool_calls")?.optJSONObject(0)?.optJSONObject("function")?.optString("arguments")
-                Answer(
-                    asked?.let { runCatching { JSONObject(it) }.getOrNull() },
-                    if (message == null || message.isNull("content")) "" else message.optString("content").trim(),
+                val message = call(of, "$where/chat/completions", key, body).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message") ?: JSONObject()
+                Turn(
+                    message.optJSONArray("tool_calls")?.objects().orEmpty().mapNotNull { asked ->
+                        val function = asked.optJSONObject("function") ?: return@mapNotNull null
+                        Call(asked.optString("id"), function.optString("name"), runCatching { JSONObject(function.optString("arguments")) }.getOrNull() ?: JSONObject())
+                    },
+                    if (message.isNull("content")) "" else message.optString("content").trim(),
+                    message.put("role", "assistant"),
                 )
             }
         }

@@ -221,6 +221,9 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
         }
     }
 
+    /** Hears the song and looks through the videos, when they have not been, then does [then]. */
+    fun hear(clip: Clip, editor: EditorViewModel, then: () -> Unit) = whenHeard(clip, editor, smart = true) { then() }
+
     /** Does [then] with the song's beats, hearing it first when it has not been. */
     private fun whenHeard(clip: Clip, editor: EditorViewModel, smart: Boolean, then: (Heard) -> Unit) {
         if (_ui.value.listening) return

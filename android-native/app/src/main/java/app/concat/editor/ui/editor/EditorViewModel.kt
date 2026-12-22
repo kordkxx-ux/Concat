@@ -493,8 +493,21 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val clips = if (!everywhere && chosen != null) listOf(chosen) else pictures(everywhere)
         if (clips.isEmpty() || links.isEmpty()) return say(t(R.string.phoneEditor_selectClipFirst))
         if (chosen == null && !everywhere) select(clips.first().id)
-        val commands = clips.map { clip -> Commands.setChain(clip.id, "videoEffects", clip.videoEffects.map { it.raw } + links.map { JSONObject(it.toString()) }) }
-        change(name) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+        rechain(name, clips.map { it.id }) { clip -> clip.videoEffects.map { it.raw } + links.map { JSONObject(it.toString()) } }
+    }
+
+    /**
+     * The clips' chains as [chain] makes them, each worked out when the
+     * edit's turn comes: worked out when it was asked for, the second of two
+     * in a row was made of the chain before the first and took it off again.
+     */
+    private fun rechain(name: String, clipIds: List<String>, chain: (Clip) -> List<JSONObject>) {
+        if (clipIds.isEmpty()) return
+        change(name) {
+            val view = _ui.value.view
+            val commands = clipIds.mapNotNull { view?.clip(it) }.map { Commands.setChain(it.id, "videoEffects", chain(it)) }
+            if (commands.isEmpty()) null else apply(if (commands.size == 1) commands[0] else Commands.batch(commands))
+        }
     }
 
     /** The first link of package [id] on the clip changed, or put under the others when it has none: as a slider moves. */
@@ -697,17 +710,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** [id] put on with [params], over one of the same kind. */
     fun addEffect(id: String, name: String, params: Map<String, Double>, everywhere: Boolean) {
-        val commands = pictures(everywhere).map { clip ->
-            val link = JSONObject().put("id", id).put("params", JSONObject(params)).put("enabled", true)
-            Commands.setChain(clip.id, "videoEffects", clip.videoEffects.filter { it.id != id }.map { it.raw } + link)
+        rechain(name, pictures(everywhere).map { it.id }) { clip ->
+            clip.videoEffects.filter { it.id != id }.map { it.raw } + JSONObject().put("id", id).put("params", JSONObject(params)).put("enabled", true)
         }
-        if (commands.isNotEmpty()) change(name) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
     /** Every effect taken off. */
     fun clearEffects(everywhere: Boolean) {
-        val commands = pictures(everywhere).filter { it.videoEffects.isNotEmpty() }.map { Commands.setChain(it.id, "videoEffects", emptyList()) }
-        if (commands.isNotEmpty()) change(t(R.string.common_effects)) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+        rechain(t(R.string.common_effects), pictures(everywhere).map { it.id }) { emptyList() }
     }
 
     /** The transition [id] on the cut into the clip, or on every cut of its lane, where there is none yet. */

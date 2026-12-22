@@ -20,8 +20,9 @@
 pub mod backend;
 pub mod protocol;
 pub mod schema;
-pub mod summary;
 pub mod tools;
+
+pub use concat_api::summary;
 
 pub use backend::{Backend, Headless, Mode, Window};
 

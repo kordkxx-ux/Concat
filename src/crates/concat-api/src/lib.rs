@@ -33,12 +33,14 @@ mod beats;
 #[cfg(feature = "schema")]
 mod contract;
 pub mod hands;
+mod insight;
 mod job;
 pub mod message;
 #[cfg(test)]
 mod project_close_tests;
 mod ramps;
 pub mod rpc;
+pub mod summary;
 pub mod wire;
 
 use std::collections::BTreeMap;
@@ -65,9 +67,9 @@ pub use wire::{Command, VideoSettings};
 pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
-    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, ModelInfo,
-    ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView,
-    ShapeCard, Started, VersionInfo, VoiceItem, Written,
+    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, LookTool,
+    ModelInfo, ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response,
+    SettingsView, ShapeCard, Started, Suggestion, VersionInfo, VoiceItem, Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -529,6 +531,10 @@ impl Api {
             Request::CatalogueList { kind } => Ok(Reply::Packages(catalogue(kind.as_deref())?)),
             Request::TemplateList => Ok(Reply::Templates(templates::list(&self.dirs.config))),
             Request::ShapesList => Ok(Reply::Shapes(shape_cards())),
+            Request::ProjectLook { path, tool, id } => {
+                Ok(Reply::Look(self.look(&path, tool, id.as_deref())?))
+            }
+            Request::ProjectCheck { path } => Ok(Reply::Suggestions(self.check(&path)?)),
             Request::ClipsBounds { path } => Ok(Reply::Bounds(self.bounds(&path)?)),
             Request::ProjectCover {
                 path,
@@ -4384,6 +4390,135 @@ mod tests {
         }
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         assert_eq!(clips(&api, &path).len(), 3, "one undo takes it all back");
+
+        // The check: cuts on the beat but one, a hole, and a song that
+        // ends before the picture. Every fix is an edit that takes away
+        // what it is for, and looking changes nothing.
+        let mut edits = 0;
+        let mut edit = |api: &mut Api, command: serde_json::Value| {
+            edits += 1;
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+            }))
+        };
+        for at in [1.0, 2.0, 3.0, 4.1, 5.0, 6.0] {
+            let clip = clips(&api, &path)
+                .into_iter()
+                .find(|(id, item)| {
+                    id.to_string() != song_id
+                        && secs(item.start) < at
+                        && secs(item.start + item.len) > at
+                })
+                .expect("a clip there");
+            edit(
+                &mut api,
+                json!({ "op": "splitClips", "clipIds": [clip.0.to_string()], "time": at }),
+            );
+        }
+        let fifth = clips(&api, &path)
+            .into_iter()
+            .find(|(_, item)| (secs(item.start) - 5.0).abs() < 0.01)
+            .expect("the clip at five");
+        edit(
+            &mut api,
+            json!({ "op": "removeClips", "clipIds": [fifth.0.to_string()], "ripple": false }),
+        );
+        let look = |api: &mut Api, tool: LookTool, id: Option<&str>| match ok(api.dispatch(
+            Request::ProjectLook {
+                path: path.clone(),
+                tool,
+                id: id.map(str::to_owned),
+            },
+        )) {
+            Reply::Look(value) => value,
+            _ => panic!("not a look"),
+        };
+        let check =
+            |api: &mut Api| match ok(api.dispatch(Request::ProjectCheck { path: path.clone() })) {
+                Reply::Suggestions(found) => found,
+                _ => panic!("not a check"),
+            };
+        let found = check(&mut api);
+        let one =
+            |found: &[Suggestion], kind: &str| found.iter().find(|one| one.kind == kind).cloned();
+        let off = one(&found, "offBeat").expect("the cut at 4.1");
+        assert!((off.time - 4.1).abs() < 0.02, "{off:?}");
+        let hole = one(&found, "gap").expect("the hole at five");
+        assert!(
+            (hole.time - 5.0).abs() < 0.02 && (hole.end - 6.0).abs() < 0.02,
+            "{hole:?}"
+        );
+        assert!(one(&found, "noSound").is_some(), "{found:?}");
+        assert_eq!(found, check(&mut api), "it says the same thing twice");
+        for kind in ["offBeat", "gap"] {
+            let fix = one(&check(&mut api), kind)
+                .expect("there")
+                .fix
+                .expect("a fix");
+            edit(&mut api, fix);
+            assert!(one(&check(&mut api), kind).is_none(), "{kind} is put right");
+        }
+        // The looks agree with what was laid out.
+        let line = look(&mut api, LookTool::GetProjectTimeline, None);
+        assert!(
+            line["timeline"]["clips"]
+                .as_array()
+                .is_some_and(|clips| clips.len() >= 7)
+        );
+        assert!(
+            !line.to_string().contains(&video),
+            "no paths leave the phone"
+        );
+        let map = look(&mut api, LookTool::GetAudioBeatMap, Some(&song_id));
+        assert_eq!(map["known"], json!(true));
+        assert!(
+            map["beats"]
+                .as_array()
+                .is_some_and(|beats| beats.len() > 15)
+        );
+        let some = clips(&api, &path)
+            .into_iter()
+            .find(|(id, _)| id.to_string() != song_id)
+            .expect("a video")
+            .0
+            .to_string();
+        let clip = look(&mut api, LookTool::GetClipProperties, Some(&some));
+        assert_eq!(clip["footage"]["width"], json!(160));
+        let moves = look(&mut api, LookTool::GetMotionAnalysis, Some(&some));
+        assert_eq!(moves["known"], json!(true));
+        assert_eq!(
+            look(&mut api, LookTool::GetSceneAnalysis, Some(&some))["known"],
+            json!(true)
+        );
+        edit(
+            &mut api,
+            json!({ "op": "updateClip", "clipId": some, "patch": {
+                "videoEffects": [{ "id": "overflow.pro-shake", "params": { "amount": 33 }, "enabled": true }]
+            }}),
+        );
+        let chain = look(&mut api, LookTool::GetEffectStack, Some(&some));
+        assert_eq!(chain[0]["params"]["amount"], json!(33.0));
+        assert_eq!(
+            chain[0]["params"]["speed"],
+            json!(9.0),
+            "a default is said too"
+        );
+        edit(
+            &mut api,
+            json!({ "op": "setClipKey", "clipId": some, "property": "scale", "at": 0.0, "value": 2.0 }),
+        );
+        let keys = look(&mut api, LookTool::GetClipKeyframes, Some(&some));
+        assert_eq!(keys["scale"][0]["value"], json!(2.0));
+        err(api.dispatch(Request::ProjectLook {
+            path: path.clone(),
+            tool: LookTool::GetClipProperties,
+            id: None,
+        }));
+        for _ in 0..edits {
+            ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        }
+        assert_eq!(clips(&api, &path).len(), 3, "as it was");
 
         // There and back: the first video in the time it had.
         let first = clips(&api, &path)

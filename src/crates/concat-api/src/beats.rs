@@ -33,10 +33,10 @@ const LEAD: f64 = 0.25;
 
 /// What was heard in a file, kept so it is heard once.
 #[derive(Serialize, Deserialize, Clone)]
-struct Song {
-    beats: Vec<BeatInfo>,
-    tempo: Option<f64>,
-    drop: Option<f64>,
+pub(crate) struct Song {
+    pub(crate) beats: Vec<BeatInfo>,
+    pub(crate) tempo: Option<f64>,
+    pub(crate) drop: Option<f64>,
 }
 
 impl Fact for Song {
@@ -226,6 +226,23 @@ impl Listening {
             drop: song.drop,
         })
     }
+}
+
+/// What was heard in a clip's file before, if anybody listened.
+pub(crate) fn known_song(
+    dirs: &concat_host::AppDirs,
+    document: &Model,
+    item: &dm::Item,
+) -> Option<Song> {
+    let dm::Content::Media(cut) = &item.content else {
+        return None;
+    };
+    let file = file_of(document, item)?;
+    let key = Key::of(Path::new(file)).ok()?;
+    let which = cut
+        .stream
+        .map_or_else(|| "first".to_owned(), |stream| stream.to_string());
+    Store::open(dirs).get(&key, &which)
 }
 
 /// The song at `file`, from the store when it was heard before.
@@ -979,7 +996,7 @@ fn deal(
 
 /// Seconds of the file shown at `from` into an item's window and `len`
 /// after it.
-fn source_of(item: &dm::Item, from: TickDur, len: TickLen) -> Option<(f64, f64)> {
+pub(crate) fn source_of(item: &dm::Item, from: TickDur, len: TickLen) -> Option<(f64, f64)> {
     let dm::Content::Media(cut) = &item.content else {
         return None;
     };

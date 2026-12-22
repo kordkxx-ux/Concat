@@ -302,6 +302,35 @@ data class ProjectView(
     }
 }
 
+/** One thing `project.check` found; the words are for an agent, the screen has its own by [kind]. */
+data class Suggestion(
+    val kind: String,
+    val time: Double,
+    val end: Double,
+    val clipIds: List<String>,
+    val problem: String,
+    val explanation: String,
+    val suggestion: String,
+    /** How sure it is, 0 to 1. */
+    val confidence: Double,
+    /** The edit that puts it right, or none when a person has to choose. */
+    val fix: JSONObject?,
+) {
+    companion object {
+        fun from(json: JSONObject) = Suggestion(
+            kind = json.optString("kind"),
+            time = json.optDouble("time", 0.0),
+            end = json.optDouble("end", 0.0),
+            clipIds = json.optJSONArray("clipIds")?.let { ids -> (0 until ids.length()).map(ids::optString) }.orEmpty(),
+            problem = json.optString("problem"),
+            explanation = json.optString("explanation"),
+            suggestion = json.optString("suggestion"),
+            confidence = json.optDouble("confidence", 0.0),
+            fix = json.optJSONObject("fix"),
+        )
+    }
+}
+
 /** Something that happened to an export job: message.rs's `Event`. */
 sealed interface ApiEvent {
     val job: String

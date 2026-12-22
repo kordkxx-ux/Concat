@@ -34,11 +34,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
 import app.concat.editor.ai.Accounts
+import app.concat.editor.ai.AiTool
 import app.concat.editor.ai.ConnectDialog
 import app.concat.editor.ai.Provider
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.PackageInfo
 import app.concat.editor.api.SpeedPoint
+import app.concat.editor.api.Suggestion
 import app.concat.editor.api.objects
 import app.concat.editor.concat
 import app.concat.editor.ui.components.AccentButton
@@ -67,15 +69,18 @@ data class AiUi(
     /** What it said it did. */
     val said: String? = null,
     val error: String? = null,
+    /** It is looking at the timeline before it answers. */
+    val looking: Boolean = false,
 )
 
 /**
  * An edit asked for in words: the request and what is on the timeline go to
  * the service the person connected, which answers with a list of the app's
- * own actions, and only those are done. It never sees the footage and never
- * runs code.
+ * own actions, and only those are done. It may first look at the timeline,
+ * one thing at a time and in numbers only: it never sees the footage and
+ * never runs code.
  */
-class AiViewModel(application: Application) : AndroidViewModel(application) {
+class AiViewModel(application: Application, private val path: String) : AndroidViewModel(application) {
     private val _ui = MutableStateFlow(AiUi())
     val ui: StateFlow<AiUi> = _ui
     val accounts = Accounts.of(application)
@@ -95,13 +100,37 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                 if (packages.isEmpty()) packages = getApplication<Application>().concat.api.catalogue()
                 val question = "The project now: ${state(beats, editor)}\n\nThe request, to be carried out with the edit tool: ${request.trim().take(2000)}"
                 val told = systemWords()
-                val answer = withContext(Dispatchers.IO) { accounts.ask(told, question, "edit", "Carries out actions in the editor, in order.", INPUT) }
+                val api = getApplication<Application>().concat.api
+                // What the check said last: its edits are asked for by number.
+                var checked: List<Suggestion> = emptyList()
+                val answer = withContext(Dispatchers.IO) { accounts.ask(
+                    told,
+                    question,
+                    LOOKS,
+                    AiTool("edit", "Carries out actions in the editor, in order.", INPUT),
+                    read = { name, input ->
+                        if (name == CHECK) {
+                            checked = api.projectCheck(path)
+                            JSONArray().apply {
+                                checked.forEachIndexed { index, one ->
+                                    put(
+                                        JSONObject().put("number", index + 1).put("time", one.time).put("end", one.end).put("clips", JSONArray(one.clipIds)).put("problem", one.problem)
+                                            .put("explanation", one.explanation).put("suggestion", one.suggestion).put("confidence", one.confidence).put("canFix", one.fix != null),
+                                    )
+                                }
+                            }.toString()
+                        } else {
+                            api.projectLook(path, name, input.optString("id").ifBlank { null })
+                        }
+                    },
+                    looked = { _ui.update { it.copy(looking = true) } },
+                ) }
                 val call = answer.call
                 if (call == null) {
                     _ui.update { it.copy(said = answer.words.ifEmpty { t(R.string.phoneAi_nothing) }) }
                     return@launch
                 }
-                val done = perform(call.optJSONArray("actions")?.objects().orEmpty(), beats, editor)
+                val done = perform(call.optJSONArray("actions")?.objects().orEmpty(), beats, editor, checked)
                 val said = call.optString("say").ifBlank { answer.words }
                 _ui.update { it.copy(said = if (done == 0 && said.isBlank()) t(R.string.phoneAi_nothing) else said.ifBlank { t(R.string.phoneAi_done) }) }
             } catch (error: CancellationException) {
@@ -111,7 +140,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                 Log.w("overflow-ai", "the request failed: ${error.javaClass.simpleName}")
                 _ui.update { it.copy(error = error.message ?: t(R.string.phoneJobs_didNotWork)) }
             } finally {
-                _ui.update { it.copy(busy = false) }
+                _ui.update { it.copy(busy = false, looking = false) }
             }
         }
     }
@@ -141,6 +170,8 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
             append("Turn the person's request into the app's own actions with the edit tool: call it once, with every action in order. ")
             append("Do only what was asked. Pass a field only when it matters; a beat_edit keeps the current settings for what you leave out. ")
             append("A whole montage to the music is one beat_edit, which needs a song on the timeline. ")
+            append("You can look at the timeline first with the get_ tools and check_project; do it when the request needs it, and not for a plain beat_edit, effect or look on everything. ")
+            append("Asked what could be better, call check_project and tell the person in `say`, with times, and change nothing unless they asked for it to be fixed. ")
             append("If the app cannot do something, say so in `say` and do the rest. `say` is one or two short sentences in the person's language about what you did.\n\n")
             append("Styles for beat_edit: ").append(STYLES.joinToString { it.name }).append(".\n")
             append("Hits: ").append(STYLE_HITS.joinToString()).append(".\nTransitions for beat_edit: ").append(STYLE_TRANSITIONS.joinToString()).append(".\nLooks: ").append(STYLE_LOOKS.joinToString()).append(".\n")
@@ -157,10 +188,14 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
     // -- what it asked for --
 
     /** Does the actions this build knows, in order; how many. */
-    private fun perform(actions: List<JSONObject>, beats: BeatsViewModel, editor: EditorViewModel): Int {
+    private fun perform(actions: List<JSONObject>, beats: BeatsViewModel, editor: EditorViewModel, checked: List<Suggestion>): Int {
         var done = 0
         for (action in actions.take(24)) {
-            val all = action.optString("scope", "all") != "selected"
+            // One clip by its id, as the looks give it; else the chosen one or all.
+            val named = action.optString("clip").takeIf { id -> editor.ui.value.view?.clip(id) != null }
+            if (action.optString("clip").isNotEmpty() && named == null) continue
+            named?.let(editor::select)
+            val all = named == null && action.optString("scope", "all") != "selected"
             fun number(name: String) = action.optDouble(name).takeIf { !it.isNaN() && !it.isInfinite() }
             when (action.optString("do")) {
                 "beat_edit" -> {
@@ -198,6 +233,11 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                     editor.separate(if (action.optString("subject") == "object") "object" else "person", cutoutLook(action.optString("cutout_look"), library), cutoutBehind(action.optString("behind")), all)
                 }
                 "clear_effects" -> editor.clearEffects(all)
+                "apply_fix" -> {
+                    val one = checked.getOrNull(action.optInt("number") - 1) ?: continue
+                    val command = one.fix ?: continue
+                    editor.edit(t(R.string.phoneCheck_title)) { getApplication<Application>().concat.api.apply(path, command) }
+                }
                 "speed" -> editor.setSpeeds((number("value") ?: continue).coerceIn(0.1, 10.0), all)
                 "time_remap" -> {
                     val drawn = SpeedPoint.list(action.optJSONArray("points")).filter { !it.at.isNaN() && !it.speed.isNaN() }
@@ -241,6 +281,24 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
         fun one(of: List<String>, about: String) = kind("string", about).put("enum", JSONArray(of))
 
         const val WARMTH = 35.0
+        const val CHECK = "check_project"
+
+        /** What it may look at first. Each only reads. */
+        val LOOKS: List<AiTool> = run {
+            fun by(id: String) = JSONObject().put("type", "object").put("required", JSONArray(listOf("id"))).put("properties", JSONObject().put("id", kind("string", id)))
+            val clip = by("The clip's id, from the timeline.")
+            listOf(
+                AiTool("get_project_timeline", "The timeline: frame, lanes and every clip in time order with its id, place, speed, effects and which properties are keyed, all in seconds. Start here when the request is about particular clips.", null),
+                AiTool("get_track_details", "One lane and its clips.", by("The track's id, from the timeline.")),
+                AiTool("get_clip_properties", "One clip whole: place, footage, the stretch of its file it shows, speed along it, crop, masks.", clip),
+                AiTool("get_clip_keyframes", "One clip's keyframes by property, in the timeline's seconds.", clip),
+                AiTool("get_audio_beat_map", "A song clip's tempo, drop and beats with their force, in the timeline's seconds, once it has been listened to.", clip),
+                AiTool("get_scene_analysis", "Where the footage of a clip changes shot by itself, once it has been watched.", clip),
+                AiTool("get_motion_analysis", "How much moves in a clip along its length and where most, once it has been watched.", clip),
+                AiTool("get_effect_stack", "One clip's effects in order with every knob's value.", clip),
+                AiTool(CHECK, "What is wrong with the edit by the app's own check: cuts off the beat, black gaps, flashes of another shot, choppy slow motion and the like, numbered, with those the app can put right.", null),
+            )
+        }
 
         val INPUT: JSONObject =
                 JSONObject().put("type", "object").put("required", JSONArray(listOf("say", "actions"))).put(
@@ -254,8 +312,10 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
                                 JSONObject().put("type", "object").put("required", JSONArray(listOf("do"))).put(
                                     "properties",
                                     JSONObject()
-                                        .put("do", one(listOf("beat_edit", "add_effect", "add_preset", "add_transition", "colour", "cutout", "clear_effects", "speed", "time_remap", "reverse_remap", "reverse", "smooth_slow_motion"), "The action."))
+                                        .put("do", one(listOf("beat_edit", "add_effect", "add_preset", "add_transition", "colour", "cutout", "clear_effects", "apply_fix", "speed", "time_remap", "reverse_remap", "reverse", "smooth_slow_motion"), "The action."))
                                         .put("scope", one(listOf("selected", "all"), "Which clips, for add_effect, add_preset, add_transition, colour, cutout, clear_effects, speed and time_remap. all when left out."))
+                                        .put("clip", kind("string", "One clip instead of a scope: its id from the timeline."))
+                                        .put("number", kind("integer", "apply_fix: the number of what check_project found, one with canFix."))
                                         .put("style", kind("string", "beat_edit: a style's name to start from."))
                                         .put("pace", one(listOf("auto", "bar", "second", "beat", "half"), "beat_edit: how often the picture changes; half is twice a beat."))
                                         .put("velocity", kind("number", "beat_edit: how strong the speed ramps are, 0 to 100."))
@@ -330,6 +390,7 @@ fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, editor: EditorViewModel, onC
             if (ui.busy || beatsUi.listening) {
                 PanelLabel(
                     when {
+                        ui.looking -> stringResource(R.string.phoneAi_looking, accounts.provider.title)
                         ui.busy -> stringResource(R.string.phoneAi_thinking, accounts.provider.title)
                         beatsUi.stage.first == "watching" -> stringResource(R.string.phoneBeats_watching)
                         else -> stringResource(R.string.beats_listening)

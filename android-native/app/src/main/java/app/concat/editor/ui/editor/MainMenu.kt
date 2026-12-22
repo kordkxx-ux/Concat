@@ -17,6 +17,7 @@ val MAIN_TOOLS: List<MainTool> = listOf(
     MainTool("effects", ConcatIcons.Brush, R.string.common_effects),
     MainTool("presets", ConcatIcons.Sun, R.string.phoneLibrary_presets),
     MainTool("ai", ConcatIcons.Sparkle, R.string.phoneAi_title),
+    MainTool("critic", ConcatIcons.Eye, R.string.phoneCheck_title),
     MainTool("colour", ConcatIcons.Pipette, R.string.phoneLibrary_colour),
     MainTool("cutout", ConcatIcons.Razor, R.string.phoneCutout_title),
     MainTool("transitions", ConcatIcons.Transition, R.string.mediaPane_transitions),
