@@ -59,6 +59,9 @@ interface PreviewBridge {
      * phone's graphics failed under it; the editor says so.
      */
     fun slower(): Boolean = false
+
+    /** Draws at a share of the size each way: 1 full, 2 half, 3 a third, 4 a quarter. Exports are untouched. */
+    fun setQuality(share: Int) = Unit
 }
 
 /** Why a release build has no engine: it shows this rather than run on the stand-in. */

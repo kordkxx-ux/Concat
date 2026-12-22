@@ -529,6 +529,54 @@ pub fn speed_graph(item: &Item) -> Option<Vec<SpeedPoint>> {
     Some(points)
 }
 
+/// The mean speed of a curve as it plays: how many seconds of the file a
+/// second of the clip gets through. `None` for a curve of no points.
+pub fn curve_mean(points: &[SpeedPoint]) -> Option<f64> {
+    let (knots, smooth) = tidy(&kept(points))?;
+    samples(&knots, smooth).last().map(|sample| sample.3)
+}
+
+/// A curve of the same shape whose mean is `mean`, so that a clip playing
+/// at that pace keeps its length and what it shows when it is given it.
+/// A shape that would need speeds past the range is flattened towards the
+/// mean until it fits. `None` for a curve of no points.
+pub fn fit_curve(points: &[SpeedPoint], mean: f64) -> Option<Vec<SpeedPoint>> {
+    let (low, high) = (SLOWEST.display(), FASTEST.display());
+    let mean = mean.clamp(low, high);
+    let own = curve_mean(points)?.max(1e-6);
+    for keep in [1.0, 0.85, 0.7, 0.5, 0.3, 0.1] {
+        let mut out: Vec<SpeedPoint> = points
+            .iter()
+            .map(|p| {
+                let speed = p.speed / own * mean;
+                SpeedPoint {
+                    at: p.at,
+                    speed: mean + (speed - mean) * keep,
+                    slope: p.slope.map(|slope| slope / own * mean * keep),
+                }
+            })
+            .collect();
+        for _ in 0..12 {
+            let now = curve_mean(&out)?.max(1e-6);
+            if (now / mean - 1.0).abs() < 1e-5 {
+                break;
+            }
+            for p in &mut out {
+                p.speed = (p.speed * mean / now).clamp(low, high);
+                p.slope = p.slope.map(|slope| slope * mean / now);
+            }
+        }
+        if (curve_mean(&out)? / mean - 1.0).abs() < 1e-3 {
+            return Some(out);
+        }
+    }
+    Some(vec![SpeedPoint {
+        at: 0.0,
+        speed: mean,
+        slope: Some(0.0),
+    }])
+}
+
 impl Ed<'_> {
     /// `setClipSpeed`.
     pub(crate) fn set_speed(
@@ -607,15 +655,22 @@ impl Ed<'_> {
         // Not so short that the whole of it would play faster than the
         // fastest pace.
         let least = (span.get().abs().saturating_add(15)) / 16;
-        let Some(len) = TickLen::new(((size / mean).round() as i64).max(least)) else {
+        let Some(mut len) = TickLen::new(((size / mean).round() as i64).max(least)) else {
             return Ok(());
         };
+        // A curve made to keep the clip's length keeps it to the tick:
+        // what comes after it on the lane stays where it is.
+        if (len.get() - item.len.get()).abs().saturating_mul(500) <= item.len.get() {
+            len = item.len;
+        }
         let l = len.get() as f64;
+        // The source used, as a share of the whole span.
+        let share = size / samples.last().map_or(1.0, |s| s.3).max(1e-9);
         let mut points: Vec<(TimePoint, f64, f64)> = Vec::new();
         for (x, before, after, used) in samples {
             let point = TimePoint {
                 at: Tick::new(item.offset.get() + (x * l).round() as i64),
-                source: Tick::new(from.get() + (sign * used * l).round() as i64),
+                source: Tick::new(from.get() + (sign * used * share).round() as i64),
             };
             if points
                 .last()

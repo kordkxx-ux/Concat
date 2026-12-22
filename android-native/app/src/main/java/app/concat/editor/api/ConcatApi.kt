@@ -259,8 +259,8 @@ class ConcatApi(val engine: EngineBridge) {
     // -- beats --
 
     /** Starts hearing the beats of [clipId]'s file; the job's name. They come in `beats.done`. */
-    suspend fun beatsFind(path: String, clipId: String): String =
-        (request(method("beats.find").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
+    suspend fun beatsFind(path: String, clipId: String, watch: Boolean = false): String =
+        (request(method("beats.find").put("path", path).put("clipId", clipId).put("watch", watch)) as JSONObject).getString("job")
 
     /** The pictures over the song [clipId] edited to its [beats] as [plan] says, one undo step. */
     suspend fun beatsLay(path: String, clipId: String, beats: JSONArray, plan: JSONObject) = view(
@@ -300,6 +300,31 @@ class ConcatApi(val engine: EngineBridge) {
             .put("file", event.getString("file")).put("sourceStart", event.getDouble("sourceStart"))
             .put("covered", event.getDouble("covered")),
     )
+
+    /** The clip there and back in the time it had: the copy a `reverse.done` [event] named is the way back. */
+    suspend fun clipsBoomerang(path: String, event: JSONObject, out: List<SpeedPoint>, back: List<SpeedPoint>) = view(
+        method("clips.boomerang").put("path", path).put("clipId", event.getString("clipId"))
+            .put("file", event.getString("file")).put("sourceStart", event.getDouble("sourceStart"))
+            .put("covered", event.getDouble("covered")).put("out", SpeedPoint.array(out)).put("back", SpeedPoint.array(back)),
+    )
+
+    /** The clips' speed graphs set by shape: each keeps its length and what it shows. */
+    suspend fun clipsShapeSpeed(path: String, clipIds: List<String>, curve: List<SpeedPoint>) = view(
+        method("clips.shapeSpeed").put("path", path).put("clipIds", JSONArray(clipIds)).put("curve", SpeedPoint.array(curve)),
+    )
+
+    /** Starts writing the clip's span with the frames between its frames; the job's name. */
+    suspend fun clipsSmooth(path: String, clipId: String): String =
+        (request(method("clips.smooth").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
+
+    /** The clip shown from the copy a `smooth.done` [event] named. */
+    suspend fun clipsUseSmooth(path: String, event: JSONObject) = view(
+        method("clips.useSmooth").put("path", path).put("clipId", event.getString("clipId"))
+            .put("file", event.getString("file")).put("sourceStart", event.getDouble("sourceStart"))
+            .put("covered", event.getDouble("covered")),
+    )
+
+    suspend fun smoothCancel(job: String) = request(method("smooth.cancel").put("job", job))
 
     suspend fun reverseCancel(job: String) = request(method("reverse.cancel").put("job", job))
 
@@ -360,6 +385,13 @@ object Commands {
             "curve",
             JSONArray().apply { points.forEach { (at, speed) -> put(JSONObject().put("at", at).put("speed", speed).put("slope", 0.0)) } },
         )
+
+    /** The clip's enhanced copy shown, or its own file. */
+    fun setClipEnhanced(clipId: String, on: Boolean) = op("setClipEnhanced").put("clipId", clipId).put("on", on)
+
+    /** A speed graph at the speeds it says; the clip's length follows. */
+    fun setClipSpeedGraph(clipId: String, points: List<SpeedPoint>) =
+        op("setClipSpeedCurve").put("clipId", clipId).put("curve", SpeedPoint.array(points)).put("ripple", true)
 
     fun trimClip(clipId: String, edge: String, delta: Double, ripple: Boolean) =
         op("trimClip").put("clipId", clipId).put("edge", edge).put("delta", delta).put("ripple", ripple)

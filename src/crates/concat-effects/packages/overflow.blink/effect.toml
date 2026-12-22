@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.blink"
+name = "Black Blink"
+kind = "effect"
+category = "Flash"
+order = 0
+intensity = "amount"
+description = "A frame or two of black before the hit, once or a few times, so the next picture lands harder."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "length"
+label = "Black For"
+unit = "fr"
+min = 1
+max = 60
+step = 1
+default = 2
+
+[[param]]
+key = "times"
+label = "Times"
+min = 1
+max = 6
+step = 1
+default = 1
+
+[[param]]
+key = "gap"
+label = "Gap"
+unit = "fr"
+min = 1
+max = 60
+step = 1
+default = 3
+
+[[param]]
+key = "look"
+label = "Colour"
+type = "enum"
+values = [0, 1]
+labels = ["Black", "White"]
+default = 0
+min = 0
+max = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.5

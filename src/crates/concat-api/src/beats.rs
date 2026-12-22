@@ -8,33 +8,67 @@
 //! makes the same edit.
 
 use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use concat_doc::commands::{self, Command, ItemPatch, Piece};
+use concat_doc::commands::{self, Command, ItemPatch, Piece, fit_curve};
 use concat_doc::model::{self as dm, ItemId, LaneId, Model};
-use concat_doc::{Document, Origin, Rate, Tick, TickDur, TickLen};
+use concat_doc::{Document, Origin, Rate, Snap, Tick, TickDur, TickLen};
+use concat_footage::action::Action;
 use concat_footage::beat_edit::{Beat, lay, paced};
+use concat_footage::store::{Fact, Key, Store};
+use serde::{Deserialize, Serialize};
 
-use crate::message::{BeatInfo, BeatPlan, Event, Started};
+use crate::message::{BeatInfo, BeatPlan, CurvePoint, Event, PlanEffect, Started};
 use crate::{Api, ApiError, EditorView, facts};
 
 /// A picture shorter than this is not given a speed curve: there is no
 /// room in it to be fast and slow.
 const LEAST_CURVE: f64 = 0.18;
+/// How long a transition on a beat is, where the pieces have room.
+const TRANSITION: f64 = 0.36;
+/// How much of a transition is before its cut: it starts as the beat does.
+const LEAD: f64 = 0.25;
+
+/// What was heard in a file, kept so it is heard once.
+#[derive(Serialize, Deserialize, Clone)]
+struct Song {
+    beats: Vec<BeatInfo>,
+    tempo: Option<f64>,
+    drop: Option<f64>,
+}
+
+impl Fact for Song {
+    const KIND: &'static str = "song";
+    const VERSION: u32 = 1;
+}
 
 impl Api {
     /// [`crate::Request::BeatsFind`].
-    pub(crate) fn find_beats(&mut self, path: &str, clip_id: &str) -> Result<Started, ApiError> {
-        let (file, stream, project) = {
+    pub(crate) fn find_beats(
+        &mut self,
+        path: &str,
+        clip_id: &str,
+        watch: bool,
+    ) -> Result<Started, ApiError> {
+        let (file, stream, project, videos) = {
             let session = self.session(path)?;
-            let clip = facts(&session.document(), clip_id)?;
+            let document = session.document();
+            let clip = facts(&document, clip_id)?;
             let media = clip
                 .media
                 .ok_or_else(|| ApiError::invalid(format!("clip {clip_id} has no file to hear")))?;
+            let videos = if watch {
+                videos(&document, clip.id)
+            } else {
+                Vec::new()
+            };
             (
                 media.path,
                 clip.stream.map(|stream| stream as usize),
                 session.path().to_owned(),
+                videos,
             )
         };
         let started = Started {
@@ -44,33 +78,47 @@ impl Api {
         };
         let job = started.job.clone();
         let clip_id = clip_id.to_owned();
+        let dirs = self.dirs.clone();
+        let events = Arc::clone(&self.events);
         self.background(started, "listening for beats", move || {
-            let heard = concat_speech::beats::analyse_file(
-                std::path::Path::new(&file),
-                stream,
-                &AtomicBool::new(false),
-                |_| {},
-            );
-            match heard {
-                Ok(heard) => Event::BeatsDone {
-                    job,
-                    path: project,
-                    clip_id,
-                    beats: heard
-                        .beats
-                        .iter()
-                        .map(|beat| BeatInfo {
-                            time: beat.time,
-                            bar: beat.downbeat,
-                        })
-                        .collect(),
-                    tempo: heard.tempo,
-                },
-                Err(halt) => Event::BeatsFailed {
-                    job,
-                    path: project,
-                    error: crate::halt_error(halt, "The listening was cancelled"),
-                },
+            let mut last = -1.0_f32;
+            let mut said = |stage: &str, fraction: f32| {
+                if (fraction - last).abs() >= 0.02 {
+                    last = fraction;
+                    events(Event::BeatsProgress {
+                        job: job.clone(),
+                        path: project.clone(),
+                        stage: stage.to_owned(),
+                        fraction,
+                    });
+                }
+            };
+            let never = AtomicBool::new(false);
+            let song = match hear(&dirs, Path::new(&file), stream, &never, &mut |fraction| {
+                said("listening", fraction);
+            }) {
+                Ok(song) => song,
+                Err(halt) => {
+                    return Event::BeatsFailed {
+                        job,
+                        path: project,
+                        error: crate::halt_error(halt, "The listening was cancelled"),
+                    };
+                }
+            };
+            let count = videos.len().max(1) as f32;
+            for (index, video) in videos.iter().enumerate() {
+                let mut on = |fraction: f32| said("watching", (index as f32 + fraction) / count);
+                // One that cannot be looked through is edited blind.
+                let _ = Action::of(&dirs, Path::new(video), 2, &never, &mut on);
+            }
+            Event::BeatsDone {
+                job,
+                path: project,
+                clip_id,
+                beats: song.beats,
+                tempo: song.tempo,
+                drop: song.drop,
             }
         })
     }
@@ -84,17 +132,73 @@ impl Api {
         plan: &BeatPlan,
     ) -> Result<EditorView, ApiError> {
         let document = self.session(path)?.document();
-        let command = edit(&document, clip_id, beats, plan)?;
+        let mut known: BTreeMap<String, Action> = BTreeMap::new();
+        if plan.smart {
+            let song = facts(&document, clip_id)?.id;
+            for video in videos(&document, song) {
+                if let Some(action) = Action::known(&self.dirs, Path::new(&video)) {
+                    known.insert(video, action);
+                }
+            }
+        }
+        let command = edit(&document, clip_id, beats, plan, &known)?;
         self.apply_doc(path, command)
     }
 }
 
-fn tick(seconds: f64) -> Tick {
+/// The song at `file`, from the store when it was heard before.
+fn hear(
+    dirs: &concat_host::AppDirs,
+    file: &Path,
+    stream: Option<usize>,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<Song, concat_core::Halt> {
+    let store = Store::open(dirs);
+    let key = Key::of(file)?;
+    let which = stream.map_or_else(|| "first".to_owned(), |stream| stream.to_string());
+    if let Some(song) = store.get(&key, &which) {
+        return Ok(song);
+    }
+    let (heard, force) = concat_speech::beats::analyse_force(file, stream, cancel, progress)?;
+    let song = Song {
+        beats: heard
+            .beats
+            .iter()
+            .enumerate()
+            .map(|(index, beat)| BeatInfo {
+                time: beat.time,
+                bar: beat.downbeat,
+                force: f64::from(force.beats.get(index).copied().unwrap_or(0.0)),
+            })
+            .collect(),
+        tempo: heard.tempo,
+        drop: force.drop,
+    };
+    store.put(&key, &which, &song);
+    Ok(song)
+}
+
+pub(crate) fn tick(seconds: f64) -> Tick {
     Tick::from_display_seconds(seconds).unwrap_or(Tick::ZERO)
 }
 
 fn seconds(len: TickDur) -> f64 {
     len.display_seconds()
+}
+
+/// A place in time a piece goes, and how hard the song hits as it starts.
+#[derive(Clone, Copy, Debug)]
+struct Slot {
+    start: Tick,
+    len: TickLen,
+    power: f64,
+}
+
+/// How hard a beat hits, 0 to 1: its force, and a bar's start over the
+/// rest.
+fn power(beat: &BeatInfo) -> f64 {
+    beat.force.clamp(0.0, 1.0) * 0.65 + if beat.bar { 0.35 } else { 0.0 }
 }
 
 /// The whole edit as one command.
@@ -103,31 +207,387 @@ fn edit(
     song_id: &str,
     beats: &[BeatInfo],
     plan: &BeatPlan,
+    known: &BTreeMap<String, Action>,
 ) -> Result<Command, ApiError> {
     let song = facts(document, song_id)?;
+    let rate = rate_of(document, song.id);
+    let on_frame = |at: Tick| rate.snap(at, Snap::Nearest).unwrap_or(at);
     let speed = song.speed.max(1e-6);
-    let to = song.source_start + song.duration * speed;
-    let mut placed: Vec<Beat> = beats
+    let into = |time: f64| (time - song.source_start) / speed;
+
+    // The stretch of the song used, from `skip` on for `whole` seconds.
+    let length = plan
+        .length
+        .filter(|length| length.is_finite() && *length >= 0.5)
+        .map(|length| length.min(song.duration));
+    let whole = length.unwrap_or(song.duration);
+    let drop = plan
+        .drop
+        .filter(|drop| drop.is_finite())
+        .map(into)
+        .filter(|at| *at > 0.0 && *at < song.duration);
+    let mut skip = 0.0;
+    if let (Some(_), true, Some(drop)) = (length, plan.lead_to_drop, drop)
+        && drop > whole * 0.45
+    {
+        let wanted = (drop - whole * 0.35).clamp(0.0, (song.duration - whole).max(0.0));
+        // From a bar's start, so the song comes in on its foot.
+        skip = beats
+            .iter()
+            .filter(|beat| beat.bar)
+            .map(|beat| into(beat.time))
+            .filter(|at| *at >= 0.0 && *at <= wanted + 1e-6)
+            .fold(0.0, f64::max);
+    }
+    let from = tick(song.start);
+    let to = match length {
+        Some(_) => on_frame(tick(song.start + whole)),
+        None => tick(song.start + song.duration),
+    };
+    let mut heard: Vec<(Tick, BeatInfo)> = beats
         .iter()
-        .filter(|beat| beat.time.is_finite() && beat.time >= song.source_start && beat.time < to)
-        .map(|beat| {
-            let at = song.start + (beat.time - song.source_start) / speed;
-            (tick(at), beat.bar)
-        })
+        .filter(|beat| beat.time.is_finite())
+        .map(|beat| (into(beat.time) - skip, *beat))
+        .filter(|(at, _)| *at >= 0.0)
+        .map(|(at, beat)| (tick(song.start + at), beat))
+        .filter(|(at, _)| *at < to)
         .collect();
-    placed.sort_by_key(|(at, _)| *at);
-    placed.dedup_by_key(|(at, _)| *at);
-    if placed.len() < 2 {
+    heard.sort_by_key(|(at, _)| *at);
+    heard.dedup_by_key(|(at, _)| *at);
+    if heard.len() < 2 {
         return Err(ApiError::invalid("no beat was found in this sound"));
     }
+    let drop = drop.map(|at| tick(song.start + at - skip)).and_then(|at| {
+        heard
+            .iter()
+            .map(|(beat, _)| *beat)
+            .min_by_key(|beat| (*beat - at).get().abs())
+            .filter(|beat| *beat > from && *beat < to)
+    });
 
+    let mut placed: Vec<Beat> = heard.iter().map(|(at, beat)| (*at, beat.bar)).collect();
     let clips = pictures(document, song.id)?;
+    let marks = marks(&mut placed, plan, clips.len(), drop)?;
+
+    let mut first: Vec<Command> = Vec::new();
+    let mut pieces = if plan.smart || length.is_some() {
+        let slots = slots(&heard, &placed, &marks, (from, to), &clips, rate);
+        let dealt = deal(document, &slots, &clips, known, plan);
+        let used: Vec<ItemId> = dealt.iter().map(|piece| piece.item).collect();
+        let mut out = dealt;
+        let mut rest: Vec<ItemId> = Vec::new();
+        let mut at = to;
+        for (id, len) in &clips {
+            if used.contains(id) {
+                continue;
+            }
+            if length.is_some() {
+                rest.push(*id);
+            } else {
+                out.push(Piece {
+                    item: *id,
+                    from: TickDur::ZERO,
+                    start: at,
+                    len: *len,
+                });
+                at += *len;
+            }
+        }
+        if !rest.is_empty() {
+            first.push(Command::RemoveClips {
+                items: rest,
+                ripple: false,
+            });
+        }
+        out
+    } else {
+        lay(&clips, &placed, &marks, (from, to), rate)
+    };
+    if pieces.is_empty() {
+        return Err(ApiError::invalid("no change would fall on a beat"));
+    }
+    if plan.shuffle > 0 && !plan.smart && length.is_none() {
+        shuffle(&mut pieces, &clips, to, plan.shuffle);
+    }
+    let old = old_transitions(document, song.id, plan);
+    if !old.is_empty() {
+        first.push(Command::RemoveClips {
+            items: old,
+            ripple: false,
+        });
+    }
+    if length.is_some()
+        && let Some(len) = (to - from).to_len()
+    {
+        let most = document
+            .items
+            .get(song.id)
+            .map_or(TickDur::ZERO, |item| item.len.dur() - len.dur());
+        if most >= TickDur::ZERO {
+            pieces.push(Piece {
+                item: song.id,
+                from: (tick(skip) - Tick::ZERO).min(most),
+                start: from,
+                len,
+            });
+        }
+    }
+    first.push(Command::LayPieces { pieces });
+    let laid = if first.len() == 1 {
+        first.remove(0)
+    } else {
+        Command::Batch { commands: first }
+    };
+
+    let dressed = Dressing::of(plan);
+    if dressed.nothing() {
+        return Ok(laid);
+    }
+    // What the pieces will be called: the ids come from the document's own
+    // count, so laying them on a copy says what laying them here will.
+    let trial = commands::run(document, &laid, Origin::default())
+        .map_err(|error| ApiError::invalid(error.to_string()))?;
+    let made = trial.applied.selection.unwrap_or_default();
+    let after = trial
+        .commit
+        .map(|commit| commit.document().clone())
+        .ok_or_else(|| ApiError::invalid("nothing would change"))?;
+    let mut held: Vec<(ItemId, Arc<dm::Item>)> = made
+        .into_iter()
+        .filter(|id| *id != song.id)
+        .filter_map(|id| Some((id, after.items.get(id).cloned()?)))
+        .filter(|(_, item)| item.start < to && is_picture(&after, item))
+        .collect();
+    held.sort_by_key(|(_, item)| item.start);
+    let near = |at: Tick| -> f64 {
+        heard
+            .iter()
+            .min_by_key(|(beat, _)| (*beat - at).get().abs())
+            .filter(|(beat, _)| seconds(*beat - at).abs() < 0.05)
+            .map_or(0.0, |(_, beat)| power(beat))
+    };
+    let powers: Vec<f64> = held.iter().map(|(_, item)| near(item.start)).collect();
+    let mut all = vec![laid];
+    all.extend(dressed.commands(&after, &held, &powers, drop.map(on_frame)));
+    Ok(Command::Batch { commands: all })
+}
+
+/// What a plan puts on the pieces.
+struct Dressing<'a> {
+    plan: &'a BeatPlan,
+    velocity: f64,
+    hits: Vec<PlanEffect>,
+}
+
+impl Dressing<'_> {
+    fn of(plan: &BeatPlan) -> Dressing<'_> {
+        let mut hits = plan.hits.clone();
+        if hits.is_empty()
+            && let Some(package) = &plan.hit
+        {
+            let amount = plan.hit_amount.filter(|amount| amount.is_finite());
+            hits.push(PlanEffect {
+                package: package.clone(),
+                params: amount
+                    .map(|amount| ("amount".to_owned(), amount))
+                    .into_iter()
+                    .collect(),
+            });
+        }
+        Dressing {
+            plan,
+            velocity: if plan.velocity.is_finite() {
+                plan.velocity.clamp(0.0, 100.0) / 100.0
+            } else {
+                0.0
+            },
+            hits,
+        }
+    }
+
+    fn nothing(&self) -> bool {
+        self.velocity <= 0.0
+            && self.hits.is_empty()
+            && self.plan.strong.is_empty()
+            && self.plan.transitions.is_empty()
+            && self.plan.look.is_empty()
+            && self.plan.drop_hit.is_none()
+            && self.plan.clear.is_empty()
+    }
+
+    fn commands(
+        &self,
+        after: &Document<Model>,
+        held: &[(ItemId, Arc<dm::Item>)],
+        powers: &[f64],
+        drop: Option<Tick>,
+    ) -> Vec<Command> {
+        let plan = self.plan;
+        let mut roll = Roll::new(plan.shuffle.wrapping_add(17));
+        let calm = |at: Tick| plan.build_up && drop.is_some_and(|drop| at < drop);
+        let mut sorted = powers.to_vec();
+        sorted.sort_by(f64::total_cmp);
+        let at_share = |share: f64| -> f64 {
+            let last = sorted.len().saturating_sub(1);
+            sorted
+                .get((last as f64 * share.clamp(0.0, 1.0)).round() as usize)
+                .copied()
+                .unwrap_or(0.0)
+        };
+        let hard = at_share(0.72).max(0.35);
+        let density = plan
+            .density
+            .filter(|share| share.is_finite())
+            .map_or(1.0, |share| share.clamp(0.0, 100.0) / 100.0);
+        let any_strong = !plan.strong.is_empty() || !plan.transitions.is_empty();
+
+        let mut out = Vec::new();
+        let (mut last_hit, mut turn) = (usize::MAX, false);
+        for (index, (id, item)) in held.iter().enumerate() {
+            let calm = calm(item.start);
+            let long = seconds(item.len.dur());
+            let velocity = self.velocity * if calm { 0.6 } else { 1.0 };
+            if velocity > 0.0
+                && is_video(after, item)
+                && long >= LEAST_CURVE
+                && let Some(curve) = curve_for(item, &plan.curve, velocity)
+            {
+                out.push(Command::SetClipSpeedCurve {
+                    item: *id,
+                    curve: Some(curve),
+                    ripple: false,
+                });
+            }
+            let dropped = drop.is_some_and(|drop| seconds(item.start - drop).abs() < 0.02);
+            let strong = any_strong && !calm && powers[index] >= hard;
+            let mut hit: Option<&PlanEffect> = None;
+            if dropped && plan.drop_hit.is_some() {
+                hit = plan.drop_hit.as_ref();
+            } else if strong {
+                turn = !turn;
+                let meets = index
+                    .checked_sub(1)
+                    .and_then(|before| held.get(before))
+                    .filter(|(_, before)| before.start + before.len == item.start);
+                let shifts = !plan.transitions.is_empty() && (turn || plan.strong.is_empty());
+                if let (true, Some((_, before))) = (shifts, meets) {
+                    let len = TRANSITION
+                        .min(long * 0.9)
+                        .min(seconds(before.len.dur()) * 0.9);
+                    let which = &plan.transitions[roll.below(plan.transitions.len())];
+                    if len >= 0.12
+                        && let Some(len) = (tick(len) - Tick::ZERO).to_len()
+                    {
+                        let lead = TickDur::new((len.get() as f64 * LEAD) as i64);
+                        out.push(Command::AddTransitionClip {
+                            start: item.start - lead,
+                            len: Some(len),
+                            package: which.package.clone(),
+                            name: String::new(),
+                            lane: None,
+                        });
+                    }
+                } else if !plan.strong.is_empty() {
+                    hit = Some(&plan.strong[roll.below(plan.strong.len())]);
+                }
+            }
+            let asked = density * if calm { 0.35 } else { 1.0 };
+            if hit.is_none() && !strong && !self.hits.is_empty() {
+                let enough =
+                    asked >= 1.0 || (asked > 0.0 && powers[index] >= at_share(1.0 - asked));
+                if enough {
+                    let mut pick = roll.below(self.hits.len());
+                    if pick == last_hit {
+                        pick = (pick + 1) % self.hits.len();
+                    }
+                    last_hit = pick;
+                    hit = Some(&self.hits[pick]);
+                }
+            }
+            let put: Vec<&PlanEffect> = plan.look.iter().chain(hit).collect();
+            let gone = |effect: &dm::Effect| {
+                plan.clear.contains(&effect.package)
+                    || put.iter().any(|put| put.package == effect.package)
+            };
+            let had: Vec<dm::Effect> = item
+                .effects
+                .iter()
+                .filter_map(dm::Entry::known)
+                .cloned()
+                .collect();
+            if put.is_empty() && !had.iter().any(gone) {
+                continue;
+            }
+            let mut effects: Vec<dm::Effect> =
+                had.into_iter().filter(|effect| !gone(effect)).collect();
+            effects.extend(put.into_iter().map(made_of));
+            out.push(Command::UpdateClip {
+                item: *id,
+                patch: ItemPatch {
+                    effects: Some(effects),
+                    ..ItemPatch::default()
+                },
+            });
+        }
+        out
+    }
+}
+
+/// A plan's effect as the document holds one.
+fn made_of(put: &PlanEffect) -> dm::Effect {
+    let mut effect = dm::Effect::new(commands::placeholder(), put.package.clone());
+    for (key, value) in &put.params {
+        if value.is_finite() {
+            effect
+                .params
+                .insert(key.clone(), dm::Param::fixed(Some(*value)));
+        }
+    }
+    effect
+}
+
+/// The transitions an earlier plan laid, which this one does over.
+fn old_transitions(document: &Model, song: ItemId, plan: &BeatPlan) -> Vec<ItemId> {
+    let sequence = |item: ItemId| {
+        document
+            .items
+            .get(item)
+            .and_then(|item| document.lanes.get(item.lane))
+            .map(|lane| lane.sequence)
+    };
+    let here = sequence(song);
+    document
+        .items
+        .iter()
+        .filter(|(id, item)| {
+            matches!(&item.content, dm::Content::Transition(effect)
+                if plan.clear.contains(&effect.package))
+                && sequence(*id) == here
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The beats to change on, by the plan's pace.
+fn marks(
+    placed: &mut Vec<Beat>,
+    plan: &BeatPlan,
+    clips: usize,
+    drop: Option<Tick>,
+) -> Result<Vec<Tick>, ApiError> {
     let pace = plan.pace.as_deref().unwrap_or("auto");
     if pace == "half" {
-        placed = halved(&placed);
+        *placed = halved(placed);
     }
-    let marks: Vec<Tick> = match pace {
-        "auto" => paced(&placed, clips.len()),
+    let bars = |beats: &[Beat]| -> Vec<Tick> {
+        beats
+            .iter()
+            .filter(|(_, bar)| *bar)
+            .map(|(at, _)| *at)
+            .collect()
+    };
+    let mut marks: Vec<Tick> = match pace {
+        "auto" => paced(placed, clips),
         "beat" | "half" => placed.iter().map(|(at, _)| *at).collect(),
         "second" => {
             let mut since = 0_usize;
@@ -140,98 +600,316 @@ fn edit(
                 .map(|(at, _)| *at)
                 .collect()
         }
-        "bar" => placed
-            .iter()
-            .filter(|(_, bar)| *bar)
-            .map(|(at, _)| *at)
-            .collect(),
+        "bar" => bars(placed),
         other => {
             return Err(ApiError::invalid(format!(
                 "unknown pace {other:?}: auto, bar, second, beat or half"
             )));
         }
     };
-    let rate = rate_of(document, song.id);
-    let within = (tick(song.start), tick(song.start + song.duration));
-    let mut pieces = lay(&clips, &placed, &marks, within, rate);
-    if pieces.is_empty() {
-        return Err(ApiError::invalid("no change would fall on a beat"));
+    if let (true, Some(drop)) = (plan.build_up, drop) {
+        let whole = bars(placed);
+        marks.retain(|at| *at >= drop || whole.contains(at));
     }
-    if plan.shuffle > 0 {
-        shuffle(&mut pieces, &clips, within.1, plan.shuffle);
+    if let Some(drop) = drop
+        && let Err(place) = marks.binary_search(&drop)
+    {
+        marks.insert(place, drop);
     }
-
-    let velocity = if plan.velocity.is_finite() {
-        plan.velocity.clamp(0.0, 100.0) / 100.0
-    } else {
-        0.0
-    };
-    let laid = Command::LayPieces { pieces };
-    if velocity <= 0.0 && plan.hit.is_none() {
-        return Ok(laid);
-    }
-    // What the pieces will be called: the ids come from the document's own
-    // count, so laying them on a copy says what laying them here will.
-    let trial = commands::run(document, &laid, Origin::default())
-        .map_err(|error| ApiError::invalid(error.to_string()))?;
-    let made = trial.applied.selection.unwrap_or_default();
-    let after = trial
-        .commit
-        .map(|commit| commit.document().clone())
-        .ok_or_else(|| ApiError::invalid("nothing would change"))?;
-    let mut all = vec![laid];
-    for id in made {
-        let Some(item) = after.items.get(id) else {
-            continue;
-        };
-        if item.start >= within.1 {
-            continue;
-        }
-        if velocity > 0.0 && is_video(&after, item) && seconds(item.len.dur()) >= LEAST_CURVE {
-            all.push(Command::SetClipSpeedCurve {
-                item: id,
-                curve: Some(curve(velocity)),
-                ripple: false,
-            });
-        }
-        if let Some(package) = &plan.hit {
-            let mut effects: Vec<dm::Effect> = item
-                .effects
-                .iter()
-                .filter_map(dm::Entry::known)
-                .filter(|effect| effect.package != *package)
-                .cloned()
-                .collect();
-            let mut hit = dm::Effect::new(commands::placeholder(), package.clone());
-            if let Some(amount) = plan.hit_amount.filter(|amount| amount.is_finite()) {
-                hit.params
-                    .insert("amount".to_owned(), dm::Param::fixed(Some(amount)));
-            }
-            effects.push(hit);
-            all.push(Command::UpdateClip {
-                item: id,
-                patch: ItemPatch {
-                    effects: Some(effects),
-                    ..ItemPatch::default()
-                },
-            });
-        }
-    }
-    Ok(Command::Batch { commands: all })
+    Ok(marks)
 }
 
-/// Fast at both cuts, slow between: a curve whose mean is 1, so the piece
-/// is as long as it was and shows the same stretch of its clip.
-fn curve(strength: f64) -> Vec<dm::SpeedPoint> {
-    let swing = 0.85 * strength;
-    [(0.0, 1.0 + swing), (0.5, 1.0 - swing), (1.0, 1.0 + swing)]
-        .into_iter()
-        .map(|(at, speed)| dm::SpeedPoint {
-            at,
-            speed,
-            slope: Some(0.0),
+/// The places the marks cut the time into, none longer than the longest
+/// clip.
+fn slots(
+    heard: &[(Tick, BeatInfo)],
+    placed: &[Beat],
+    marks: &[Tick],
+    (from, to): (Tick, Tick),
+    clips: &[(ItemId, TickLen)],
+    rate: Rate,
+) -> Vec<Slot> {
+    let on_frame = |at: Tick| rate.snap(at, Snap::Nearest).unwrap_or(at);
+    let mut cuts: Vec<Tick> = marks
+        .iter()
+        .map(|at| on_frame(*at))
+        .filter(|at| *at > from && *at < to)
+        .collect();
+    cuts.dedup();
+    let mut gaps: Vec<TickDur> = cuts.windows(2).map(|two| two[1] - two[0]).collect();
+    gaps.sort();
+    // A flash before the first change or after the last is a mistake to
+    // look at.
+    let least = gaps
+        .get(gaps.len() / 2)
+        .map_or(TickDur::ZERO, |gap| TickDur::new(gap.get() / 2));
+    if cuts.len() > 1 && cuts[0] - from < least {
+        cuts.remove(0);
+    }
+    while cuts.len() > 1 && cuts.last().is_some_and(|at| to - *at < least) {
+        cuts.pop();
+    }
+    cuts.push(to);
+    let longest = clips
+        .iter()
+        .map(|(_, len)| len.dur())
+        .max()
+        .unwrap_or(TickDur::ZERO);
+    let mut out = Vec::new();
+    let mut at = from;
+    for cut in cuts {
+        while cut > at {
+            let mut end = cut;
+            if cut - at > longest {
+                // To the last beat the longest clip reaches, or as far as
+                // it goes.
+                end = placed
+                    .iter()
+                    .map(|(beat, _)| on_frame(*beat))
+                    .filter(|beat| *beat > at && *beat - at <= longest)
+                    .max()
+                    .unwrap_or(at + longest);
+            }
+            let Some(len) = (end - at).to_len() else {
+                break;
+            };
+            let power = heard
+                .iter()
+                .min_by_key(|(beat, _)| (*beat - at).get().abs())
+                .filter(|(beat, _)| seconds(*beat - at).abs() < 0.05)
+                .map_or(0.0, |(_, beat)| power(beat));
+            out.push(Slot {
+                start: at,
+                len,
+                power,
+            });
+            at = end;
+        }
+    }
+    out
+}
+
+/// Picks a moment for every slot: where most happens, the hardest beats
+/// choosing first, every clip seen, none beside itself, and no moment
+/// twice while there are others. Another `shuffle`, another choice among
+/// the good ones.
+fn deal(
+    document: &Model,
+    slots: &[Slot],
+    clips: &[(ItemId, TickLen)],
+    known: &BTreeMap<String, Action>,
+    plan: &BeatPlan,
+) -> Vec<Piece> {
+    /// Moments are tried this far apart, or further in a long clip.
+    const STRIDE: f64 = 0.1;
+    const MOST: f64 = 240.0;
+    let total: f64 = clips.iter().map(|(_, len)| seconds(len.dur())).sum();
+    let mut roll = Roll::new(plan.shuffle);
+    let noise = if plan.shuffle > 0 { 0.3 } else { 0.0 };
+    // The slow part of the velocity is what is looked at.
+    let peak = if plan.velocity <= 0.0 {
+        0.2
+    } else {
+        plan.curve
+            .iter()
+            .filter(|point| point.at.is_finite() && point.speed.is_finite())
+            .min_by(|a, b| a.speed.total_cmp(&b.speed))
+            .map_or(0.5, |point| point.at.clamp(0.0, 1.0))
+    };
+    let mut order: Vec<usize> = (0..slots.len()).collect();
+    order.sort_by(|a, b| slots[*b].power.total_cmp(&slots[*a].power).then(a.cmp(b)));
+    let mut chosen: Vec<Option<(usize, TickDur)>> = vec![None; slots.len()];
+    let mut taken: Vec<Vec<(f64, f64)>> = vec![Vec::new(); clips.len()];
+    for at in order {
+        let slot = slots[at];
+        let len = seconds(slot.len.dur());
+        let beside = [at.checked_sub(1), Some(at + 1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|other| chosen.get(other).copied().flatten())
+            .map(|(clip, _)| clip)
+            .collect::<Vec<_>>();
+        let mut best: Option<(f64, usize, TickDur)> = None;
+        for (index, (id, long)) in clips.iter().enumerate() {
+            let spare = long.dur() - slot.len.dur();
+            if spare < TickDur::ZERO {
+                continue;
+            }
+            let Some(item) = document.items.get(*id) else {
+                continue;
+            };
+            let share = seconds(long.dur()) / total.max(1e-6) * slots.len() as f64;
+            let uses = taken[index].len() as f64;
+            let mut base = if taken[index].is_empty() {
+                0.35
+            } else {
+                -0.4 * uses / share.max(1.0)
+            };
+            if clips.len() > 1 && beside.contains(&index) {
+                base -= 0.9;
+            }
+            let action = file_of(document, item).and_then(|file| known.get(file));
+            let room = seconds(spare);
+            let steps = (room / STRIDE).ceil().clamp(1.0, MOST) as usize;
+            for step in 0..=steps {
+                let begin = TickDur::new(spare.get() * step as i64 / steps as i64);
+                let start = seconds(begin);
+                let crowd: f64 = taken[index]
+                    .iter()
+                    .map(|(a, b)| ((start + len).min(*b) - start.max(*a)).max(0.0) / len.max(1e-6))
+                    .fold(0.0, f64::max);
+                let worth = action
+                    .and_then(|action| {
+                        let (a, b) = source_of(item, begin, slot.len)?;
+                        let back = b < a;
+                        let peak = if back { 1.0 - peak } else { peak };
+                        Some(f64::from(action.worth(a.min(b), (b - a).abs(), peak)))
+                    })
+                    .unwrap_or(0.4);
+                let score = base + worth - crowd - if crowd > 0.0 { 0.15 } else { 0.0 }
+                    + noise * roll.share();
+                if best.is_none_or(|(held, _, _)| score > held + 1e-9) {
+                    best = Some((score, index, begin));
+                }
+            }
+        }
+        if let Some((_, index, begin)) = best {
+            let start = seconds(begin);
+            taken[index].push((start, start + len));
+            chosen[at] = Some((index, begin));
+        }
+    }
+    slots
+        .iter()
+        .zip(chosen)
+        .filter_map(|(slot, chosen)| {
+            let (index, from) = chosen?;
+            Some(Piece {
+                item: clips[index].0,
+                from,
+                start: slot.start,
+                len: slot.len,
+            })
         })
         .collect()
+}
+
+/// Seconds of the file shown at `from` into an item's window and `len`
+/// after it.
+fn source_of(item: &dm::Item, from: TickDur, len: TickLen) -> Option<(f64, f64)> {
+    let dm::Content::Media(cut) = &item.content else {
+        return None;
+    };
+    let at = item.offset + from;
+    Some((
+        cut.time.source_of(at)?.display_seconds(),
+        cut.time.source_of(at + len)?.display_seconds(),
+    ))
+}
+
+fn file_of<'a>(document: &'a Model, item: &dm::Item) -> Option<&'a str> {
+    let dm::Content::Media(cut) = &item.content else {
+        return None;
+    };
+    document
+        .media
+        .get(cut.media)
+        .map(|media| media.path.as_str())
+}
+
+/// The files of the videos an edit under `song` would cut, each once.
+fn videos(document: &Model, song: ItemId) -> Vec<String> {
+    let mut out: Vec<String> = pictures(document, song)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(id, _)| document.items.get(id))
+        .filter(|item| is_video(document, item))
+        .filter_map(|item| file_of(document, item).map(str::to_owned))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The curve a piece runs on: `drawn`, or fast at both cuts and slow
+/// between, `strength` of it, at the pace the piece already has, so it is
+/// as long as it was and shows the same stretch of its clip.
+fn curve_for(item: &dm::Item, drawn: &[CurvePoint], strength: f64) -> Option<Vec<dm::SpeedPoint>> {
+    let (a, b) = source_of(item, TickDur::ZERO, item.len)?;
+    let pace = (b - a).abs() / seconds(item.len.dur()).max(1e-6);
+    let points = points_of(drawn);
+    if points.is_empty() {
+        let swing = 0.85 * strength;
+        let shape: Vec<dm::SpeedPoint> =
+            [(0.0, 1.0 + swing), (0.5, 1.0 - swing), (1.0, 1.0 + swing)]
+                .into_iter()
+                .map(|(at, speed)| dm::SpeedPoint {
+                    at,
+                    speed,
+                    slope: Some(0.0),
+                })
+                .collect();
+        return fit_curve(&shape, pace);
+    }
+    let whole = fit_curve(&points, 1.0)?;
+    let part: Vec<dm::SpeedPoint> = whole
+        .into_iter()
+        .map(|p| dm::SpeedPoint {
+            at: p.at,
+            speed: 1.0 + (p.speed - 1.0) * strength,
+            slope: p.slope.map(|slope| slope * strength),
+        })
+        .collect();
+    fit_curve(&part, pace)
+}
+
+pub(crate) fn points_of(drawn: &[CurvePoint]) -> Vec<dm::SpeedPoint> {
+    drawn
+        .iter()
+        .filter(|p| p.at.is_finite() && p.speed.is_finite())
+        .map(|p| dm::SpeedPoint {
+            at: p.at,
+            speed: p.speed,
+            slope: p.slope,
+        })
+        .collect()
+}
+
+/// Numbers that look like chance and are the same for the same seed.
+struct Roll(u64);
+
+impl Roll {
+    fn new(seed: u32) -> Roll {
+        Roll(u64::from(seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+    }
+
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 >> 16
+    }
+
+    fn below(&mut self, count: usize) -> usize {
+        self.next() as usize % count.max(1)
+    }
+
+    /// From 0 up to 1.
+    fn share(&mut self) -> f64 {
+        (self.next() % 4096) as f64 / 4096.0
+    }
+}
+
+fn is_picture(document: &Model, item: &dm::Item) -> bool {
+    match &item.content {
+        dm::Content::Media(cut) => {
+            !matches!(cut.take, dm::Take::Sound)
+                && document.media.get(cut.media).is_some_and(|media| {
+                    matches!(media.kind, dm::MediaKind::Video | dm::MediaKind::Image)
+                })
+        }
+        _ => false,
+    }
 }
 
 fn halved(beats: &[Beat]) -> Vec<Beat> {
@@ -273,15 +951,7 @@ fn pictures(document: &Model, song: ItemId) -> Result<Vec<(ItemId, TickLen)>, Ap
         .map(|lane| lane.sequence);
     let mut lanes: BTreeMap<LaneId, Vec<(ItemId, Tick, TickLen)>> = BTreeMap::new();
     for (id, item) in document.items.iter() {
-        let picture = match &item.content {
-            dm::Content::Media(cut) => {
-                !matches!(cut.take, dm::Take::Sound)
-                    && document.media.get(cut.media).is_some_and(|media| {
-                        matches!(media.kind, dm::MediaKind::Video | dm::MediaKind::Image)
-                    })
-            }
-            _ => false,
-        };
+        let picture = is_picture(document, item);
         let here = document.lanes.get(item.lane).map(|lane| lane.sequence) == sequence;
         if picture && here && id != song {
             lanes
@@ -306,13 +976,8 @@ fn pictures(document: &Model, song: ItemId) -> Result<Vec<(ItemId, TickLen)>, Ap
 /// and a clip next to itself is avoided where there is another.
 fn shuffle(pieces: &mut [Piece], clips: &[(ItemId, TickLen)], end: Tick, seed: u32) {
     let long: BTreeMap<ItemId, TickDur> = clips.iter().map(|(id, len)| (*id, len.dur())).collect();
-    let mut state = u64::from(seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
-    let mut roll = |below: usize| -> usize {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        (state >> 16) as usize % below.max(1)
-    };
+    let mut dice = Roll::new(seed);
+    let mut roll = |below: usize| dice.below(below);
     let count = pieces.iter().filter(|piece| piece.start < end).count();
     let mut deck: Vec<(ItemId, TickDur)> = pieces
         .iter()

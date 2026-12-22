@@ -5,13 +5,20 @@ package app.concat.editor
 
 import android.util.Log
 import app.concat.editor.api.AppliedEffect
+import app.concat.editor.api.Clip
 import app.concat.editor.api.Commands
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.export.ExportQuality
 import app.concat.editor.export.ExportState
+import app.concat.editor.ui.editor.Ramps
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 /**
  * The export CI's emulators drive (scripts/ci/smoke-android.sh --export):
@@ -48,8 +55,11 @@ object Smoke {
                 val media = imported.media.firstOrNull { it.path == clip.absolutePath } ?: imported.media.first()
                 val placed = app.api.apply(path, Commands.addClipsInSequence(listOf(media.id), 0.0))
                 // OverFlow's own effects, drawn on the way.
-                val effects = listOf("overflow.cut-hit", "overflow.block-glitch", "overflow.deep-glow")
-                app.api.apply(path, Commands.setChain(placed.clips.first().id, "videoEffects", effects.map(AppliedEffect::fresh)))
+                val clipId = placed.clips.first().id
+                val effects = listOf("overflow.block-glitch", "overflow.shake-in", "overflow.dream-glow", "overflow.card", "overflow.cube", "overflow.grid")
+                app.api.apply(path, Commands.setChain(clipId, "videoEffects", effects.map(AppliedEffect::fresh)))
+                app.api.clipsShapeSpeed(path, listOf(clipId), Ramps.velocity)
+                copies(app, path, placed.clips.first())
                 app.api.save(path)
                 app.exports.start(path, "smoke", 1080, 1920, ExportChoice(720, null, ExportQuality.Smaller)).getOrThrow()
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
@@ -61,5 +71,42 @@ object Smoke {
                 Log.e(TAG, "smoke: the export run failed: ${error.message}", error)
             }
         }
+    }
+
+    /**
+     * What the phone's own encoder makes of a copy with the frames between
+     * its frames, and of a reverse: said, never a failure of the run. A
+     * short piece of the clip, put back after.
+     */
+    private suspend fun copies(app: ConcatApplication, path: String, clip: Clip) {
+        suspend fun ends(prefix: String, start: suspend () -> String): JSONObject? = coroutineScope {
+            val ended = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(60_000) { app.api.rawEvents.first { it.optString("event").startsWith("$prefix.") && !it.optString("event").endsWith(".progress") } } }
+            start()
+            ended.await()
+        }
+        var edits = 0
+        try {
+            if (clip.duration > 0.5) {
+                app.api.apply(path, Commands.trimClip(clip.id, "end", 0.4 - clip.duration, false))
+                edits += 1
+            }
+            val turned = ends("reverse") { app.api.clipsReverse(path, clip.id) }
+            Log.i(TAG, "smoke: note: reverse ended in ${turned?.optString("event")} ${turned?.optJSONObject("error") ?: ""}")
+            if (turned?.optString("event") == "reverse.done") {
+                val view = app.api.clipsBoomerang(path, turned, Ramps.fastSlow, Ramps.slowFast)
+                edits += 1
+                Log.i(TAG, "smoke: note: there and back in ${view.clips.size} clips, ${view.duration} s")
+            }
+            val smooth = ends("smooth") { app.api.clipsSmooth(path, clip.id) }
+            Log.i(TAG, "smoke: note: smooth ended in ${smooth?.optString("event")} ${smooth?.optJSONObject("error") ?: ""}")
+            if (smooth?.optString("event") == "smooth.done") {
+                val view = app.api.clipsUseSmooth(path, smooth)
+                edits += 1
+                Log.i(TAG, "smoke: note: smooth shown: ${view.clip(clip.id)?.smooth}")
+            }
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: copies failed: ${error.message}")
+        }
+        repeat(edits) { app.api.undo(path) }
     }
 }

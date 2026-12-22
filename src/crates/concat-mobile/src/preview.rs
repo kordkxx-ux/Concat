@@ -60,6 +60,14 @@ impl Preview {
 
 #[uniffi::export]
 impl Preview {
+    /// Draws the preview at a share of its size each way - 1 full, 2 half,
+    /// 3 a third, 4 a quarter - from the next frame on. Exports are
+    /// untouched.
+    pub fn set_quality(&self, share: u32) {
+        render::set_share(share);
+        self.renderer.seek(self.playback.position_now());
+    }
+
     /// Reads the edit again from the API and hands it to playback and the
     /// picture: call it after every edit sent through the API.
     pub fn refresh(&self) -> Result<(), MobileError> {

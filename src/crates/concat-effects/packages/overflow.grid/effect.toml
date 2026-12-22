@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.grid"
+name = "Grid"
+kind = "effect"
+category = "Split & Mirror"
+order = 0
+intensity = "amount"
+description = "The picture repeated in a wall of copies that closes up to one, or opens out from it."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "count"
+label = "Copies"
+min = 2
+max = 8
+step = 1
+default = 3
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "fr"
+min = 0
+max = 60
+step = 1
+default = 14
+
+[[param]]
+key = "way"
+label = "Direction"
+type = "enum"
+values = [0, 1, 2]
+labels = ["Close Up", "Open Out", "Stay"]
+default = 0
+min = 0
+max = 2
+
+[[param]]
+key = "gap"
+label = "Gap"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.02

@@ -60,6 +60,14 @@ class Hit(val id: String, val name: String, val onCuts: Boolean = true, val leve
 
 /** Smart Cut's Impact tab for the phone, and what an edit to the beat can put on each cut. */
 val HITS: List<Hit> = listOf(
+    Hit("overflow.shake-in", "Shake In"),
+    Hit("overflow.spin-in", "Spin In", levels = listOf(45.0, 100.0, 200.0)),
+    Hit("overflow.stretch-frame", "Stretch"),
+    Hit("overflow.grid", "Grid", levels = listOf(100.0, 100.0, 100.0)),
+    Hit("overflow.blink", "Blink", levels = listOf(100.0, 100.0, 100.0)),
+    Hit("overflow.card", "3D Card", onCuts = false, levels = listOf(100.0, 100.0, 100.0)),
+    Hit("overflow.cube", "3D Cube", onCuts = false, levels = listOf(100.0, 100.0, 100.0)),
+    Hit("overflow.dream-glow", "Dream Glow", onCuts = false),
     Hit("overflow.cut-hit", "Cut Hit"),
     Hit("overflow.edit-shake", "Shake", with = mapOf("settle" to 12.0)),
     Hit("overflow.colour-hit", "RGB"),

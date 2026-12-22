@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.spin-cut"
+name = "Spin Cut"
+kind = "transition"
+category = "Spin"
+order = 0
+description = "Both shots thrown round their middle in one blurred turn, the new one landing level."
+
+[[param]]
+key = "turn"
+label = "Turn"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 75
+
+[[param]]
+key = "zoom"
+label = "Zoom"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "way"
+label = "Direction"
+type = "enum"
+values = [0, 1]
+labels = ["Clockwise", "Anticlockwise"]
+default = 0
+min = 0
+max = 1
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

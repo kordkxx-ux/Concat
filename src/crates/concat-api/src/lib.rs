@@ -35,6 +35,7 @@ mod job;
 pub mod message;
 #[cfg(test)]
 mod project_close_tests;
+mod ramps;
 pub mod rpc;
 pub mod wire;
 
@@ -264,6 +265,8 @@ pub struct Api {
     speech: Arc<concat_speech::Speech>,
     /// The one-at-a-time slot reversed copies are written through.
     reversers: Arc<concat_host::Reversers>,
+    /// The same for copies with the frames between.
+    smoothers: Arc<concat_host::Smoothers>,
 }
 
 /// A way to stop the jobs of one [`Api`] from any thread, without waiting
@@ -332,6 +335,7 @@ impl Api {
             transcriber: Arc::new(concat_speech::Transcriber::new()),
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
+            smoothers: Arc::new(concat_host::Smoothers::new()),
         }
     }
 
@@ -537,9 +541,41 @@ impl Api {
             } => Ok(Reply::Started(
                 self.transcribe(&path, &clip_id, model, language)?,
             )),
-            Request::BeatsFind { path, clip_id } => {
-                Ok(Reply::Started(self.find_beats(&path, &clip_id)?))
+            Request::BeatsFind {
+                path,
+                clip_id,
+                watch,
+            } => Ok(Reply::Started(self.find_beats(&path, &clip_id, watch)?)),
+            Request::ClipsBoomerang {
+                path,
+                clip_id,
+                file,
+                source_start,
+                covered,
+                out,
+                back,
+            } => {
+                view(self.boomerang(&path, &clip_id, &file, source_start, covered, &out, &back)?)
             }
+            Request::ClipsSmooth { path, clip_id } => {
+                Ok(Reply::Started(self.smooth(&path, &clip_id)?))
+            }
+            Request::ClipsUseSmooth {
+                path,
+                clip_id,
+                file,
+                source_start,
+                covered,
+            } => view(self.use_smooth(&path, &clip_id, &file, source_start, covered)?),
+            Request::SmoothCancel { job } => {
+                self.cancel_smooth(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::ClipsShapeSpeed {
+                path,
+                clip_ids,
+                curve,
+            } => view(self.shape_speed(&path, &clip_ids, &curve)?),
             Request::BeatsLay {
                 path,
                 clip_id,
@@ -4119,6 +4155,7 @@ mod tests {
         ok(api.dispatch(Request::BeatsFind {
             path: path.clone(),
             clip_id: song_id.clone(),
+            watch: true,
         }));
         api.finish();
         let (beats, tempo) = events
@@ -4143,6 +4180,7 @@ mod tests {
                 velocity: 80.0,
                 hit: Some("overflow.cut-hit".into()),
                 hit_amount: Some(60.0),
+                ..message::BeatPlan::default()
             },
         }));
         let laid: Vec<_> = clips(&api, &path)
@@ -4172,5 +4210,141 @@ mod tests {
         }
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         assert_eq!(clips(&api, &path).len(), 3, "one undo takes it all back");
+
+        // A whole style, five seconds long: the song is cut to it, the
+        // pictures fill it, and the strong beats have transitions.
+        let named = |package: &str| message::PlanEffect {
+            package: package.to_owned(),
+            ..message::PlanEffect::default()
+        };
+        ok(api.dispatch(Request::BeatsLay {
+            path: path.clone(),
+            clip_id: song_id.clone(),
+            beats,
+            plan: message::BeatPlan {
+                pace: Some("beat".into()),
+                shuffle: 2,
+                velocity: 90.0,
+                smart: true,
+                hits: vec![named("overflow.shake-in"), named("overflow.colour-hit")],
+                strong: vec![named("overflow.spin-in")],
+                transitions: vec![named("overflow.strips-cut")],
+                look: vec![named("overflow.dream-glow")],
+                length: Some(5.0),
+                clear: vec!["overflow.cut-hit".into()],
+                ..message::BeatPlan::default()
+            },
+        }));
+        let held = clips(&api, &path);
+        let end = held
+            .iter()
+            .map(|(_, item)| secs(item.start + item.len))
+            .fold(0.0, f64::max);
+        assert!((end - 5.0).abs() < 0.04, "ends at {end}");
+        let is_shift = |item: &dm::Item| matches!(item.content, dm::Content::Transition(_));
+        assert!(held.iter().any(|(_, item)| is_shift(item)), "a transition");
+        let mut spans: Vec<(f64, f64)> = held
+            .iter()
+            .filter(|(id, item)| id.to_string() != song_id && !is_shift(item))
+            .map(|(_, item)| (secs(item.start), secs(item.start + item.len)))
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(spans.len() >= 8, "{spans:?}");
+        for two in spans.windows(2) {
+            assert!((two[0].1 - two[1].0).abs() < 1e-6, "back to back: {two:?}");
+        }
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert_eq!(clips(&api, &path).len(), 3, "one undo takes it all back");
+
+        // There and back: the first video in the time it had.
+        let first = clips(&api, &path)
+            .into_iter()
+            .find(|(id, item)| id.to_string() != song_id && secs(item.start) < 0.01)
+            .expect("the first video");
+        let length = secs(first.1.start + first.1.len);
+        ok(api.dispatch(Request::ClipsReverse {
+            path: path.clone(),
+            clip_id: first.0.to_string(),
+        }));
+        api.finish();
+        let turned = events.lock().unwrap().iter().find_map(|event| match event {
+            Event::ReverseDone {
+                file,
+                source_start,
+                covered,
+                ..
+            } => Some((file.clone(), *source_start, *covered)),
+            _ => None,
+        });
+        let Some((file, source_start, covered)) = turned else {
+            return; // no encoder on this machine
+        };
+        let point = |at: f64, speed: f64| message::CurvePoint {
+            at,
+            speed,
+            slope: Some(0.0),
+        };
+        ok(api.dispatch(Request::ClipsBoomerang {
+            path: path.clone(),
+            clip_id: first.0.to_string(),
+            file,
+            source_start,
+            covered,
+            out: vec![point(0.0, 2.0), point(1.0, 0.2)],
+            back: vec![point(0.0, 0.2), point(1.0, 2.0)],
+        }));
+        let halves: Vec<(f64, f64)> = clips(&api, &path)
+            .into_iter()
+            .filter(|(id, item)| id.to_string() != song_id && secs(item.start) < length - 0.01)
+            .map(|(_, item)| (secs(item.start), secs(item.start + item.len)))
+            .collect();
+        assert_eq!(halves.len(), 2, "{halves:?}");
+        let ends = halves.iter().map(|half| half.1).fold(0.0, f64::max);
+        assert!((ends - length).abs() < 0.05, "{halves:?} in {length}");
+
+        // The first half with the frames between: the clip as it was, on
+        // the copy.
+        ok(api.dispatch(Request::ClipsSmooth {
+            path: path.clone(),
+            clip_id: first.0.to_string(),
+        }));
+        api.finish();
+        let written = events
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|event| match event {
+                Event::SmoothDone {
+                    file,
+                    source_start,
+                    covered,
+                    ..
+                } => Some((file.clone(), *source_start, *covered)),
+                Event::SmoothFailed { error, .. } => panic!("{error}"),
+                _ => None,
+            })
+            .expect("smoothed");
+        let before = clips(&api, &path)
+            .into_iter()
+            .find(|(id, _)| *id == first.0)
+            .expect("the clip")
+            .1;
+        ok(api.dispatch(Request::ClipsUseSmooth {
+            path: path.clone(),
+            clip_id: first.0.to_string(),
+            file: written.0,
+            source_start: written.1,
+            covered: written.2,
+        }));
+        let after = clips(&api, &path)
+            .into_iter()
+            .find(|(id, _)| *id == first.0)
+            .expect("the clip")
+            .1;
+        assert_eq!((before.start, before.len), (after.start, after.len));
+        assert!(matches!(
+            &after.content,
+            dm::Content::Media(cut) if cut.enhanced.as_ref().is_some_and(|copy| copy.on)
+        ));
     }
 }

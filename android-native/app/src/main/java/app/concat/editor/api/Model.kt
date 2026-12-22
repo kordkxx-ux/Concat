@@ -46,6 +46,19 @@ enum class ClipKind {
     val hasSound get() = this == Video || this == Audio
 }
 
+/** A point of a clip's speed graph: a share of the clip, the speed there, and how steeply it changes; no slope on a straight one. */
+data class SpeedPoint(val at: Double, val speed: Double, val slope: Double? = 0.0) {
+    fun toJson(): JSONObject = JSONObject().put("at", at).put("speed", speed).put("slope", slope ?: JSONObject.NULL)
+
+    companion object {
+        fun list(array: JSONArray?): List<SpeedPoint> = array?.objects()?.map {
+            SpeedPoint(it.optDouble("at", 0.0), it.optDouble("speed", 1.0), if (it.isNull("slope")) null else it.optDouble("slope", 0.0))
+        } ?: emptyList()
+
+        fun array(points: List<SpeedPoint>): JSONArray = JSONArray().apply { points.forEach { put(it.toJson()) } }
+    }
+}
+
 /**
  * One link of a clip's effect chain (`AppliedFilter`): the package, its
  * knobs as set, and the whole object, so a chain sent back keeps what the
@@ -125,6 +138,10 @@ data class Clip(
     val keys: Map<String, List<Double>> = emptyMap(),
     /** The crop (`left`, `top`, `right`, `bottom`, each `0..1` cut off), or none. */
     val crop: JSONObject? = null,
+    /** The clip's speed graph, or nothing at one pace. */
+    val speedCurve: List<SpeedPoint> = emptyList(),
+    /** Shown from a copy with the frames between its frames. */
+    val smooth: Boolean = false,
     /** The masks, top first, as the document holds them. */
     val masks: List<JSONObject> = emptyList(),
     /** The entrance (`in`), exit (`out`) and loop (`loop`), or none. */
@@ -241,6 +258,8 @@ data class ProjectView(
                         fadeOut = it.optDouble("fadeOut", 0.0).takeIf { v -> !v.isNaN() } ?: 0.0,
                         keys = keysOf(it.optJSONArray("keys")),
                         crop = it.optJSONObject("crop"),
+                        speedCurve = SpeedPoint.list(it.optJSONArray("speedCurve")),
+                        smooth = it.optBoolean("smooth"),
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
                     )

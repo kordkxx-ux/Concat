@@ -162,12 +162,23 @@ fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
+/// What the preview is divided by each way: 1 full, 2 half, 3 a third, 4 a
+/// quarter. The whole process's, as the setting is the app's.
+static SHARE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+/// Sets [`SHARE`]; the next frame drawn is at it.
+pub(crate) fn set_share(share: u32) {
+    SHARE.store(share.clamp(1, 8), std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The frame size for a surface: the timeline's frame fitted inside it,
-/// never larger than the frame itself, even in both directions.
+/// never larger than the frame itself, even in both directions, and
+/// divided as the person's preview quality asks.
 pub(crate) fn fit(video: (u32, u32), surface: (u32, u32)) -> (u32, u32) {
     let (vw, vh) = (video.0.max(2) as f64, video.1.max(2) as f64);
     let (sw, sh) = (surface.0.max(2) as f64, surface.1.max(2) as f64);
-    let scale = (sw / vw).min(sh / vh).min(1.0);
+    let share = SHARE.load(std::sync::atomic::Ordering::Relaxed).max(1);
+    let scale = (sw / vw).min(sh / vh).min(1.0) / f64::from(share);
     let even = |value: f64| ((value.round() as u32) & !1).max(2);
     (even(vw * scale), even(vh * scale))
 }

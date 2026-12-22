@@ -107,6 +107,7 @@ impl Book {
             | Event::BeatsFailed { error, .. }
             | Event::ModelsFailed { error, .. }
             | Event::SpeechFailed { error, .. }
+            | Event::SmoothFailed { error, .. }
             | Event::ReverseFailed { error, .. } => {
                 status.state = if error.code == ErrorCode::Cancelled {
                     JobState::Cancelled
@@ -125,7 +126,9 @@ impl Book {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
             }
-            Event::SpeechDone { file, .. } | Event::ReverseDone { file, .. } => {
+            Event::SpeechDone { file, .. }
+            | Event::SmoothDone { file, .. }
+            | Event::ReverseDone { file, .. } => {
                 status.state = JobState::Done;
                 status.output = file.clone();
                 status.fraction = 1.0;
@@ -134,6 +137,16 @@ impl Book {
                 stage, fraction, ..
             } => {
                 status.stage = Some(stage.clone());
+                status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
+            }
+            Event::BeatsProgress {
+                stage, fraction, ..
+            } => {
+                status.stage = Some(stage.clone());
+                status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
+            }
+            Event::SmoothProgress { fraction, .. } => {
+                status.stage = Some("smoothing".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
             Event::ReverseProgress { fraction, .. } => {

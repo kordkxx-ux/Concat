@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.shake-in"
+name = "Shake In"
+kind = "effect"
+category = "Shake"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "The shot lands off its place, smeared along its path, and springs home in a few frames, its edges mirrored: the classic velocity-edit shake."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "fr"
+min = 3
+max = 60
+step = 1
+default = 12
+
+[[param]]
+key = "angle"
+label = "From"
+unit = "°"
+min = -180
+max = 180
+step = 1
+default = -60
+
+[[param]]
+key = "bounce"
+label = "Bounce"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "zoom"
+label = "Zoom"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "tilt"
+label = "Tilt"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[[param]]
+key = "vary"
+label = "Vary by Clip"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.03

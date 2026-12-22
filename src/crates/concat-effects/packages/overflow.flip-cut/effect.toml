@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.flip-cut"
+name = "Card Flip"
+kind = "transition"
+category = "Spin"
+shelves = ["Featured"]
+order = 0
+description = "The shot tips back into a white-edged card, flips over in space, and the next one is on its other side."
+
+[[param]]
+key = "size"
+label = "Card Size"
+unit = "%"
+min = 30
+max = 100
+step = 1
+default = 68
+
+[[param]]
+key = "border"
+label = "Border"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "way"
+label = "Axis"
+type = "enum"
+values = [0, 1]
+labels = ["Over", "Round"]
+default = 0
+min = 0
+max = 1
+
+[[param]]
+key = "tilt"
+label = "Tilt"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

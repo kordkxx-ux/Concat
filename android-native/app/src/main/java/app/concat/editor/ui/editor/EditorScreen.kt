@@ -47,6 +47,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -111,10 +113,10 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
-private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Hits)
+private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters, Panel.Hits, Panel.Remap)
 
 /** One tool of the bottom toolbar. */
 private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val onClick: () -> Unit)
@@ -149,6 +151,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val beats: BeatsViewModel = viewModel(
         key = "$path#$session#beats",
         factory = viewModelFactory { initializer { BeatsViewModel(application, path) } },
+    )
+    val ai: AiViewModel = viewModel(
+        key = "$path#$session#ai",
+        factory = viewModelFactory { initializer { AiViewModel(application) } },
     )
     val catalogue: CatalogueViewModel = viewModel(
         key = "catalogue",
@@ -319,6 +325,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
                 },
                 fullscreen = fullscreen,
+                quality = ui.quality,
+                onQuality = model::setQuality,
                 onPlay = model::togglePlay,
                 onUndo = model::undo,
                 onRedo = model::redo,
@@ -410,6 +418,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     onClose = close,
                                 )
                                 Panel.Hits -> HitsPanel(model, close)
+                                Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
+                                Panel.Ai -> AiPanel(ai, beats, model, close)
                                 null -> Unit
                             }
                         }
@@ -543,6 +553,8 @@ private fun Transport(
     canRedo: Boolean,
     keyframe: Boolean?,
     fullscreen: Boolean,
+    quality: Int,
+    onQuality: (Int) -> Unit,
     onPlay: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
@@ -559,8 +571,9 @@ private fun Transport(
                 withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
             },
             style = ConcatType.timecode,
-            modifier = Modifier.weight(1f),
+            maxLines = 1,
         )
+        Box(Modifier.weight(1f).padding(horizontal = 6.dp)) { QualityPicker(quality, onQuality) }
         IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, stringResource(if (playing) R.string.previewPane_pause else R.string.previewPane_play), onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (keyframe != null) {
@@ -577,6 +590,38 @@ private fun Transport(
             IconAction(ConcatIcons.Redo, stringResource(R.string.studio_redo), onRedo, enabled = canRedo, size = 20.dp, box = 36.dp)
             IconAction(ConcatIcons.Maximize, stringResource(if (fullscreen) R.string.phoneEditor_leaveFullScreen else R.string.phoneEditor_fullScreen), onFullscreen, size = 18.dp, box = 36.dp,
                 tint = if (fullscreen) ConcatColors.accent else ConcatColors.fg)
+        }
+    }
+}
+
+/** The preview's size, as After Effects names it: a smaller one plays heavy effects smoothly. */
+@Composable
+private fun QualityPicker(quality: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(Radii.sm)
+    Box {
+        Box(
+            Modifier.height(24.dp).clip(shape).border(1.dp, if (quality == 1) ConcatColors.lineStrong else ConcatColors.accent, shape)
+                .clickable(onClickLabel = stringResource(R.string.phonePreview_quality)) { open = true }.padding(horizontal = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                listOf("Full", "1/2", "1/3", "1/4")[(quality - 1).coerceIn(0, 3)],
+                style = ConcatType.badge,
+                color = if (quality == 1) ConcatColors.fgMuted else ConcatColors.accent,
+                maxLines = 1,
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = ConcatColors.raised) {
+            listOf("Full", "Half", "Third", "Quarter").forEachIndexed { index, name ->
+                DropdownMenuItem(
+                    text = { Text(name, style = ConcatType.body, color = if (quality == index + 1) ConcatColors.accent else ConcatColors.fg) },
+                    onClick = {
+                        open = false
+                        onPick(index + 1)
+                    },
+                )
+            }
         }
     }
 }
@@ -641,6 +686,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             Menu.Root -> listOf(
                 Tool(ConcatIcons.Razor, stringResource(R.string.titleBar_edit), onClick = a.selectMain),
                 Tool(ConcatIcons.Wand, stringResource(R.string.beats_title), active = panel == Panel.Beats, onClick = open(Panel.Beats)),
+                Tool(ConcatIcons.Sparkle, stringResource(R.string.phoneAi_title), active = panel == Panel.Ai, onClick = open(Panel.Ai)),
                 Tool(ConcatIcons.Sun, stringResource(R.string.phoneHits_title), active = panel == Panel.Hits) {
                     a.selectMain()
                     a.openPanel(Panel.Hits)
@@ -701,6 +747,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         add(Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split))
         if (picture) add(Tool(ConcatIcons.Sun, stringResource(R.string.phoneHits_title), active = panel == Panel.Hits, onClick = open(Panel.Hits)))
         if (selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Wand, stringResource(R.string.beats_title), active = panel == Panel.Beats, onClick = open(Panel.Beats)))
+        if (sound) add(Tool(ConcatIcons.Curves, "Time Remap", active = panel == Panel.Remap, onClick = open(Panel.Remap)))
         if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed)))
         if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume)))
         if (sound) add(Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade)))

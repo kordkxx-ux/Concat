@@ -336,6 +336,80 @@ pub enum Request {
         path: String,
         /// The clip whose sound is heard: a song, or a video with one.
         clip_id: String,
+        /// Also looks through the videos to be edited for where something
+        /// happens in them, for a plan that is `smart`; each file is
+        /// looked through once.
+        #[serde(default)]
+        watch: bool,
+    },
+    /// Writes the span a clip shows once more with the frames between its
+    /// frames, for slow motion that moves instead of stepping, as a job:
+    /// [`Event::SmoothProgress`] as it goes, ending in
+    /// [`Event::SmoothDone`] or [`Event::SmoothFailed`]. The clip is not
+    /// touched yet: [`Request::ClipsUseSmooth`] shows the copy on it. One
+    /// runs at a time.
+    #[serde(rename = "clips.smooth")]
+    ClipsSmooth {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+    },
+    /// Shows the copy [`Event::SmoothDone`] named on its clip; its speed,
+    /// curve and length stay. The original is kept beside it, as with an
+    /// enhanced copy.
+    #[serde(rename = "clips.useSmooth")]
+    ClipsUseSmooth {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// The copy.
+        file: String,
+        /// `sourceStart` as the event gave it.
+        source_start: f64,
+        /// `covered` as the event gave it.
+        covered: f64,
+    },
+    /// Stops the smoothing `job` after the frame in hand; it ends in
+    /// [`Event::SmoothFailed`].
+    #[serde(rename = "smooth.cancel")]
+    SmoothCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// Plays a clip there and back in the time it had: the way forward,
+    /// then the reversed copy [`Event::ReverseDone`] named, each on a speed
+    /// curve of its own. One undo step.
+    #[serde(rename = "clips.boomerang")]
+    ClipsBoomerang {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// The reversed copy.
+        file: String,
+        /// `sourceStart` as the event gave it.
+        source_start: f64,
+        /// `covered` as the event gave it.
+        covered: f64,
+        /// The way forward's curve, in any scale: only its shape counts.
+        #[serde(default)]
+        out: Vec<CurvePoint>,
+        /// The way back's.
+        #[serde(default)]
+        back: Vec<CurvePoint>,
+    },
+    /// Sets a clip's speed graph by its shape: the clip keeps its length
+    /// and the stretch of its file it shows.
+    #[serde(rename = "clips.shapeSpeed")]
+    ClipsShapeSpeed {
+        /// The project folder.
+        path: String,
+        /// The clips, each given the same shape.
+        clip_ids: Vec<String>,
+        /// The curve, in any scale.
+        curve: Vec<CurvePoint>,
     },
     /// Edits the pictures over a song to its beats, in one undo step.
     #[serde(rename = "beats.lay")]
@@ -1483,6 +1557,60 @@ pub enum Event {
         beats: Vec<BeatInfo>,
         /// Beats a minute, when there is a steady one.
         tempo: Option<f64>,
+        /// Seconds into the file where the song drops, when a place
+        /// stands out.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        drop: Option<f64>,
+    },
+    /// A smoothing moved on.
+    #[serde(rename = "smooth.progress")]
+    SmoothProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// How far, 0 to 1.
+        fraction: f32,
+    },
+    /// The copy with more frames is written. The job is over.
+    #[serde(rename = "smooth.done")]
+    SmoothDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// The copy.
+        file: String,
+        /// Seconds into the original where it starts.
+        source_start: f64,
+        /// Seconds of the original it covers.
+        covered: f64,
+    },
+    /// The copy could not be written. The job is over.
+    #[serde(rename = "smooth.failed")]
+    SmoothFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
+    /// The listening, or the looking after it, moved on.
+    #[serde(rename = "beats.progress")]
+    BeatsProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// "listening", then "watching".
+        stage: String,
+        /// How far that stage is, 0 to 1.
+        fraction: f32,
     },
     /// A sound's beats could not be heard. The job is over.
     #[serde(rename = "beats.failed")]
@@ -1625,6 +1753,10 @@ impl Event {
             | Event::CaptionsDone { job, .. }
             | Event::CaptionsFailed { job, .. }
             | Event::BeatsDone { job, .. }
+            | Event::BeatsProgress { job, .. }
+            | Event::SmoothProgress { job, .. }
+            | Event::SmoothDone { job, .. }
+            | Event::SmoothFailed { job, .. }
             | Event::BeatsFailed { job, .. }
             | Event::ModelsProgress { job, .. }
             | Event::ModelsDone { job, .. }
@@ -1648,6 +1780,34 @@ pub struct BeatInfo {
     pub time: f64,
     /// Whether it starts a bar.
     pub bar: bool,
+    /// How hard the low end hits from it to the next, 0 to 1.
+    #[serde(default)]
+    pub force: f64,
+}
+
+/// A point of a speed curve.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurvePoint {
+    /// Where, as a share of the clip.
+    pub at: f64,
+    /// The speed there.
+    pub speed: f64,
+    /// How steeply it changes there; none for straight lines.
+    #[serde(default)]
+    pub slope: Option<f64>,
+}
+
+/// An effect or transition a plan puts on pieces.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlanEffect {
+    /// Its package, as "overflow.cut-hit".
+    pub package: String,
+    /// The knobs that are not at their defaults.
+    pub params: std::collections::BTreeMap<String, f64>,
 }
 
 /// How [`Request::BeatsLay`] edits.
@@ -1669,4 +1829,36 @@ pub struct BeatPlan {
     pub hit: Option<String>,
     /// That effect's `amount`.
     pub hit_amount: Option<f64>,
+    /// The velocity's own curve instead of fast-slow-fast; its shape only.
+    /// `velocity` is how much of it.
+    pub curve: Vec<CurvePoint>,
+    /// Shows of each clip the moments where most happens, never across a
+    /// cut that is in the footage; needs `beats.find` with `watch`.
+    pub smart: bool,
+    /// Hits for the ordinary beats, taken in turn so no two alike follow.
+    pub hits: Vec<PlanEffect>,
+    /// How many of the ordinary beats get one, 0 to 100, the hardest
+    /// first; all when absent.
+    pub density: Option<f64>,
+    /// Hits for the strong beats: bars, and where the song hits hardest.
+    pub strong: Vec<PlanEffect>,
+    /// Transitions for some of the strong beats' cuts.
+    pub transitions: Vec<PlanEffect>,
+    /// On every piece, under the hits.
+    pub look: Vec<PlanEffect>,
+    /// The one hit kept for the drop.
+    pub drop_hit: Option<PlanEffect>,
+    /// Seconds into the song's file where it drops.
+    pub drop: Option<f64>,
+    /// Calm before the drop - fewer cuts, light hits - and all of it from
+    /// there on.
+    pub build_up: bool,
+    /// How long the whole edit is to be, in seconds: the song is cut to it
+    /// and nothing is left after. None keeps the song as it is.
+    pub length: Option<f64>,
+    /// With `length`, starts the song so that the drop is in it, about a
+    /// third of the way through.
+    pub lead_to_drop: bool,
+    /// Packages taken off the pieces first: what an earlier plan put on.
+    pub clear: Vec<String>,
 }

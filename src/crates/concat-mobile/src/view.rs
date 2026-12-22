@@ -42,6 +42,7 @@
 //! | `start`, `duration` | where it sits on the timeline and how long, seconds |
 //! | `sourceStart` | seconds into the file where what it shows begins: the earlier end of the span it shows, whichever way it plays |
 //! | `speed` | seconds of file per second of timeline: the clip's speed, or the average over a speed curve; its size, whichever way it plays |
+//! | `speedCurve` | the clip's speed graph where it has one: `{at, speed, slope}`, `at` a share of the clip, `slope` none on a straight one; left out for one pace |
 //! | `volume` | its level, 1 as recorded |
 //! | `text` | a title's words and look, as `updateClip`'s `text` takes it |
 //! | `videoEffects` | the picture chain in order, as `updateClip` takes it; on a transition, its package first, with its knobs |
@@ -232,6 +233,17 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
                 name.clone_from(&media.name);
             }
             (source_start, speed) = span(item, &cut.time);
+            // The copy with the frames between is shown on it.
+            let smooth = cut
+                .enhanced
+                .as_ref()
+                .filter(|copy| copy.on)
+                .and_then(|copy| document.media.get(copy.copy))
+                .and_then(|media| std::path::Path::new(&media.path).file_name())
+                .is_some_and(|name| name.to_string_lossy().starts_with("smooth-"));
+            if smooth {
+                put("smooth", json!(true));
+            }
         }
         Content::Nest(nest) => (source_start, speed) = span(item, &nest.time),
         Content::Title(title) => put(
@@ -247,6 +259,13 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     put("name", json!(name));
     put("sourceStart", json!(source_start));
     put("speed", json!(speed));
+    if let Some(curve) = concat_doc::commands::speed_graph(item) {
+        let points: Vec<Value> = curve
+            .iter()
+            .map(|p| json!({"at": p.at, "speed": p.speed, "slope": p.slope}))
+            .collect();
+        put("speedCurve", json!(points));
+    }
     put("volume", json!(item.sound.volume.value));
 
     let mut picture_chain: Vec<wire::AppliedFilter> = Vec::new();

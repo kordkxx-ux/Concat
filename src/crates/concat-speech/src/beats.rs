@@ -125,6 +125,85 @@ pub fn analyse(
     Ok(read_beats(&beat, &downbeat, seconds))
 }
 
+/// How hard a sound hits, beat by beat, and where it drops.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Force {
+    /// For each beat, how strong the low end is from it to the next, 0 to
+    /// 1 against the sound's own loudest.
+    pub beats: Vec<f32>,
+    /// The beat the song drops on: the bar with the biggest step up, when
+    /// one stands out.
+    pub drop: Option<f64>,
+}
+
+/// The beats of `path`'s sound with how hard each one hits, from one
+/// reading of the file.
+pub fn analyse_force(
+    path: &Path,
+    stream: Option<usize>,
+    cancel: &AtomicBool,
+    progress: impl FnMut(f32),
+) -> Result<(Beats, Force), Halt> {
+    let samples = decode(path, stream, cancel)?;
+    let beats = analyse(&samples, cancel, progress)?;
+    let force = force_of(&samples, &beats);
+    Ok((beats, force))
+}
+
+/// [`Force`] of mono `samples` at [`RATE`].
+fn force_of(samples: &[f32], beats: &Beats) -> Force {
+    // The low end, by two one-pole filters at about 160 Hz: a kick and a
+    // bass line, not a hat or a voice.
+    let mut low = Vec::with_capacity(samples.len() / 32 + 1);
+    let (mut first, mut second, mut sum) = (0.0_f32, 0.0_f32, 0.0_f32);
+    for (index, sample) in samples.iter().enumerate() {
+        first += (sample - first) * 0.045;
+        second += (first - second) * 0.045;
+        sum += second * second;
+        if index % 32 == 31 {
+            low.push(sum / 32.0);
+            sum = 0.0;
+        }
+    }
+    let at = |seconds: f64| ((seconds * f64::from(RATE) / 32.0) as usize).min(low.len());
+    let mut power: Vec<f32> = beats
+        .beats
+        .iter()
+        .enumerate()
+        .map(|(index, beat)| {
+            let end = beats
+                .beats
+                .get(index + 1)
+                .map_or(beat.time + 0.5, |next| next.time);
+            let window = &low[at(beat.time).min(at(end))..at(end)];
+            (window.iter().sum::<f32>() / window.len().max(1) as f32).sqrt()
+        })
+        .collect();
+    let mut sorted = power.clone();
+    sorted.sort_by(f32::total_cmp);
+    let loud = sorted
+        .get(sorted.len() * 95 / 100)
+        .copied()
+        .unwrap_or(0.0)
+        .max(1e-6);
+    for level in &mut power {
+        *level = (*level / loud).clamp(0.0, 1.0);
+    }
+    const SIDE: usize = 8;
+    let mean = |levels: &[f32]| levels.iter().sum::<f32>() / levels.len().max(1) as f32;
+    let drop = (4..power.len().saturating_sub(4))
+        .filter(|index| beats.beats[*index].downbeat)
+        .map(|index| {
+            let before = mean(&power[index.saturating_sub(SIDE)..index]);
+            let after = mean(&power[index..(index + SIDE).min(power.len())]);
+            (index, after - before)
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .filter(|(_, step)| *step > 0.22)
+        .map(|(index, _)| beats.beats[index].time);
+    Force { beats: power, drop }
+}
+
 impl Beats {
     /// The cache format: `CBT` and [`VERSION`] as a byte, the seconds and
     /// tempo (NaN for none) as f64, the count as u32, then each beat as
@@ -639,6 +718,41 @@ mod tests {
 
     /// The bands are torchaudio's: their weights sum to what its matrix
     /// sums to (502.2056 for these settings), and every band reads bins.
+    #[test]
+    fn the_drop_is_the_bar_the_low_end_comes_in_on() {
+        // 120 a minute: eight bars of a thin sound, then a kick on every
+        // beat.
+        let beats: Vec<Beat> = (0..64)
+            .map(|index| Beat {
+                time: f64::from(index) * 0.5,
+                confidence: 1.0,
+                downbeat: index % 4 == 0,
+            })
+            .collect();
+        let samples: Vec<f32> = (0..RATE as usize * 32)
+            .map(|index| {
+                let t = index as f32 / RATE as f32;
+                let thin = 0.2 * (t * 2400.0 * std::f32::consts::TAU).sin();
+                let kick = if t >= 16.0 {
+                    0.8 * (t * 60.0 * std::f32::consts::TAU).sin() * (-9.0 * (t % 0.5)).exp()
+                } else {
+                    0.0
+                };
+                thin + kick
+            })
+            .collect();
+        let force = force_of(
+            &samples,
+            &Beats {
+                beats,
+                seconds: 32.0,
+                ..Beats::default()
+            },
+        );
+        assert_eq!(force.drop, Some(16.0));
+        assert!(force.beats[10] < 0.2 && force.beats[40] > 0.7);
+    }
+
     #[test]
     fn the_bands_are_torchaudios() {
         let bands = bands();

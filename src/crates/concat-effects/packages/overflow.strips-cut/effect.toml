@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.strips-cut"
+name = "Strips"
+kind = "transition"
+category = "Slide"
+shelves = ["Featured"]
+order = 0
+description = "The new shot closes in from both sides in strips while the old one is squeezed to a line between them."
+
+[[param]]
+key = "slide"
+label = "Slide"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "shade"
+label = "Edge Shadow"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "blur"
+label = "Smear"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "way"
+label = "Direction"
+type = "enum"
+values = [0, 1]
+labels = ["Level", "Upright"]
+default = 0
+min = 0
+max = 1
+
+[[param]]
+key = "place"
+label = "Line At"
+unit = "%"
+min = 10
+max = 90
+step = 1
+default = 50
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

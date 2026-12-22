@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.dream-glow"
+name = "Dream Glow"
+kind = "effect"
+category = "Light"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "The soft, blown-out glow of a beauty edit: light parts bloom, darks go deep, skin turns to silk."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "radius"
+label = "Softness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "light"
+label = "Highlights"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "dark"
+label = "Deep Blacks"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "colour"
+label = "Colour"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"

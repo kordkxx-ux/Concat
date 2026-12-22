@@ -386,6 +386,10 @@ collect
 cat "$out/focus.txt" || true
 if [ -n "$export_clip" ]; then
   [ -n "$seen_ready" ] || fail "the export did not finish within ${wait_secs}s"
+  # What OverFlow's own jobs came to on this phone, where a build's page
+  # shows it.
+  while IFS= read -r line; do note "${line#*smoke: note: }"; done \
+    < <(grep -E ' concat +: ([A-Za-z0-9_:]+: )?smoke: note: ' "$out/concat.txt" || true)
   echo "-- the export --"
   grep -E ' concat +: ([A-Za-z0-9_:]+: )?(smoke|export): ' "$out/concat.txt" | tail -n 30 || true
   echo

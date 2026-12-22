@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.lens-cut"
+name = "Lens"
+kind = "transition"
+category = "Wipe"
+shelves = ["Featured"]
+order = 0
+description = "The new shot opens in a round lens with a dark, soft rim, springs a little, and takes the frame."
+
+[[param]]
+key = "rim"
+label = "Rim"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "bulge"
+label = "Bulge"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "across"
+label = "Across"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "down"
+label = "Down"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"

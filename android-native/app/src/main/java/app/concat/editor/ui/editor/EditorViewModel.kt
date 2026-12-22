@@ -16,12 +16,14 @@ import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.api.AppliedEffect
+import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipBounds
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.Commands
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.ProjectView
 import app.concat.editor.api.ShapeCard
+import app.concat.editor.api.SpeedPoint
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
@@ -58,6 +60,10 @@ data class EditorUi(
     val message: String? = null,
     /** The clip a reverse is being written for, and how far it is (0..1). */
     val reversing: Pair<String, Float>? = null,
+    /** The clip a copy with the frames between is being written for, and how far it is. */
+    val smoothing: Pair<String, Float>? = null,
+    /** What the preview's size is divided by: 1 full, 2 half, 3 a third, 4 a quarter. */
+    val quality: Int = 1,
     /** Each title's and shape's block as the engine painted it, for the transform box. */
     val bounds: Map<String, ClipBounds> = emptyMap(),
     /** The Stickers page's cards, once the engine has said them. */
@@ -79,6 +85,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     val ui: StateFlow<EditorUi> = _ui
     val exports get() = app.exports
     val models get() = app.models
+    private val quality = application.getSharedPreferences("preview", Application.MODE_PRIVATE)
 
     @Volatile private var preview: PreviewBridge? = null
     /** The surface waiting for the preview, when it came first. */
@@ -104,6 +111,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 _ui.update { it.copy(view = view) }
                 val made = withContext(Dispatchers.IO) { api.engine.preview(path).also { it.refresh() } }
                 preview = made
+                val share = quality.getInt(QUALITY, 1)
+                made.setQuality(share)
+                _ui.update { it.copy(quality = share) }
                 pending?.let { (surface, width, height) -> made.attachSurface(surface, width, height, MODE) }
             } catch (error: CancellationException) {
                 throw error
@@ -189,6 +199,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     // -- transport --
+
+    /** Draws the preview at [share] of its size, now and in every project after. */
+    fun setQuality(share: Int) {
+        quality.edit().putInt(QUALITY, share).apply()
+        _ui.update { it.copy(quality = share) }
+        viewModelScope.launch(Dispatchers.IO) { preview?.setQuality(share) }
+    }
 
     fun togglePlay() {
         val shown = preview ?: return
@@ -417,6 +434,69 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(hit.name) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
+    /** The clips an edit asked for in words is about: the selected one, or every picture of the main lane. */
+    private fun pictures(everywhere: Boolean): List<Clip> {
+        val view = _ui.value.view ?: return emptyList()
+        val isPicture = { clip: Clip -> clip.kind == ClipKind.Video || clip.kind == ClipKind.Image }
+        val chosen = selectedClip()?.takeIf(isPicture)
+        if (!everywhere && chosen != null) return listOf(chosen)
+        val lanes = view.clips.filter(isPicture).groupBy { it.trackId }
+        val lane = chosen?.trackId ?: lanes.maxByOrNull { (_, clips) -> clips.sumOf { it.duration } }?.key ?: return emptyList()
+        if (everywhere) return lanes[lane].orEmpty()
+        val at = _ui.value.position
+        return lanes[lane].orEmpty().filter { at >= it.start && at < it.end }.take(1)
+    }
+
+    /** [id] put on with [params], over one of the same kind. */
+    fun addEffect(id: String, name: String, params: Map<String, Double>, everywhere: Boolean) {
+        val commands = pictures(everywhere).map { clip ->
+            val link = JSONObject().put("id", id).put("params", JSONObject(params)).put("enabled", true)
+            Commands.setChain(clip.id, "videoEffects", clip.videoEffects.filter { it.id != id }.map { it.raw } + link)
+        }
+        if (commands.isNotEmpty()) change(name) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+    }
+
+    /** Every effect taken off. */
+    fun clearEffects(everywhere: Boolean) {
+        val commands = pictures(everywhere).filter { it.videoEffects.isNotEmpty() }.map { Commands.setChain(it.id, "videoEffects", emptyList()) }
+        if (commands.isNotEmpty()) change(t(R.string.common_effects)) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+    }
+
+    /** The transition [id] on the cut into the clip, or on every cut of its lane, where there is none yet. */
+    fun addTransitions(id: String, name: String, seconds: Double, everywhere: Boolean) {
+        val view = _ui.value.view ?: return
+        val lane = pictures(true).sortedBy { it.start }
+        val wanted = pictures(everywhere).map { it.id }.toSet()
+        val held = view.clips.filter { it.kind == ClipKind.Transition }
+        val commands = lane.zipWithNext().filter { (a, b) -> b.id in wanted && kotlin.math.abs(a.end - b.start) < 0.02 }
+            .filter { (_, b) -> held.none { b.start > it.start - 0.05 && b.start < it.end + 0.05 } }
+            .mapNotNull { (a, b) ->
+                val length = minOf(seconds, a.duration * 0.9, b.duration * 0.9)
+                if (length < 0.1) null else Commands.addTransitionClip(id, name, (b.start - length / 4).coerceAtLeast(0.0), length)
+            }
+        if (commands.isNotEmpty()) change(name) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+    }
+
+    /** One pace for the clip, or for all. */
+    fun setSpeeds(speed: Double, everywhere: Boolean) {
+        val commands = pictures(everywhere).filter { it.kind == ClipKind.Video }.map { Commands.setClipSpeed(it.id, speed) }
+        if (commands.isNotEmpty()) change(t(R.string.common_speed)) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+    }
+
+    /** A speed graph by its shape for the clip, or for all. */
+    fun shapeSpeeds(points: List<SpeedPoint>, everywhere: Boolean) {
+        val ids = pictures(everywhere).filter { it.kind == ClipKind.Video }.map { it.id }
+        if (ids.isNotEmpty()) change("Time Remap") { api.clipsShapeSpeed(path, ids, points) }
+    }
+
+    /** Chooses the clip an edit is about when none is; whether there is one. */
+    fun chooseVideo(): Boolean {
+        if (selectedClip()?.kind == ClipKind.Video) return true
+        val clip = pictures(false).firstOrNull { it.kind == ClipKind.Video } ?: return false
+        select(clip.id)
+        return true
+    }
+
     fun undo() = change(t(R.string.studio_undo)) { api.undo(path) }
     fun redo() = change(t(R.string.studio_redo)) { api.redo(path) }
 
@@ -472,18 +552,28 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     private val reverses = JobTracker("reverse", ::onReverse)
+    private val smooths = JobTracker("smooth", ::onSmooth)
+
+    /** The reverse being written is the way back of a Reverse Remap. */
+    private var returning = false
 
     init {
-        viewModelScope.launch { api.rawEvents.collect { reverses.offer(it) } }
+        viewModelScope.launch {
+            api.rawEvents.collect {
+                reverses.offer(it)
+                smooths.offer(it)
+            }
+        }
     }
 
     /**
      * The selected clip's span written backwards (`clips.reverse`, a job),
      * then shown from the copy (`clips.useReversed`) as one undo step.
      */
-    fun reverse() {
+    fun reverse(thereAndBack: Boolean = false) {
         val clip = selectedClip() ?: return
         if (_ui.value.reversing != null) return say(t(R.string.phoneEditor_reverseRunning))
+        returning = thereAndBack
         _ui.update { it.copy(reversing = clip.id to 0f) }
         reverses.expect()
         viewModelScope.launch {
@@ -518,12 +608,87 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             "reverse.done" -> {
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
-                change(t(R.string.common_reverse)) { api.clipsUseReversed(path, event) }
+                if (returning) {
+                    change("Reverse Remap") { api.clipsBoomerang(path, event, Ramps.fastSlow, Ramps.slowFast) }
+                } else {
+                    change(t(R.string.common_reverse)) { api.clipsUseReversed(path, event) }
+                }
             }
             "reverse.failed" -> {
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
                 if (!event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+            }
+        }
+    }
+
+    /**
+     * Smooth slow motion on the selected clip: its span written with the
+     * frames between its frames, then shown from that copy; off again when
+     * it already is.
+     */
+    fun toggleSmooth() {
+        val clip = selectedClip() ?: return
+        if (clip.smooth) return change(t(R.string.phoneRemap_smooth)) { apply(Commands.setClipEnhanced(clip.id, false)) }
+        if (_ui.value.smoothing != null) return
+        _ui.update { it.copy(smoothing = clip.id to 0f) }
+        smooths.expect()
+        viewModelScope.launch {
+            try {
+                smooths.start(api.clipsSmooth(path, clip.id))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                smooths.stop()
+                _ui.update { it.copy(smoothing = null) }
+                say(error.message ?: t(R.string.phoneJobs_didNotWork))
+            }
+        }
+    }
+
+    fun cancelSmooth() {
+        val job = smooths.job ?: return
+        viewModelScope.launch {
+            try {
+                api.smoothCancel(job)
+            } catch (error: Exception) {
+                Log.w(TAG, "smooth cancel failed", error)
+            }
+        }
+    }
+
+    private fun onSmooth(event: JSONObject) {
+        when (event.optString("event")) {
+            "smooth.progress" -> _ui.update { ui ->
+                ui.copy(smoothing = ui.smoothing?.copy(second = event.optDouble("fraction", 0.0).toFloat()))
+            }
+            "smooth.done" -> {
+                smooths.stop()
+                _ui.update { it.copy(smoothing = null) }
+                change(t(R.string.phoneRemap_smooth)) { api.clipsUseSmooth(path, event) }
+            }
+            "smooth.failed" -> {
+                smooths.stop()
+                _ui.update { it.copy(smoothing = null) }
+                if (!event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+            }
+        }
+    }
+
+    /**
+     * The speed graph of the selected clip, or of every video of its track:
+     * by its shape, each clip keeping its length, or at the speeds it says.
+     */
+    fun setSpeedGraph(points: List<SpeedPoint>, keepLength: Boolean, everywhere: Boolean) {
+        val clip = selectedClip() ?: return
+        val view = _ui.value.view ?: return
+        val clips = if (everywhere) view.clips.filter { it.trackId == clip.trackId && it.kind == clip.kind } else listOf(clip)
+        change("Time Remap") {
+            if (keepLength) {
+                api.clipsShapeSpeed(path, clips.map { it.id }, points)
+            } else {
+                val commands = clips.map { Commands.setClipSpeedGraph(it.id, points) }
+                apply(if (commands.size == 1) commands[0] else Commands.batch(commands))
             }
         }
     }
@@ -913,6 +1078,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private fun selectedClip() = _ui.value.view?.clip(_ui.value.selected)
 
     companion object {
+        private const val QUALITY = "quality"
         private const val TAG = "concat-editor"
         /** Vulkan, falling back to OpenGL ES inside the engine. */
         private const val MODE = "vulkan"
