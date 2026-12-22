@@ -15,6 +15,8 @@ import java.io.File
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -31,6 +33,9 @@ import org.json.JSONObject
 object Smoke {
     private const val TAG = "concat"
     private var ran = false
+
+    /** The project and the tool the activity is to open; none closes the editor. */
+    val show = MutableStateFlow<Pair<String, String>?>(null)
 
     /** Once a process, from the activity's first start. */
     fun run(app: ConcatApplication) {
@@ -63,7 +68,10 @@ object Smoke {
                 app.api.save(path)
                 app.exports.start(path, "smoke", 1080, 1920, ExportChoice(720, null, ExportQuality.Smaller)).getOrThrow()
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
-                    is ExportState.Done -> Log.i(TAG, "smoke: export finished: ${end.file} (${end.file.length()} bytes)")
+                    is ExportState.Done -> {
+                        panels(path)
+                        Log.i(TAG, "smoke: export finished: ${end.file} (${end.file.length()} bytes)")
+                    }
                     is ExportState.Failed -> Log.e(TAG, "smoke: the export run failed: ${end.message}")
                     else -> Unit
                 }
@@ -71,6 +79,17 @@ object Smoke {
                 Log.e(TAG, "smoke: the export run failed: ${error.message}", error)
             }
         }
+    }
+
+    /** Each of OverFlow's panels on screen for a moment: one that cannot be drawn takes the app down with it. */
+    private suspend fun panels(path: String) {
+        for (tool in listOf("beats", "ai", "remap", "hits", "speed")) {
+            show.value = path to tool
+            delay(4_000)
+            Log.i(TAG, "smoke: note: the $tool panel was up")
+        }
+        show.value = null
+        delay(1_000)
     }
 
     /**

@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use concat_doc::commands::{self, Command, ItemPatch, Piece, fit_curve};
+use concat_doc::commands::{self, Command, Framing, ItemPatch, Piece, fit_curve};
 use concat_doc::model::{self as dm, ItemId, LaneId, Model};
 use concat_doc::{Document, Origin, Rate, Snap, Tick, TickDur, TickLen};
 use concat_footage::action::Action;
@@ -413,6 +413,7 @@ impl Dressing<'_> {
             && self.plan.look.is_empty()
             && self.plan.drop_hit.is_none()
             && self.plan.clear.is_empty()
+            && !self.plan.fill
     }
 
     fn commands(
@@ -441,10 +442,42 @@ impl Dressing<'_> {
             .map_or(1.0, |share| share.clamp(0.0, 100.0) / 100.0);
         let any_strong = !plan.strong.is_empty() || !plan.transitions.is_empty();
 
+        // The hardest of the ordinary beats, the calm part and the rest each
+        // against its own.
+        let share_of = |calmly: bool| -> Vec<f64> {
+            let mut own: Vec<f64> = held
+                .iter()
+                .zip(powers)
+                .filter(|((_, item), power)| {
+                    calm(item.start) == calmly && (calmly || !any_strong || **power < hard)
+                })
+                .map(|(_, power)| *power)
+                .collect();
+            own.sort_by(|a, b| b.total_cmp(a));
+            own
+        };
+        let (quiet, loud) = (share_of(true), share_of(false));
+        let least = |asked: f64, calmly: bool| -> f64 {
+            let own = if calmly { &quiet } else { &loud };
+            let many = (own.len() as f64 * asked).round() as usize;
+            many.checked_sub(1)
+                .and_then(|last| own.get(last).copied())
+                .unwrap_or(f64::MAX)
+        };
         let mut out = Vec::new();
         let (mut last_hit, mut turn) = (usize::MAX, false);
         for (index, (id, item)) in held.iter().enumerate() {
             let calm = calm(item.start);
+            let seen = if plan.fill && untouched(item) {
+                out.push(Command::FrameClip {
+                    item: *id,
+                    framing: Framing::Fill,
+                    at: item.offset,
+                });
+                seen_of(after, item)
+            } else {
+                None
+            };
             let long = seconds(item.len.dur());
             let velocity = self.velocity * if calm { 0.6 } else { 1.0 };
             if velocity > 0.0
@@ -491,10 +524,9 @@ impl Dressing<'_> {
                     hit = Some(&plan.strong[roll.below(plan.strong.len())]);
                 }
             }
-            let asked = density * if calm { 0.35 } else { 1.0 };
+            let asked = density * if calm { 0.5 } else { 1.0 };
             if hit.is_none() && !strong && !self.hits.is_empty() {
-                let enough =
-                    asked >= 1.0 || (asked > 0.0 && powers[index] >= at_share(1.0 - asked));
+                let enough = asked >= 1.0 || (powers[index] >= least(asked, calm));
                 if enough {
                     let mut pick = roll.below(self.hits.len());
                     if pick == last_hit {
@@ -520,7 +552,7 @@ impl Dressing<'_> {
             }
             let mut effects: Vec<dm::Effect> =
                 had.into_iter().filter(|effect| !gone(effect)).collect();
-            effects.extend(put.into_iter().map(made_of));
+            effects.extend(put.into_iter().map(|put| made_of(put, seen)));
             out.push(Command::UpdateClip {
                 item: *id,
                 patch: ItemPatch {
@@ -533,8 +565,33 @@ impl Dressing<'_> {
     }
 }
 
-/// A plan's effect as the document holds one.
-fn made_of(put: &PlanEffect) -> dm::Effect {
+/// Whether a picture is as it was dropped in: whole, in the middle.
+fn untouched(item: &dm::Item) -> bool {
+    let at = |number: &dm::Animated<f64>, value: f64| {
+        number.keys.is_empty() && (number.value - value).abs() < 1e-6
+    };
+    let p = &item.picture;
+    at(&p.scale, 1.0) && at(&p.offset_x, 0.0) && at(&p.offset_y, 0.0) && at(&p.rotation, 0.0)
+}
+
+/// A picture's shape and the frame's, each its width over its height.
+fn seen_of(document: &Model, item: &dm::Item) -> Option<(f64, f64)> {
+    let dm::Content::Media(cut) = &item.content else {
+        return None;
+    };
+    let size = document.media.get(cut.media)?.size?;
+    let lane = document.lanes.get(item.lane)?;
+    let frame = &document.sequences.get(lane.sequence)?.frame;
+    let shape = |width: u32, height: u32| f64::from(width) / f64::from(height);
+    Some((
+        shape(size.width.get(), size.height.get()),
+        shape(frame.width.get(), frame.height.get()),
+    ))
+}
+
+/// A plan's effect as the document holds one. A card or a cube on a picture
+/// that covers the frame is made to fit what of it is seen.
+fn made_of(put: &PlanEffect, seen: Option<(f64, f64)>) -> dm::Effect {
     let mut effect = dm::Effect::new(commands::placeholder(), put.package.clone());
     for (key, value) in &put.params {
         if value.is_finite() {
@@ -542,6 +599,30 @@ fn made_of(put: &PlanEffect) -> dm::Effect {
                 .params
                 .insert(key.clone(), dm::Param::fixed(Some(*value)));
         }
+    }
+    let usual = match put.package.as_str() {
+        "overflow.card" => 72.0,
+        "overflow.cube" => 58.0,
+        _ => return effect,
+    };
+    if let Some((clip, frame)) = seen {
+        // The share of the picture's width or height left in the frame.
+        let shown = (frame / clip).min(clip / frame).min(1.0);
+        let part = if put.package == "overflow.card" {
+            shown
+        } else {
+            let (wide, high) = if clip > frame {
+                (frame, 1.0)
+            } else {
+                (clip, shown)
+            };
+            (wide.min(high) / clip.min(1.0)).min(1.0)
+        };
+        let size = put.params.get("size").copied().unwrap_or(usual);
+        effect.params.insert(
+            "size".to_owned(),
+            dm::Param::fixed(Some((size * part).max(20.0))),
+        );
     }
     effect
 }
@@ -608,8 +689,28 @@ fn marks(
         }
     };
     if let (true, Some(drop)) = (plan.build_up, drop) {
-        let whole = bars(placed);
-        marks.retain(|at| *at >= drop || whole.contains(at));
+        // Half as many changes or fewer, but not so few that it drags; and
+        // the last few beats run up to the drop at the full pace.
+        let mut gaps: Vec<TickDur> = placed.windows(2).map(|two| two[1].0 - two[0].0).collect();
+        gaps.sort();
+        let gap = gaps.get(gaps.len() / 2).map_or(0.5, |gap| seconds(*gap));
+        let step = [2_usize, 4, 8]
+            .into_iter()
+            .find(|step| gap * *step as f64 >= 0.6)
+            .unwrap_or(8);
+        let before: Vec<Tick> = placed
+            .iter()
+            .map(|(at, _)| *at)
+            .filter(|at| *at < drop)
+            .collect();
+        let calm: Vec<Tick> = before
+            .iter()
+            .rev()
+            .enumerate()
+            .filter(|(back, _)| *back < 3 || (back + 1).is_multiple_of(step))
+            .map(|(_, at)| *at)
+            .collect();
+        marks.retain(|at| *at >= drop || calm.contains(at));
     }
     if let Some(drop) = drop
         && let Err(place) = marks.binary_search(&drop)

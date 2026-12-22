@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,15 @@ class MainActivity : ComponentActivity() {
                 // A new editor each time a project opens, even the same one again.
                 var session by rememberSaveable { mutableIntStateOf(0) }
                 var settings by rememberSaveable { mutableStateOf(false) }
+                if (BuildConfig.SMOKE) {
+                    LaunchedEffect(Unit) {
+                        Smoke.show.collect { shown ->
+                            session += 1
+                            tool = shown?.second
+                            open = shown?.first
+                        }
+                    }
+                }
                 val path = open
                 if (path == null && settings) {
                     SettingsScreen(onBack = { settings = false })

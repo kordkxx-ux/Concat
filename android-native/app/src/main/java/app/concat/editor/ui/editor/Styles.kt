@@ -121,7 +121,7 @@ val STYLES: List<EditStyle> = listOf(
         hits = listOf(pick("shake-in", 40.0, "vary" to 100.0)),
         strong = listOf(pick("shake-in", 75.0, "vary" to 100.0), pick("spin-in", 60.0)),
         transitions = listOf(pick("spin-cut"), pick("lens-cut")),
-        look = listOf(pick("dream-glow", 60.0)),
+        look = listOf(pick("dream-glow", 50.0)),
         dropHit = pick("spin-in", 100.0),
     ),
     EditStyle(

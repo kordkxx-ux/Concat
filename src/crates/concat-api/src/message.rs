@@ -1859,6 +1859,9 @@ pub struct BeatPlan {
     /// With `length`, starts the song so that the drop is in it, about a
     /// third of the way through.
     pub lead_to_drop: bool,
+    /// Pictures of another shape than the frame cover it, where nobody has
+    /// placed them by hand.
+    pub fill: bool,
     /// Packages taken off the pieces first: what an earlier plan put on.
     pub clear: Vec<String>,
 }

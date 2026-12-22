@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.concat.editor.BuildConfig
 import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
@@ -98,10 +99,12 @@ data class BeatsUi(
     val strength: Float = 100f,
     /** Moments picked by what happens in them. */
     val smart: Boolean = true,
+    /** Videos of another shape cover the frame. */
+    val fill: Boolean = true,
     /** How long the whole edit is; none for the song as it is. */
     val length: Double? = null,
     /** Starts the song so its drop is in the edit. */
-    val leadToDrop: Boolean = false,
+    val leadToDrop: Boolean = true,
     /** Seconds into the song's file: where it was heard to drop, or where it was put by hand. */
     val drop: Double? = null,
     val dropByHand: Boolean = false,
@@ -142,6 +145,7 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
     fun changeStyle(change: (EditStyle) -> EditStyle) = _ui.update { it.copy(style = change(it.style)) }
     fun setStrength(value: Float) = _ui.update { it.copy(strength = value) }
     fun setSmart(on: Boolean) = _ui.update { it.copy(smart = on) }
+    fun setFill(on: Boolean) = _ui.update { it.copy(fill = on) }
     fun setLength(seconds: Double?) = _ui.update { it.copy(length = seconds) }
     fun setLeadToDrop(on: Boolean) = _ui.update { it.copy(leadToDrop = on) }
 
@@ -238,6 +242,7 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
         val plan = now.style.toJson(now.strength / 100.0)
             .put("shuffle", seed)
             .put("smart", now.smart)
+            .put("fill", now.fill)
             .put("leadToDrop", now.leadToDrop)
             .put("clear", JSONArray(clear))
         plan.remove("name")
@@ -316,7 +321,7 @@ fun BeatsPanel(beats: BeatsViewModel, editor: EditorViewModel, preferClip: Strin
     }
     val song = songs.firstOrNull { it.id == ui.songId } ?: songs.firstOrNull()
     val style = ui.style
-    var fine by rememberSaveable { mutableStateOf(false) }
+    var fine by rememberSaveable { mutableStateOf(BuildConfig.SMOKE) }
     var naming by remember { mutableStateOf<String?>(null) }
     var wrong by remember { mutableStateOf(false) }
 
@@ -373,6 +378,7 @@ fun BeatsPanel(beats: BeatsViewModel, editor: EditorViewModel, preferClip: Strin
         ValueSlider(stringResource(R.string.phoneHits_strength), ui.strength, 0f..150f, { "%.0f%%".format(it) }, onChange = beats::setStrength)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ChoiceChip(stringResource(R.string.phoneBeats_smart), selected = ui.smart, onClick = { beats.setSmart(!ui.smart) })
+            ChoiceChip(stringResource(R.string.phoneBeats_fill), selected = ui.fill, onClick = { beats.setFill(!ui.fill) })
             ChoiceChip(stringResource(R.string.phoneBeats_buildUp), selected = style.buildUp, onClick = { beats.changeStyle { it.copy(buildUp = !it.buildUp) } })
             if (ui.length != null) ChoiceChip(stringResource(R.string.phoneBeats_leadToDrop), selected = ui.leadToDrop, onClick = { beats.setLeadToDrop(!ui.leadToDrop) })
         }

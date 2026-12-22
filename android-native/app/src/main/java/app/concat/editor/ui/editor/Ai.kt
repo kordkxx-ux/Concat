@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.concat.editor.BuildConfig
 import app.concat.editor.R
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.PackageInfo
@@ -140,7 +141,7 @@ class AiViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            val has = withContext(Dispatchers.IO) { KeySafe.get(application) != null }
+            val has = BuildConfig.SMOKE || withContext(Dispatchers.IO) { KeySafe.get(application) != null }
             _ui.update { it.copy(hasKey = has) }
         }
     }

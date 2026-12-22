@@ -169,6 +169,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "captions" -> Panel.Captions
                 "beats" -> Panel.Beats
                 "speech" -> Panel.Speech
+                "ai" -> Panel.Ai
                 else -> null
             },
         )
@@ -248,6 +249,19 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val selected = view?.clip(ui.selected)
     val mainTrackId = view?.let { v -> v.tracks.getOrNull(mainTrackIndex(v))?.id }
 
+    // Opened for a clip's panel: the clip under the playhead is picked for it.
+    LaunchedEffect(view != null) {
+        val wanted = when (startTool) {
+            "remap" -> Panel.Remap
+            "hits" -> Panel.Hits
+            "speed" -> Panel.Speed
+            else -> null
+        }
+        if (wanted == null || view == null) return@LaunchedEffect
+        model.selectAtPlayhead(mainTrackId)
+        delay(300)
+        panel = wanted
+    }
     // A clip's panels go when the clip does.
     LaunchedEffect(selected?.id) {
         if (selected == null && panel in CLIP_PANELS) panel = null

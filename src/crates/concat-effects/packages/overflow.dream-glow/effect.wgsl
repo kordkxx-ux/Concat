@@ -25,7 +25,7 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     }
     soft = clamp(soft / all, vec3<f32>(0.0), vec3<f32>(1.0));
     let base = clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-    let lit = soft * soft * (0.6 + 0.9 * pct(params.light));
+    let lit = soft * soft * (0.5 + 0.8 * pct(params.light)) * (1.0 - 0.6 * smoothstep(0.35, 0.95, luma(soft)));
     var o = vec3<f32>(1.0) - (vec3<f32>(1.0) - mix(base, soft, 0.25)) * (vec3<f32>(1.0) - clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)));
     let y = luma(o);
     o = o * mix(1.0, smoothstep(0.0, 0.42, y), 0.85 * pct(params.dark));

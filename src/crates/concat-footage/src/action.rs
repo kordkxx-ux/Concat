@@ -32,15 +32,16 @@ pub struct Action {
     /// For each [`STEP`] of the file, how much moves, 0 to 1 against the
     /// file's own busiest.
     pub moves: Vec<f32>,
-    /// How bright each step is, 0 to 1: a black one shows nothing.
-    pub light: Vec<f32>,
+    /// How much each step shows, 0 to 1: how far its shades are apart. A
+    /// black, white or fading one shows nothing.
+    pub shows: Vec<f32>,
     /// Where a new shot starts, in seconds.
     pub cuts: Vec<f64>,
 }
 
 impl Fact for Action {
     const KIND: &'static str = "action";
-    const VERSION: u32 = 1;
+    const VERSION: u32 = 2;
 }
 
 /// One frame against the one before.
@@ -48,7 +49,7 @@ impl Fact for Action {
 struct Seen {
     at: f64,
     change: f32,
-    light: f32,
+    shows: f32,
 }
 
 struct Mover {
@@ -63,12 +64,13 @@ impl Watch for Mover {
 
     fn see(&mut self, at: f64, frame: &Frame) {
         self.now.clear();
-        let mut total = 0_u64;
+        let (mut total, mut squares) = (0_u64, 0_u64);
         for pixel in frame.pixels().chunks_exact(4) {
             let y =
                 (u32::from(pixel[0]) * 54 + u32::from(pixel[1]) * 183 + u32::from(pixel[2]) * 19)
                     >> 8;
             total += u64::from(y);
+            squares += u64::from(y * y);
             self.now.push(y as u8);
         }
         let count = self.now.len().max(1) as f32;
@@ -87,7 +89,10 @@ impl Watch for Mover {
             self.seen.push(Seen {
                 at,
                 change,
-                light: total as f32 / count / 255.0,
+                shows: (squares as f32 / count - (total as f32 / count).powi(2))
+                    .max(0.0)
+                    .sqrt()
+                    / 255.0,
             });
         }
         std::mem::swap(&mut self.last, &mut self.now);
@@ -161,11 +166,11 @@ impl Action {
         let seconds = seen.last().map_or(seconds, |last| last.at.max(seconds));
         let steps = ((seconds / STEP).ceil() as usize).max(1);
         let mut moves = vec![(0.0_f32, 0_u32); steps];
-        let mut light = vec![(0.0_f32, 0_u32); steps];
+        let mut shows = vec![(0.0_f32, 0_u32); steps];
         for (index, frame) in seen.iter().enumerate() {
             let step = ((frame.at / STEP) as usize).min(steps - 1);
-            light[step].0 += frame.light;
-            light[step].1 += 1;
+            shows[step].0 += frame.shows;
+            shows[step].1 += 1;
             if !is_cut[index] {
                 // By time, not by frame, so 60 a second is not half of 30.
                 let gap = index
@@ -196,32 +201,35 @@ impl Action {
         Action {
             seconds,
             moves,
-            light: mean(light),
+            shows: mean(shows),
             cuts,
         }
     }
 
     /// How good a moment `len` seconds from `from` is, about 0 to 1: how
     /// much moves in it, most of all at `peak` (0 its start, 1 its end),
-    /// far less when a cut of the footage falls inside or it is black.
+    /// far less when a cut of the footage falls inside or there is nothing to see.
     pub fn worth(&self, from: f64, len: f64, peak: f64) -> f32 {
         let first = (from / STEP).floor().max(0.0) as usize;
         let last = (((from + len) / STEP).ceil() as usize).min(self.moves.len());
         if first >= last {
             return 0.0;
         }
-        let (mut sum, mut weight, mut light) = (0.0_f32, 0.0_f32, 0.0_f32);
+        let (mut sum, mut weight, mut blank) = (0.0_f32, 0.0_f32, 0_usize);
         for step in first..last {
             let place = ((step as f64 + 0.5) * STEP - from) / len.max(1e-6);
             let near = 1.0 - ((place - peak).abs() as f32).min(1.0);
             let share = 0.35 + near * near;
             sum += self.moves[step] * share;
             weight += share;
-            light += self.light.get(step).copied().unwrap_or(0.5);
+            if self.shows.get(step).is_some_and(|shows| *shows < 0.05) {
+                blank += 1;
+            }
         }
         let mut worth = sum / weight.max(1e-6);
-        if light / (last - first) as f32 <= 0.035 {
-            worth *= 0.15;
+        // A flash or a fade is all change and nothing to look at.
+        if blank * 4 >= last - first {
+            worth *= 0.12;
         }
         let inside = |cut: &&f64| **cut > from + 0.05 && **cut < from + len - 0.05;
         if self.cuts.iter().any(|cut| inside(&cut)) {
@@ -242,7 +250,7 @@ mod tests {
                 Seen {
                     at,
                     change: change(at),
-                    light: 0.5,
+                    shows: 0.2,
                 }
             })
             .collect()
