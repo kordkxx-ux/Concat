@@ -305,6 +305,7 @@ pub(super) fn match_commands(source: &Item, copy: ItemId, shift: TickDur) -> Vec
     }];
     let title = doc_view::title(source).cloned();
     let patch = ItemPatch {
+        anchor: Some((picture.anchor_x, picture.anchor_y)),
         stream: match &source.content {
             Content::Media(cut) => Some(cut.stream),
             _ => None,
