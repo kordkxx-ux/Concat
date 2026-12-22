@@ -1936,6 +1936,94 @@ fn a_scene_linear_pass_mixes_by_intensity_in_light() {
     assert!(near(got, [0.4, 0.4, 0.4, 1.0], 0.004), "{got:?}");
 }
 
+/// Where the shake rig has thrown the middle of the picture at `seconds`:
+/// what comes out of it over a picture whose red is how far across a point
+/// is and whose green is how far down.
+fn thrown(gpu: &mut WgpuCompositor, set: &[(&str, f64)], seconds: f32) -> (f32, f32) {
+    let mut params: std::collections::BTreeMap<String, f64> = [
+        ("amount", 100.0),
+        ("across", 100.0),
+        ("down", 100.0),
+        ("push", 0.0),
+        ("tilt", 0.0),
+        ("blur", 0.0),
+        ("split", 0.0),
+    ]
+    .map(|(key, value)| (key.to_owned(), value))
+    .into();
+    params.extend(set.iter().map(|(key, value)| ((*key).to_owned(), *value)));
+    let shake = concat_effects::Catalogue::builtin()
+        .get("overflow.pro-shake")
+        .expect("built in")
+        .pass(&params, None)
+        .expect("a shader");
+    let place = package(
+        "test.place",
+        "fn effect(uv: vec2<f32>) -> vec4<f32> { return vec4<f32>(uv, 0.0, 1.0); }",
+        "",
+        &[],
+        1.0,
+    );
+    let mut timed = layer(solid(200, 200, [128, 128, 128, 255]));
+    timed.clip_start = concat_core::time::Rational::ZERO;
+    timed.effects = vec![place, shake];
+    let mut p = plan(200, 200, vec![timed]);
+    p.time = concat_core::time::Rational::approximate(f64::from(seconds)).expect("a rational");
+    let out = gpu.render(&p);
+    let middle = (100 * 200 + 100) * 4;
+    let share = |channel: usize| f32::from(out.pixels()[middle + channel]) / 255.0 - 0.5;
+    (share(0), share(1))
+}
+
+/// The shake rig's hit: the same picture for the same settings every time,
+/// building over its attack, held, dying away over its settle, ended by its
+/// duration, and begun again on every beat of its tempo.
+#[test]
+fn a_shake_builds_holds_dies_and_comes_back_on_the_beat() {
+    let Some(mut gpu) = gpu() else { return };
+    // Along one line, at the top of its swing: what is left is the envelope.
+    let steady = [
+        ("aim", 100.0),
+        ("angle", 0.0),
+        ("wave", 100.0),
+        ("wild", 0.0),
+        ("phase", 90.0),
+        ("speed", 60.0),
+    ];
+    let at = |gpu: &mut WgpuCompositor, more: &[(&str, f64)], frame: f32| {
+        let set: Vec<(&str, f64)> = steady.iter().chain(more).copied().collect();
+        thrown(gpu, &set, frame / 30.0)
+    };
+    let hit = [("attack", 4.0), ("hold", 6.0), ("settle", 10.0)];
+    let full = at(&mut gpu, &hit, 6.0).0.abs();
+    assert!(full > 0.05, "{full}");
+    assert!(at(&mut gpu, &hit, 6.0).1.abs() < 0.01, "keeps to its line");
+    assert_eq!(at(&mut gpu, &hit, 6.0), at(&mut gpu, &hit, 6.0));
+    assert!(at(&mut gpu, &hit, 0.0).0.abs() < full * 0.3, "builds");
+    assert!(
+        (at(&mut gpu, &hit, 9.0).0.abs() - full).abs() < 0.01,
+        "holds"
+    );
+    let half = at(&mut gpu, &hit, 15.0).0.abs();
+    assert!(
+        half > 0.0 && half < full * 0.6,
+        "dies away: {half} of {full}"
+    );
+    assert!(at(&mut gpu, &hit, 21.0).0.abs() < 0.005, "is over");
+    // A straighter curve keeps more of it for longer.
+    let slow: Vec<_> = hit.iter().copied().chain([("curve", 0.0)]).collect();
+    assert!(at(&mut gpu, &slow, 15.0).0.abs() > half + 0.005);
+    assert!(at(&mut gpu, &[("length", 8.0)], 6.0).0.abs() > 0.05);
+    assert!(at(&mut gpu, &[("length", 8.0)], 9.0).0.abs() < 0.005);
+    // 120 a minute is a hit every fifteen frames.
+    let beat: Vec<_> = [("settle", 6.0), ("bpm", 120.0)].into();
+    assert!(at(&mut gpu, &beat, 10.0).0.abs() < 0.005, "between hits");
+    assert!(at(&mut gpu, &beat, 15.0).0.abs() > 0.05, "on the next");
+    // Straight up and down is no way across.
+    let (across, down) = at(&mut gpu, &[("angle", 90.0)], 0.0);
+    assert!(across.abs() < 0.01 && down.abs() > 0.05, "{across} {down}");
+}
+
 /// No look clips: a highlight four times SDR white comes out of every
 /// built-in look drawn in the display space brighter than white does, as
 /// light that went in brighter should. The looks that redraw the picture in

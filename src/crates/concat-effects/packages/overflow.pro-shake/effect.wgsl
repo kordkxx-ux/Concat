@@ -3,7 +3,7 @@
 
 // Pro Shake. Drawn for OverFlow.
 
-struct Params { amount: f32, speed: f32, across: f32, down: f32, push: f32, tilt: f32, wave: f32, wild: f32, phase: f32, settle: f32, seed: f32, blur: f32, split: f32 }
+struct Params { amount: f32, speed: f32, across: f32, down: f32, push: f32, tilt: f32, wave: f32, wild: f32, phase: f32, settle: f32, seed: f32, blur: f32, split: f32, aim: f32, angle: f32, crossing: f32, smoothness: f32, attack: f32, hold: f32, curve: f32, length: f32, bpm: f32 }
 
 fn pct(v: f32) -> f32 {
     return clamp(v, 0.0, 100.0) / 100.0;
@@ -24,23 +24,44 @@ fn through(uv: vec2<f32>, offset: vec2<f32>, angle: f32, zoom: f32) -> vec2<f32>
     return fold(back / frame.size + vec2<f32>(0.5));
 }
 
-// Smooth noise in -1..1.
+// Noise in -1..1. Smooth all the way, or - as `smoothness` falls - a jump
+// to each new place and a wait there.
 fn wobble(t: f32, seed: f32) -> f32 {
     let i = floor(t);
-    let f = t - i;
+    let f = clamp((t - i) / max(pct(params.smoothness), 0.02), 0.0, 1.0);
     let a = hash(vec2<f32>(i, seed), 5.0) * 2.0 - 1.0;
     let b = hash(vec2<f32>(i + 1.0, seed), 5.0) * 2.0 - 1.0;
     return mix(a, b, f * f * (3.0 - 2.0 * f));
 }
 
-// One at the start of the clip, gone after `frames` thirtieths of a
-// second; held at one the whole way when there are none.
-fn settle(t: f32, frames: f32) -> f32 {
-    if (frames < 0.5) {
+// How many hits have begun by `t`, and when the last of them did: one at
+// the start of the clip, or one on every beat of a tempo.
+fn hit(t: f32) -> vec2<f32> {
+    if (params.bpm < 1.0) {
+        return vec2<f32>(0.0);
+    }
+    let beat = 60.0 / params.bpm;
+    let n = floor(max(t, 0.0) / beat + 0.0001);
+    return vec2<f32>(n, n * beat);
+}
+
+// The strength of a hit `t` seconds old: it builds over the attack, stays
+// for the hold, and dies away over the settle by its curve. No settle and
+// it never dies; a duration ends it all the same.
+fn envelope(t: f32) -> f32 {
+    let f = max(t, 0.0) * 30.0;
+    if (params.length > 0.5 && f >= params.length) {
+        return 0.0;
+    }
+    if (f < params.attack) {
+        let x = (f + 1.0) / (params.attack + 1.0);
+        return x * x * (3.0 - 2.0 * x);
+    }
+    if (params.settle < 0.5) {
         return 1.0;
     }
-    let x = clamp(1.0 - max(t, 0.0) * 30.0 / frames, 0.0, 1.0);
-    return x * x;
+    let x = clamp(1.0 - max(f - params.attack - params.hold, 0.0) / params.settle, 0.0, 1.0);
+    return pow(x, exp2(clamp(params.curve, 0.0, 100.0) / 50.0));
 }
 
 fn part(q: f32, s: f32) -> f32 {
@@ -48,9 +69,20 @@ fn part(q: f32, s: f32) -> f32 {
 }
 
 fn pose(t: f32) -> vec4<f32> {
-    let a = pct(params.amount) * settle(frame.clip_time, params.settle);
-    let q = t * params.speed;
-    return vec4<f32>(part(q, 1.0) * 0.12 * pct(params.across) * a, part(q * 1.03 + 31.0, 2.0) * 0.12 * pct(params.down) * a, part(q * 0.93 + 67.0, 3.0) * 0.2 * pct(params.tilt) * a, 1.0 + (0.1 + 0.22 * part(q * 0.97 + 11.0, 4.0)) * pct(params.push) * a);
+    let now = hit(frame.clip_time);
+    let a = pct(params.amount) * envelope(frame.clip_time - now.y);
+    // Each hit is thrown its own way.
+    let s = now.x * 7.0;
+    let q = (t - now.y) * params.speed;
+    var shift = vec2<f32>(part(q, 1.0 + s), part(q * 1.03 + 31.0, 2.0 + s));
+    // Along one line, there and back; crossing over, every swing takes the
+    // line's mirror image, which draws an X.
+    let swing = floor(q * 0.5) + now.x;
+    let over = select(0.0, 1.0, swing - 2.0 * floor(swing * 0.5) > 0.5) * pct(params.crossing);
+    let way = radians(mix(params.angle, 180.0 - params.angle, over));
+    let along = pct(params.wave) * sin(3.1415927 * q + radians(params.phase)) + pct(params.wild) * wobble(q, 5.0 + s + params.seed * 13.0) * 1.7;
+    shift = mix(shift, vec2<f32>(cos(way), sin(way)) * along, pct(params.aim));
+    return vec4<f32>(shift.x * 0.12 * pct(params.across) * a, shift.y * 0.12 * pct(params.down) * a, part(q * 0.93 + 67.0, 3.0 + s) * 0.2 * pct(params.tilt) * a, 1.0 + (0.1 + 0.22 * part(q * 0.97 + 11.0, 4.0 + s)) * pct(params.push) * a);
 }
 const TAPS: i32 = 9;
 
