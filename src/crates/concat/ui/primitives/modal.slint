@@ -524,7 +524,7 @@ export component CopyChip inherits Rectangle {
     /// Said for a moment after a press, so the press is seen to have worked.
     property <bool> done;
 
-    width: 52px;
+    width: Math.max(52px, word.preferred-width + 16px);
     height: 20px;
     border-radius: Theme.r-xs;
     background: touch.has-hover ? Theme.field-hover : Theme.field;
@@ -543,7 +543,7 @@ export component CopyChip inherits Rectangle {
         read-only: true;
     }
 
-    Text {
+    word := Text {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         text: root.done ? I18n.t("modal.copied") : I18n.t("common.copy");
