@@ -19,7 +19,7 @@ use concat_footage::action::{Action, STEP};
 use serde_json::{Value, json};
 
 use crate::beats::{Song, known_song, source_of};
-use crate::message::{LookTool, Suggestion};
+use crate::message::{Event, LookTool, Started, Suggestion};
 use crate::summary::{self, round};
 use crate::{Api, ApiError, view_of};
 
@@ -312,12 +312,86 @@ impl Api {
         })
     }
 
+    /// [`crate::Request::ClipsScenes`].
+    pub(crate) fn find_scenes(&mut self, path: &str, clip_id: &str) -> Result<Started, ApiError> {
+        let (item, file, project) = {
+            let session = self.session(path)?;
+            let document = session.document();
+            let no = || ApiError::invalid(format!("no clip {clip_id} on the timeline"));
+            let id: ItemId = clip_id.parse().map_err(|_| no())?;
+            let item = document.items.get(id).ok_or_else(no)?;
+            let file = media_of(&document, item)
+                .filter(|media| media.kind == dm::MediaKind::Video)
+                .map(|media| media.path.clone())
+                .ok_or_else(|| ApiError::invalid("only a video has shots to find"))?;
+            (dm::Item::clone(item), file, session.path().to_owned())
+        };
+        let started = Started {
+            job: self.jobs.mint(),
+            path: project.clone(),
+            output: String::new(),
+        };
+        let job = started.job.clone();
+        let clip_id = clip_id.to_owned();
+        let dirs = self.dirs.clone();
+        let events = std::sync::Arc::clone(&self.events);
+        self.background(started, "looking for changes of shot", move || {
+            let never = std::sync::atomic::AtomicBool::new(false);
+            let mut last = -1.0_f32;
+            let mut said = |fraction: f32| {
+                if fraction - last >= 0.02 {
+                    last = fraction;
+                    events(Event::ScenesProgress {
+                        job: job.clone(),
+                        path: project.clone(),
+                        fraction,
+                    });
+                }
+            };
+            match Action::of(&dirs, Path::new(&file), 2, &never, &mut said) {
+                Ok(action) => Event::ScenesDone {
+                    cuts: shots_of(&item, &action),
+                    job,
+                    path: project,
+                    clip_id,
+                },
+                Err(halt) => Event::ScenesFailed {
+                    job,
+                    path: project,
+                    error: crate::halt_error(halt, "The search was cancelled"),
+                },
+            }
+        })
+    }
+
     /// [`crate::Request::ProjectCheck`].
     pub(crate) fn check(&mut self, path: &str) -> Result<Vec<Suggestion>, ApiError> {
         let dirs = self.dirs.clone();
         let document = self.session(path)?.document();
         Ok(judged(&dirs, &document))
     }
+}
+
+/// Where a clip can be cut up by its footage's own changes of shot: on the
+/// timeline, in order, each piece long enough to be seen.
+fn shots_of(item: &dm::Item, action: &Action) -> Vec<f64> {
+    const LEAST: f64 = 0.15;
+    let mut at: Vec<f64> = action
+        .cuts
+        .iter()
+        .filter_map(|cut| seen_at(item, *cut))
+        .collect();
+    at.sort_by(f64::total_cmp);
+    let end = start(item) + length(item);
+    let mut last = start(item);
+    at.retain(|cut| {
+        let keep = cut - last >= LEAST && end - cut >= LEAST;
+        if keep {
+            last = *cut;
+        }
+        keep
+    });
+    at
 }
 
 /// A clip's speed at nine places along it.

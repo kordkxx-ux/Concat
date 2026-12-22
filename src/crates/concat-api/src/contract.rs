@@ -105,6 +105,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "speech.speak"
         | "clips.reverse"
         | "clips.smooth"
+        | "clips.scenes"
         | "cutout.prepare" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),

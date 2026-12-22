@@ -332,6 +332,10 @@ class ConcatApi(val engine: EngineBridge) {
             .put("covered", event.getDouble("covered")),
     )
 
+    /** Looks for where the clip's footage changes shot, as a job. */
+    suspend fun clipsScenes(path: String, clipId: String): String =
+        (request(method("clips.scenes").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
+
     suspend fun smoothCancel(job: String) = request(method("smooth.cancel").put("job", job))
 
     /** A filter made of a `.cube` table from a PC, kept from now on. */

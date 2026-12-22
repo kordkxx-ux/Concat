@@ -298,6 +298,10 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     put("anchorX", json!(picture.anchor_x));
     put("anchorY", json!(picture.anchor_y));
     put("opacity", json!(picture.opacity.value));
+    let blend = concat_export::flatten::blend_name(&picture.blend);
+    if blend != "normal" {
+        put("blend", json!(blend));
+    }
     put("muted", json!(item.sound.muted));
     put("flipH", json!(picture.flip_h));
     put("fadeIn", json!(item.sound.fade_in.display_seconds()));

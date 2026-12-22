@@ -136,6 +136,8 @@ data class Clip(
     /** Clockwise degrees about the picture's centre. */
     val rotation: Double = 0.0,
     val opacity: Double = 1.0,
+    /** How its colour meets what is under it: `normal`, `screen`, ... */
+    val blend: String = "normal",
     val muted: Boolean = false,
     val flipH: Boolean = false,
     val fadeIn: Double = 0.0,
@@ -266,6 +268,7 @@ data class ProjectView(
                         offsetY = it.optDouble("offsetY", 0.0).takeIf { v -> !v.isNaN() } ?: 0.0,
                         rotation = it.optDouble("rotation", 0.0).takeIf { v -> !v.isNaN() } ?: 0.0,
                         opacity = it.optDouble("opacity", 1.0).takeIf { v -> !v.isNaN() } ?: 1.0,
+                        blend = it.optString("blend").ifEmpty { "normal" },
                         muted = it.optBoolean("muted"),
                         flipH = it.optBoolean("flipH"),
                         fadeIn = it.optDouble("fadeIn", 0.0).takeIf { v -> !v.isNaN() } ?: 0.0,

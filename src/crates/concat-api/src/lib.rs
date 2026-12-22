@@ -588,6 +588,9 @@ impl Api {
                 }
                 Ok(Reply::Packages(catalogue(Some("filter"))?))
             }
+            Request::ClipsScenes { path, clip_id } => {
+                Ok(Reply::Started(self.find_scenes(&path, &clip_id)?))
+            }
             Request::CutoutPrepare { path } => Ok(Reply::Started(self.prepare_cutouts(&path)?)),
             Request::CutoutCancel { job } => {
                 self.cancel_cutouts(&job)?;
@@ -4390,6 +4393,83 @@ mod tests {
         }
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         assert_eq!(clips(&api, &path).len(), 3, "one undo takes it all back");
+
+        // A video that changes shot by itself is cut up where it does.
+        let shots = made(
+            "shots.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=160x90:rate=30:duration=2[a];color=white:size=160x90:rate=30:duration=2,drawgrid=w=20:h=20:color=black[b];[a][b]concat=n=2:v=1:a=0",
+                "-pix_fmt",
+                "yuv420p",
+            ],
+        );
+        if let Some(shots) = shots {
+            let item = media::probe(&shots).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+            let id = api
+                .session(&path)
+                .unwrap()
+                .document()
+                .media
+                .iter()
+                .find(|(_, media)| media.path == shots)
+                .expect("in the bin")
+                .0
+                .to_string();
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id: id,
+                    start: 20.0,
+                }),
+            }));
+            let clip = clips(&api, &path)
+                .into_iter()
+                .find(|(_, item)| (secs(item.start) - 20.0).abs() < 0.01)
+                .expect("placed")
+                .0
+                .to_string();
+            ok(api.dispatch(Request::ClipsScenes {
+                path: path.clone(),
+                clip_id: clip.clone(),
+            }));
+            api.finish();
+            let cuts = events
+                .lock()
+                .unwrap()
+                .iter()
+                .find_map(|event| match event {
+                    Event::ScenesDone { cuts, .. } => Some(cuts.clone()),
+                    Event::ScenesFailed { error, .. } => panic!("{error}"),
+                    _ => None,
+                })
+                .expect("looked through");
+            assert_eq!(cuts.len(), 1, "{cuts:?}");
+            assert!((cuts[0] - 22.0).abs() < 0.05, "{cuts:?}");
+            // From the last to the first, one clip's id cuts it all up.
+            let split = |at: f64| json!({ "op": "splitClips", "clipIds": [clip], "time": at });
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(
+                    serde_json::from_value(
+                        json!({ "op": "batch", "commands": [split(cuts[0]), split(21.0)] }),
+                    )
+                    .expect("a command"),
+                ),
+            }));
+            let pieces = clips(&api, &path)
+                .iter()
+                .filter(|(_, item)| secs(item.start) > 19.9)
+                .count();
+            assert_eq!(pieces, 3);
+            for _ in 0..3 {
+                ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+            }
+        }
 
         // The check: cuts on the beat but one, a hole, and a song that
         // ends before the picture. Every fix is an edit that takes away

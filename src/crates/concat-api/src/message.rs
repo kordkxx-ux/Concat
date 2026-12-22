@@ -350,6 +350,17 @@ pub enum Request {
         /// The table's file.
         file: String,
     },
+    /// Looks through a video clip for where its footage changes shot, as a
+    /// job: [`Event::ScenesProgress`] as it goes, ending in
+    /// [`Event::ScenesDone`] or [`Event::ScenesFailed`]. Nothing is changed;
+    /// `splitClips` at the times it found cuts the clip up.
+    #[serde(rename = "clips.scenes")]
+    ClipsScenes {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+    },
     /// Finds the masks the active timeline's cutouts are missing, as a job,
     /// so the preview cuts them out now and not only the export:
     /// [`Event::CutoutProgress`] as it goes, ending in
@@ -1705,6 +1716,40 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// A look for changes of shot moved on.
+    #[serde(rename = "scenes.progress")]
+    ScenesProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How far along, `0..=1`.
+        fraction: f32,
+    },
+    /// The footage was looked through. The job is over.
+    #[serde(rename = "scenes.done")]
+    ScenesDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip that was looked at.
+        clip_id: String,
+        /// Where its footage changes shot, in the timeline's seconds and in
+        /// order, none closer to another or to the clip's ends than a
+        /// person could see.
+        cuts: Vec<f64>,
+    },
+    /// The footage could not be looked through. The job is over.
+    #[serde(rename = "scenes.failed")]
+    ScenesFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// A smoothing moved on.
     #[serde(rename = "smooth.progress")]
     SmoothProgress {
@@ -1891,6 +1936,9 @@ impl Event {
             | Event::CutoutDone { job, .. }
             | Event::CutoutFailed { job, .. }
             | Event::StabilizeProgress { job, .. }
+            | Event::ScenesProgress { job, .. }
+            | Event::ScenesDone { job, .. }
+            | Event::ScenesFailed { job, .. }
             | Event::ExportProgress { job, .. }
             | Event::ExportDone { job, .. }
             | Event::ExportFailed { job, .. }

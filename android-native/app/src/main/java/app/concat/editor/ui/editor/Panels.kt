@@ -141,12 +141,26 @@ fun VolumePanel(clip: Clip, onApply: (Double) -> Unit, onMute: () -> Unit, onClo
 
 /** How see-through a picture or title is. */
 @Composable
-fun OpacityPanel(clip: Clip, onApply: (Double) -> Unit, onClose: () -> Unit) {
+fun OpacityPanel(clip: Clip, onApply: (Double) -> Unit, onBlend: (String) -> Unit, onClose: () -> Unit) {
     var value by remember(clip.id) { mutableFloatStateOf(clip.opacity.toFloat()) }
     ToolPanel(stringResource(R.string.common_opacity), onClose = onClose, onConfirm = onClose) {
         ValueSlider(stringResource(R.string.common_opacity), value, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
+        PanelLabel(stringResource(R.string.clipInspector_blend))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            for ((id, name) in BLENDS) ChoiceChip(stringResource(name), selected = clip.blend == id, onClick = { onBlend(id) })
+        }
     }
 }
+
+/** How a picture's colour may meet what is under it, as the engine names them. */
+private val BLENDS = listOf(
+    "normal" to R.string.phoneBlend_normal,
+    "screen" to R.string.phoneBlend_screen,
+    "add" to R.string.phoneBlend_add,
+    "lighten" to R.string.phoneBlend_lighten,
+    "multiply" to R.string.phoneBlend_multiply,
+    "darken" to R.string.phoneBlend_darken,
+)
 
 /** Sound ramps in and out. */
 @Composable

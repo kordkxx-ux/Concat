@@ -437,7 +437,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Transform -> selected?.let { TransformPanel(it, ui.position, model, anchoring, { on -> anchoring = on }, close) }
                                 Panel.Speed -> selected?.let { SpeedPanel(it, model::setSpeed, model::setSpeedCurve, close) }
                                 Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
-                                Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, close) }
+                                Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, { name -> model.setLook(R.string.clipInspector_blend, org.json.JSONObject().put("blend", name)) }, close) }
                                 Panel.Fade -> selected?.let { FadePanel(it, model::setFades, close) }
                                 Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(R.string.clipInspector_crop, patch) }, close) }
                                 Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(R.string.mask_title, patch) }, close) }
@@ -858,6 +858,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val animation = Tool(ConcatIcons.Wand, stringResource(R.string.phoneClipLook_animation), active = panel == Panel.Animation, onClick = open(Panel.Animation))
     val opacity = Tool(ConcatIcons.Eye, stringResource(R.string.common_opacity), active = panel == Panel.Opacity, onClick = open(Panel.Opacity))
     val volume = Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume))
+    val shots = Tool(ConcatIcons.Film, stringResource(R.string.phoneScenes_title), onClick = m::splitScenes)
     val fade = Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade))
     val captions = Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions))
     val replace = Tool(ConcatIcons.Import, stringResource(R.string.export_replace)) { a.replace(audio) }
@@ -883,7 +884,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         val mute = Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute)
         return when (group) {
             Group.Main -> listOfNotNull(split, effects, onLayer, presets, transform, remap.takeIf { video }, colour, cutout, delete)
-            Group.Edit -> listOfNotNull(split, delete, duplicate, transform, crop, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
+            Group.Edit -> listOfNotNull(split, shots.takeIf { video }, delete, duplicate, transform, crop, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
             Group.Look -> listOfNotNull(effects, presets, hits, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
             Group.Move -> listOfNotNull(transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
             Group.Sound -> if (video) listOf(volume, fade, mute, captions) else listOf(captions)

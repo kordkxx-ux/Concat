@@ -811,6 +811,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     private val reverses = JobTracker("reverse", ::onReverse)
     private val smooths = JobTracker("smooth", ::onSmooth)
+    private val scenes = JobTracker("scenes", ::onScenes)
 
     /** The reverse being written is the way back of a Reverse Remap. */
     private var returning = false
@@ -820,6 +821,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             api.rawEvents.collect {
                 reverses.offer(it)
                 smooths.offer(it)
+                scenes.offer(it)
             }
         }
     }
@@ -900,6 +902,43 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 smooths.stop()
                 _ui.update { it.copy(smoothing = null) }
                 say(error.message ?: t(R.string.phoneJobs_didNotWork))
+            }
+        }
+    }
+
+    /** Cuts the selected video up where its footage changes shot by itself. */
+    fun splitScenes() {
+        val clip = selectedClip()?.takeIf { it.kind == ClipKind.Video } ?: return
+        if (scenes.job != null) return
+        say(t(R.string.phoneScenes_looking))
+        scenes.expect()
+        viewModelScope.launch {
+            try {
+                scenes.start(api.clipsScenes(path, clip.id))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                scenes.stop()
+                say(error.message ?: t(R.string.phoneJobs_didNotWork))
+            }
+        }
+    }
+
+    private fun onScenes(event: JSONObject) {
+        when (event.optString("event")) {
+            "scenes.done" -> {
+                scenes.stop()
+                val clipId = event.optString("clipId")
+                val cuts = event.optJSONArray("cuts")?.let { list -> (0 until list.length()).map(list::getDouble) }.orEmpty()
+                if (cuts.isEmpty()) return say(t(R.string.phoneScenes_none))
+                change(t(R.string.phoneScenes_title)) {
+                    // From the last to the first: what is left of a cut keeps the clip's id.
+                    apply(Commands.batch(cuts.sortedDescending().map { Commands.splitClips(listOf(clipId), it) })).also { say(t(R.string.phoneScenes_done, (cuts.size + 1).toString())) }
+                }
+            }
+            "scenes.failed" -> {
+                scenes.stop()
+                say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
             }
         }
     }

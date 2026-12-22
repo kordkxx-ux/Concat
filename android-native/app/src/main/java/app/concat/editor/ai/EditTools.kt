@@ -187,7 +187,7 @@ object EditTools {
             }
             actions.put(action)
         }
-        return JSONObject().put("say", say).put("actions", actions)
+        return JSONObject().put("say", say.replace("**", "")).put("actions", actions)
     }
 
     /** What it is told: little, since it reads slowly and has little room. */
