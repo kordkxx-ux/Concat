@@ -23,6 +23,21 @@ use crate::message::{Event, LookTool, Started, Suggestion};
 use crate::summary::{self, round};
 use crate::{Api, ApiError, view_of};
 
+/// Effects that throw the whole picture about.
+const LOUD: [&str; 12] = [
+    "overflow.pro-shake",
+    "overflow.edit-shake",
+    "overflow.shake-in",
+    "overflow.spin-in",
+    "overflow.cut-hit",
+    "overflow.colour-hit",
+    "overflow.block-glitch",
+    "overflow.negative-flash",
+    "overflow.quake",
+    "overflow.rage",
+    "overflow.whip-shake",
+    "overflow.frame-repeat",
+];
 /// How many of one kind are listed: past that it is how the edit is made.
 const MOST: usize = 8;
 
@@ -961,6 +976,75 @@ fn judged(dirs: &concat_host::AppDirs, document: &Model) -> Vec<Suggestion> {
                 None,
             );
         }
+    }
+    // The same cut over and over, and a hit on everything: both are how an
+    // edit goes flat.
+    let mut cuts: Vec<(ItemId, &dm::Item, &str)> = document
+        .items
+        .iter()
+        .filter(|(_, item)| {
+            document.lanes.get(item.lane).map(|lane| lane.sequence) == Some(sequence)
+        })
+        .filter_map(|(id, item)| match &item.content {
+            dm::Content::Transition(effect) => Some((id, &**item, effect.package.as_str())),
+            _ => None,
+        })
+        .collect();
+    cuts.sort_by_key(|(_, item, _)| item.start);
+    for run in cuts
+        .chunk_by(|a, b| a.2 == b.2)
+        .filter(|run| run.len() >= 3)
+    {
+        let ids: Vec<ItemId> = run.iter().map(|(id, _, _)| *id).collect();
+        let last = run[run.len() - 1].1;
+        found.add(
+            "sameCut",
+            (start(run[0].1), start(last) + length(last)),
+            &ids,
+            [
+                "The same transition comes several times in a row.",
+                "The eye gets used to it, and it stops hitting.",
+                "Put another one in place of every second.",
+            ],
+            0.6,
+            &[("times", run.len() as f64)],
+            None,
+        );
+    }
+    let loud = |item: &dm::Item| {
+        item.effects
+            .iter()
+            .filter_map(dm::Entry::known)
+            .any(|effect| {
+                LOUD.contains(&effect.package.as_str())
+                    && effect.enabled
+                    && effect
+                        .params
+                        .get("amount")
+                        .and_then(|amount| amount.value)
+                        .is_none_or(|amount| amount >= 75.0)
+            })
+    };
+    let hard: Vec<ItemId> = main
+        .iter()
+        .filter(|(_, item)| loud(item))
+        .map(|(id, _)| *id)
+        .collect();
+    if main.len() >= 10 && hard.len() * 10 >= main.len() * 9 {
+        let from = main.first().map_or(0.0, |(_, item)| start(item));
+        found.add(
+            "allLoud",
+            (from, from),
+            &hard,
+            [
+                "Almost every shot has a hit at full strength.",
+                "With nothing quiet between them, the drop does not stand out.",
+                "Keep the hardest for the drop and the strong beats, and turn the rest down.",
+            ],
+            0.55,
+            &[("clips", hard.len() as f64)],
+            None,
+        );
     }
     let blank = document
         .sequences

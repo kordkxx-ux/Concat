@@ -70,6 +70,7 @@ object Smoke {
                 app.exports.start(path, "smoke", 1080, 1920, ExportChoice(720, null, ExportQuality.Smaller)).getOrThrow()
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
                     is ExportState.Done -> {
+                        nod(app, path, clipId)
                         panels(path)
                         Log.i(TAG, "smoke: export finished: ${end.file} (${end.file.length()} bytes)")
                     }
@@ -79,6 +80,30 @@ object Smoke {
             } catch (error: Exception) {
                 Log.e(TAG, "smoke: the export run failed: ${error.message}", error)
             }
+        }
+    }
+
+    /**
+     * The bridge on a real device: the clip looked through for heads, and a
+     * head bump put on it by hand, which the screens after this show. Said,
+     * never a failure of the run.
+     */
+    private suspend fun nod(app: ConcatApplication, path: String, clipId: String) {
+        try {
+            val begun = System.currentTimeMillis()
+            coroutineScope {
+                val ended = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(60_000) { app.api.rawEvents.first { it.optString("event") in setOf("heads.done", "heads.failed") } } }
+                app.api.clipsHeads(path, clipId)
+                val event = ended.await()
+                Log.i(TAG, "smoke: note: heads ended in ${event?.optString("event")} after ${System.currentTimeMillis() - begun} ms: ${event?.optJSONArray("heads") ?: event?.optJSONObject("error")}")
+            }
+            app.api.apply(path, Commands.setChain(clipId, "videoEffects", emptyList()))
+            val place = JSONObject().put("x", 0.5).put("y", 0.4).put("size", 0.35)
+            val report = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "head_bump").put("clip", clipId).put("preset", "aggressive_mixtape").put("place", place)))
+            Log.i(TAG, "smoke: note: head bump: $report")
+            app.api.save(path)
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the head bump did not work: ${error.message}")
         }
     }
 

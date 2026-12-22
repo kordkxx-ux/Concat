@@ -108,6 +108,8 @@ private val WORDS = mapOf(
     "quiet" to Words(R.string.phoneCheck_quiet, R.string.phoneCheck_quietWhy, R.string.phoneCheck_quietFix),
     "repeated" to Words(R.string.phoneCheck_repeated, R.string.phoneCheck_repeatedWhy, R.string.phoneCheck_repeatedFix),
     "crowded" to Words(R.string.phoneCheck_crowded, R.string.phoneCheck_crowdedWhy, R.string.phoneCheck_crowdedFix),
+    "sameCut" to Words(R.string.phoneCheck_sameCut, R.string.phoneCheck_sameCutWhy, R.string.phoneCheck_sameCutFix),
+    "allLoud" to Words(R.string.phoneCheck_allLoud, R.string.phoneCheck_allLoudWhy, R.string.phoneCheck_allLoudFix),
     "missing" to Words(R.string.phoneCheck_missing, R.string.phoneCheck_missingWhy, R.string.phoneCheck_missingFix),
     "readFast" to Words(R.string.phoneCheck_readFast, R.string.phoneCheck_readFastWhy, R.string.phoneCheck_readFastFix),
 )

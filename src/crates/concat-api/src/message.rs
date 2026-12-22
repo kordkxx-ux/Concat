@@ -1048,7 +1048,8 @@ pub enum LookTool {
 pub struct Suggestion {
     /// What it is, in a word: `gap`, `offBeat`, `otherShot`, `tooShort`,
     /// `songOver`, `noSound`, `bars`, `enlarged`, `choppy`, `emptyDrop`,
-    /// `quiet`, `repeated`, `crowded`, `missing`, `readFast`.
+    /// `quiet`, `repeated`, `crowded`, `missing`, `readFast`,
+    /// `sameCut`, `allLoud`.
     pub kind: String,
     /// Where, in the timeline's seconds.
     pub time: f64,
