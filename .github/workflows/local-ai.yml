@@ -23,6 +23,18 @@ jobs:
             head=$(curl -sI "$url")
             echo "::notice title=page::$(basename "$url") $(echo "$head" | head -1 | tr -d '\r') $(echo "$head" | grep -i 'x-linked' | tr -d '\r' | tr '\n' ' ')"
           done
+      - name: Every version of the files
+        run: |
+          for repo in gemma-4-E2B-it gemma-4-E4B-it; do
+            base=https://huggingface.co/litert-community/$repo-litert-lm
+            last=
+            for commit in $(curl -s "https://huggingface.co/api/models/litert-community/$repo-litert-lm/commits/main?limit=100" | jq -r '.[]|.id+"@"+.date'); do
+              head=$(curl -sI "$base/resolve/${commit%@*}/$repo.litertlm" | tr -d '\r')
+              tag=$(echo "$head" | grep -i '^x-linked-etag' | grep -o '[0-9a-f]\{64\}' || true)
+              [ "$tag" = "$last" ] || echo "FILE $repo ${commit} $tag $(echo "$head" | grep -i '^x-linked-size' | awk '{print $2}')"
+              last=$tag
+            done
+          done
       - name: The smaller model
         run: |
           url=$(grep -o 'https://huggingface.co/[^"]*E2B[^"]*litertlm' android-native/app/src/main/java/app/concat/editor/ai/Local.kt | head -1)
