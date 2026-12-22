@@ -29,12 +29,14 @@
 #Requires -Version 7
 param(
   [Parameter(Mandatory = $true)][string]$Bundle,
-  [string]$Sde = ""
+  [string]$Sde = "",
+  # The program in it, for a build that goes by another name.
+  [string]$Program = "concat.exe"
 )
 $ErrorActionPreference = "Stop"
 
 $bundle = (Resolve-Path $Bundle).Path
-$exe = Join-Path $bundle "concat.exe"
+$exe = Join-Path $bundle $Program
 if (-not (Test-Path $exe)) { throw "$exe is not there" }
 
 function Say($text) { Write-Host ""; Write-Host "== $text" }
