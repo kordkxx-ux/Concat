@@ -31,58 +31,14 @@ jobs:
     uses: ./.github/workflows/mac-app.yml
     with: { os: macos-15-intel, arch: x86_64, target: x86_64-apple-darwin }
 
-  # GitHub is short of Apple silicon and gives up on a job after a quarter
-  # of an hour in the queue; asked again for as long as that is why.
-  m1:
-    uses: ./.github/workflows/mac-app.yml
-    with: { os: macos-15, arch: arm64, target: aarch64-apple-darwin }
-
-  m2:
-    needs: m1
-    if: always() && needs.m1.result == 'cancelled'
-    uses: ./.github/workflows/mac-app.yml
-    with: { os: macos-15, arch: arm64, target: aarch64-apple-darwin }
-
-  m3:
-    needs: m2
-    if: always() && needs.m2.result == 'cancelled'
-    uses: ./.github/workflows/mac-app.yml
-    with: { os: macos-26, arch: arm64, target: aarch64-apple-darwin }
-
-  m4:
-    needs: m3
-    if: always() && needs.m3.result == 'cancelled'
-    uses: ./.github/workflows/mac-app.yml
-    with: { os: macos-15, arch: arm64, target: aarch64-apple-darwin }
-
-  m5:
-    needs: m4
-    if: always() && needs.m4.result == 'cancelled'
-    uses: ./.github/workflows/mac-app.yml
-    with: { os: macos-15, arch: arm64, target: aarch64-apple-darwin }
-
-  m6:
-    needs: m5
-    if: always() && needs.m5.result == 'cancelled'
-    uses: ./.github/workflows/mac-app.yml
-    with: { os: macos-26, arch: arm64, target: aarch64-apple-darwin }
-
-  m7:
-    needs: m6
-    if: always() && needs.m6.result == 'cancelled'
-    uses: ./.github/workflows/mac-app.yml
-    with: { os: macos-15, arch: arm64, target: aarch64-apple-darwin }
-
-  m8:
-    needs: m7
-    if: always() && needs.m7.result == 'cancelled'
+  apple:
     uses: ./.github/workflows/mac-app.yml
     with: { os: macos-15, arch: arm64, target: aarch64-apple-darwin }
 
   screens:
     name: macOS screens
-    needs: [intel, m1, m2, m3, m4, m5, m6, m7, m8]
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/team-app'
+    needs: [intel, apple]
+    if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/team-app'"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -101,3 +57,4 @@ jobs:
           git add -A
           git -c user.name=screens -c user.email=noreply@users.noreply.github.com commit -q --allow-empty -m "macOS screens of ${GITHUB_SHA}"
           git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" screens-macos
+# Asked for: 4
