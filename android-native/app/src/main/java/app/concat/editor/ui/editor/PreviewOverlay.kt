@@ -57,7 +57,7 @@ import kotlin.math.sin
  * about; it is the box's centre but for a title aligned to an edge, whose
  * block the painter lays beside its position.
  */
-private class Box(val centre: Offset, val width: Float, val height: Float, val degrees: Float, val anchor: Offset = centre) {
+internal class Box(val centre: Offset, val width: Float, val height: Float, val degrees: Float, val anchor: Offset = centre) {
     fun contains(point: Offset, slack: Float = 0f): Boolean {
         val local = unrotate(point)
         return abs(local.x) <= width / 2 + slack && abs(local.y) <= height / 2 + slack
@@ -101,7 +101,7 @@ internal fun Clip.anchored(): Boolean = kind == ClipKind.Video || kind == ClipKi
  * a reading of its style until that comes, and a picture fitted to the
  * frame (by its own aspect when the probe found one).
  */
-private fun boxOf(view: ProjectView, clip: Clip, placement: Placement, frame: Size, bounds: Map<String, ClipBounds>): Box {
+internal fun boxOf(view: ProjectView, clip: Clip, placement: Placement, frame: Size, bounds: Map<String, ClipBounds>): Box {
     val centre = Offset(
         frame.width / 2f + (placement.offsetX * frame.width).toFloat(),
         frame.height / 2f + (placement.offsetY * frame.height).toFloat(),

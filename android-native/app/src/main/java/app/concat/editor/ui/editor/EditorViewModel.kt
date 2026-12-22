@@ -278,6 +278,30 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private suspend fun apply(command: JSONObject) = api.apply(path, command)
 
     /**
+     * Named actions done by the engine as one undo step, in turn with every
+     * other edit; how each went. What it refuses is in the report, not thrown.
+     * With [insteadOfLast] the last edit is taken back first.
+     */
+    suspend fun bridge(actions: JSONArray, insteadOfLast: Boolean = false): JSONObject = edits.withLock {
+        _ui.update { it.copy(busy = true) }
+        try {
+            if (insteadOfLast) api.undo(path)
+            val report = api.bridgeRun(path, actions)
+            if (insteadOfLast || report.optBoolean("changed")) {
+                val view = api.get(path)
+                withContext(Dispatchers.IO) { preview?.refresh() }
+                _ui.update { ui ->
+                    ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null }, position = ui.position.coerceAtMost(view.duration))
+                }
+            }
+            report
+        } finally {
+            _ui.update { it.copy(busy = false) }
+            saveSoon()
+        }
+    }
+
+    /**
      * An edit another screen's model makes (captions placed, a file read
      * aloud): run in turn with every other edit, its reply shown and the
      * preview refreshed, as [change] does.

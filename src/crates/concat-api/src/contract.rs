@@ -7,7 +7,7 @@
 //! it, every release carries it, and the developer docs are built from
 //! it, so the reference cannot drift from the build it describes.
 
-use crate::message::EditorView;
+use crate::message::{BridgeReport, EditorView};
 use concat_host::{ProjectInfo, media::MediaSummary, templates::TemplateInfo};
 use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
@@ -87,7 +87,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.useReversed" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
         | "models.delete" | "speech.cancel" | "reverse.cancel" | "smooth.cancel"
-        | "cutout.cancel" => of::<Done>(generator),
+        | "cutout.cancel" | "heads.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
@@ -106,6 +106,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.reverse"
         | "clips.smooth"
         | "clips.scenes"
+        | "clips.heads"
         | "cutout.prepare" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
@@ -113,6 +114,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "captions.list" => of::<Vec<CaptionInfo>>(generator),
         "captions.edit" => of::<CaptionsEdited>(generator),
         "project.look" => json!({ "description": "What was looked at, as an object." }),
+        "bridge.run" => of::<BridgeReport>(generator),
         "project.check" => of::<Vec<Suggestion>>(generator),
         "clips.bounds" => of::<Vec<ClipBounds>>(generator),
         "media.filmstrip" => of::<Picture>(generator),

@@ -282,16 +282,16 @@ pub(crate) fn tick(seconds: f64) -> Tick {
     Tick::from_display_seconds(seconds).unwrap_or(Tick::ZERO)
 }
 
-fn seconds(len: TickDur) -> f64 {
+pub(crate) fn seconds(len: TickDur) -> f64 {
     len.display_seconds()
 }
 
 /// A place in time a piece goes, and how hard the song hits as it starts.
 #[derive(Clone, Copy, Debug)]
-struct Slot {
-    start: Tick,
-    len: TickLen,
-    power: f64,
+pub(crate) struct Slot {
+    pub(crate) start: Tick,
+    pub(crate) len: TickLen,
+    pub(crate) power: f64,
 }
 
 /// How hard a beat hits, 0 to 1: its force, and a bar's start over the
@@ -665,7 +665,7 @@ impl Dressing<'_> {
 }
 
 /// Whether a picture is as it was dropped in: whole, in the middle.
-fn untouched(item: &dm::Item) -> bool {
+pub(crate) fn untouched(item: &dm::Item) -> bool {
     let at = |number: &dm::Animated<f64>, value: f64| {
         number.keys.is_empty() && (number.value - value).abs() < 1e-6
     };
@@ -893,7 +893,7 @@ fn slots(
 /// choosing first, every clip seen, none beside itself, and no moment
 /// twice while there are others. Another `shuffle`, another choice among
 /// the good ones.
-fn deal(
+pub(crate) fn deal(
     document: &Model,
     slots: &[Slot],
     clips: &[(ItemId, TickLen)],
@@ -1007,7 +1007,7 @@ pub(crate) fn source_of(item: &dm::Item, from: TickDur, len: TickLen) -> Option<
     ))
 }
 
-fn file_of<'a>(document: &'a Model, item: &dm::Item) -> Option<&'a str> {
+pub(crate) fn file_of<'a>(document: &'a Model, item: &dm::Item) -> Option<&'a str> {
     let dm::Content::Media(cut) = &item.content else {
         return None;
     };
@@ -1018,7 +1018,7 @@ fn file_of<'a>(document: &'a Model, item: &dm::Item) -> Option<&'a str> {
 }
 
 /// The files of the videos an edit under `song` would cut, each once.
-fn videos(document: &Model, song: ItemId) -> Vec<String> {
+pub(crate) fn videos(document: &Model, song: ItemId) -> Vec<String> {
     let mut out: Vec<String> = pictures(document, song)
         .unwrap_or_default()
         .into_iter()
@@ -1034,7 +1034,11 @@ fn videos(document: &Model, song: ItemId) -> Vec<String> {
 /// The curve a piece runs on: `drawn`, or fast at both cuts and slow
 /// between, `strength` of it, at the pace the piece already has, so it is
 /// as long as it was and shows the same stretch of its clip.
-fn curve_for(item: &dm::Item, drawn: &[CurvePoint], strength: f64) -> Option<Vec<dm::SpeedPoint>> {
+pub(crate) fn curve_for(
+    item: &dm::Item,
+    drawn: &[CurvePoint],
+    strength: f64,
+) -> Option<Vec<dm::SpeedPoint>> {
     let (a, b) = source_of(item, TickDur::ZERO, item.len)?;
     let pace = (b - a).abs() / seconds(item.len.dur()).max(1e-6);
     let points = points_of(drawn);
@@ -1076,31 +1080,31 @@ pub(crate) fn points_of(drawn: &[CurvePoint]) -> Vec<dm::SpeedPoint> {
 }
 
 /// Numbers that look like chance and are the same for the same seed.
-struct Roll(u64);
+pub(crate) struct Roll(u64);
 
 impl Roll {
-    fn new(seed: u32) -> Roll {
+    pub(crate) fn new(seed: u32) -> Roll {
         Roll(u64::from(seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
     }
 
-    fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0 >> 16
     }
 
-    fn below(&mut self, count: usize) -> usize {
+    pub(crate) fn below(&mut self, count: usize) -> usize {
         self.next() as usize % count.max(1)
     }
 
     /// From 0 up to 1.
-    fn share(&mut self) -> f64 {
+    pub(crate) fn share(&mut self) -> f64 {
         (self.next() % 4096) as f64 / 4096.0
     }
 }
 
-fn is_picture(document: &Model, item: &dm::Item) -> bool {
+pub(crate) fn is_picture(document: &Model, item: &dm::Item) -> bool {
     match &item.content {
         dm::Content::Media(cut) => {
             !matches!(cut.take, dm::Take::Sound)
@@ -1123,7 +1127,7 @@ fn halved(beats: &[Beat]) -> Vec<Beat> {
     out
 }
 
-fn is_video(document: &Model, item: &dm::Item) -> bool {
+pub(crate) fn is_video(document: &Model, item: &dm::Item) -> bool {
     match &item.content {
         dm::Content::Media(cut) => document
             .media
@@ -1133,7 +1137,7 @@ fn is_video(document: &Model, item: &dm::Item) -> bool {
     }
 }
 
-fn rate_of(document: &Model, song: ItemId) -> Rate {
+pub(crate) fn rate_of(document: &Model, song: ItemId) -> Rate {
     document
         .items
         .get(song)
@@ -1144,7 +1148,7 @@ fn rate_of(document: &Model, song: ItemId) -> Rate {
 
 /// The pictures to edit: those of the lane with the most footage, in the
 /// song's own sequence, in order.
-fn pictures(document: &Model, song: ItemId) -> Result<Vec<(ItemId, TickLen)>, ApiError> {
+pub(crate) fn pictures(document: &Model, song: ItemId) -> Result<Vec<(ItemId, TickLen)>, ApiError> {
     let song_lane = document.items.get(song).map(|item| item.lane);
     let sequence = song_lane
         .and_then(|lane| document.lanes.get(lane))

@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.head-bump"
+name = "Head Bump"
+kind = "effect"
+category = "Motion"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "A head nods, tilts or bobs to the beat on its own neck while the body stays: put the ring on the head and the point on the neck. The picture bends around the neck, so nothing is cut out and there is no hole behind."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 150
+step = 1
+default = 100
+
+[[param]]
+key = "style"
+label = "Move"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Side to Side", "Nod", "Hit", "Bob"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "tilt"
+label = "Tilt"
+unit = "°"
+min = -30
+max = 30
+step = 1
+default = 9
+
+[[param]]
+key = "down"
+label = "Dip"
+unit = "%"
+min = 0
+max = 40
+step = 1
+default = 11
+
+[[param]]
+key = "sway"
+label = "Sway"
+unit = "%"
+min = -40
+max = 40
+step = 1
+default = 4
+
+[[param]]
+key = "grow"
+label = "Grow"
+unit = "%"
+min = 0
+max = 30
+step = 1
+default = 0
+
+[[param]]
+key = "head_x"
+label = "Head X"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "head_y"
+label = "Head Y"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[[param]]
+key = "size"
+label = "Head Size"
+unit = "%"
+min = 4
+max = 100
+step = 1
+default = 34
+
+[[param]]
+key = "neck_x"
+label = "Neck X"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "neck_y"
+label = "Neck Y"
+unit = "%"
+min = 0
+max = 130
+step = 1
+default = 50
+
+[[param]]
+key = "soft"
+label = "Neck Softness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "every"
+label = "Beats a Move"
+min = 0
+max = 4
+step = 1
+default = 1
+
+[[param]]
+key = "bpm"
+label = "Tempo"
+unit = "BPM"
+min = 40
+max = 240
+step = 1
+default = 110
+
+[[param]]
+key = "beat"
+label = "Beat"
+min = -1
+max = 10000
+step = 1
+default = -1
+
+[[param]]
+key = "offset"
+label = "Offset"
+unit = "ms"
+min = -300
+max = 300
+step = 1
+default = 0
+
+[[param]]
+key = "force"
+label = "Force"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "vary"
+label = "Variation"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 15
+
+[[param]]
+key = "ease"
+label = "Smoothness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.55

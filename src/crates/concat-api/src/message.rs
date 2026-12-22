@@ -361,6 +361,38 @@ pub enum Request {
         /// The clip.
         clip_id: String,
     },
+    /// Looks through a clip for whose head is where, as a job:
+    /// [`Event::HeadsProgress`] as it goes, ending in [`Event::HeadsDone`]
+    /// or [`Event::HeadsFailed`]. Nothing is changed, and what was found is
+    /// kept with the file; the bridge's `head_bump` uses it.
+    #[serde(rename = "clips.heads")]
+    ClipsHeads {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+    },
+    /// Stops a look for heads.
+    #[serde(rename = "heads.cancel")]
+    HeadsCancel {
+        /// The job.
+        job: String,
+    },
+    /// Edits made by name, in the timeline's seconds: what an assistant
+    /// asks for. Each action is checked and tried on its own, those that
+    /// can be done are done together as one step to undo, and each says how
+    /// it went.
+    #[serde(rename = "bridge.run")]
+    BridgeRun {
+        /// The project folder.
+        path: String,
+        /// The actions, in order. One sees what those before it did.
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::bridge::Action>"))]
+        actions: Vec<Value>,
+        /// Only says how each would go.
+        #[serde(default)]
+        dry_run: bool,
+    },
     /// Finds the masks the active timeline's cutouts are missing, as a job,
     /// so the preview cuts them out now and not only the export:
     /// [`Event::CutoutProgress`] as it goes, ending in
@@ -975,6 +1007,8 @@ pub enum Reply {
     Look(Value),
     /// [`Request::ProjectCheck`].
     Suggestions(Vec<Suggestion>),
+    /// [`Request::BridgeRun`].
+    Bridge(BridgeReport),
     /// [`Request::MediaPeaks`].
     Peaks(PeaksInfo),
     /// [`Request::CaptionsList`].
@@ -1036,6 +1070,117 @@ pub struct Suggestion {
     /// has to choose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix: Option<Value>,
+}
+
+/// A head and the neck it turns on, in shares of the picture's width and
+/// height from its top left.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadAt {
+    /// Its middle, across.
+    pub x: f64,
+    /// Its middle, down.
+    pub y: f64,
+    /// Crown to chin, a share of the picture's height.
+    pub size: f64,
+    /// The neck, across.
+    pub neck_x: f64,
+    /// The neck, down.
+    pub neck_y: f64,
+}
+
+/// A head's place given by hand, in the same shares; a neck left out is
+/// under the chin.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HeadPlace {
+    /// Its middle, across.
+    pub x: f64,
+    /// Its middle, down.
+    pub y: f64,
+    /// Crown to chin, a share of the picture's height.
+    pub size: f64,
+    /// The neck, across.
+    #[serde(default, alias = "neck_x")]
+    pub neck_x: Option<f64>,
+    /// The neck, down.
+    #[serde(default, alias = "neck_y")]
+    pub neck_y: Option<f64>,
+}
+
+/// Somebody's head in a clip.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeadFound {
+    /// Which: 0 is the largest.
+    pub index: usize,
+    /// Where it is, half way through.
+    pub head: HeadAt,
+    /// How sure the finder is, 0 to 1. Under a half it went by an outline
+    /// and not by a face.
+    pub sure: f64,
+    /// Seconds into the clip it is first seen.
+    pub from: f64,
+    /// And last.
+    pub to: f64,
+    /// The share of the clip it is seen in.
+    pub seen: f64,
+}
+
+/// How a head bump is asked for.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BumpAsk {
+    /// The preset; side to side when left out.
+    pub preset: Option<crate::heads::BumpPreset>,
+    /// Which head, 0 for the largest.
+    pub head: Option<usize>,
+    /// Every head in the picture, neighbours the opposite way.
+    pub everyone: bool,
+    /// The head's place by hand instead of a found one.
+    pub place: Option<HeadPlace>,
+    /// How much the song's force tells, 0 to 100; the preset's own when
+    /// left out.
+    pub bass: Option<f64>,
+    /// Not to the song: at the tempo in `params`.
+    pub free: bool,
+    /// The effect's knobs over the preset's.
+    pub params: std::collections::BTreeMap<String, f64>,
+}
+
+/// How [`Request::BridgeRun`] went.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeReport {
+    /// Whether the project was changed.
+    pub changed: bool,
+    /// Every action, in the order they were given.
+    pub actions: Vec<BridgeResult>,
+}
+
+/// How one action went.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeResult {
+    /// Its name.
+    pub action: String,
+    /// Done.
+    pub ok: bool,
+    /// Why not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The clips it made or cut anew, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clips: Vec<String>,
+    /// What is worth knowing about how it was done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before
@@ -1716,6 +1861,38 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// A look for heads moved on.
+    #[serde(rename = "heads.progress")]
+    HeadsProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How far along, `0..=1`.
+        fraction: f32,
+    },
+    /// The clip was looked through. The job is over.
+    #[serde(rename = "heads.done")]
+    HeadsDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// Whose head was found, the largest first; none is an answer too.
+        heads: Vec<HeadFound>,
+    },
+    /// The clip could not be looked through. The job is over.
+    #[serde(rename = "heads.failed")]
+    HeadsFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// A look for changes of shot moved on.
     #[serde(rename = "scenes.progress")]
     ScenesProgress {
@@ -1936,6 +2113,9 @@ impl Event {
             | Event::CutoutDone { job, .. }
             | Event::CutoutFailed { job, .. }
             | Event::StabilizeProgress { job, .. }
+            | Event::HeadsProgress { job, .. }
+            | Event::HeadsDone { job, .. }
+            | Event::HeadsFailed { job, .. }
             | Event::ScenesProgress { job, .. }
             | Event::ScenesDone { job, .. }
             | Event::ScenesFailed { job, .. }

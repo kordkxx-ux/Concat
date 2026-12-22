@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Zakk Media
+
+//! The bridge's `mixtape`: a whole edit in one style, out of the clips and
+//! the song on the timeline.
+//!
+//! The shape is measured off thirteen edits of the kind. A question under
+//! two or more pictures whose heads nod, each for two beats; one picture
+//! for four, the answer; then the drop, white, and from there a new shot on
+//! every beat, each cut its own way and never the same way twice running,
+//! with a white one every few beats; and the last second goes to black.
+//! What differs from edit to edit is asked for in [`Mixtape`].
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use concat_doc::commands::{Command as Doc, Framing, ItemPatch, Piece};
+use concat_doc::model::{self as dm, ItemId};
+use concat_doc::{Snap, Tick, TickLen};
+use concat_footage::action::Action;
+use serde::{Deserialize, Serialize};
+
+use crate::ApiError;
+use crate::beats::{self, Roll, Slot, known_song, source_of, tick};
+use crate::bridge::{Run, TextLook, effect_of};
+use crate::heads::{BUMP, BumpPreset};
+use crate::message::{BeatPlan, BumpAsk};
+use crate::wire;
+
+/// What a clip this made is called, so the next one takes it away again.
+const NAME: &str = "Mixtape";
+/// The hit under a cut.
+const HIT: &str = "overflow.cut-hit";
+const FLASH: &str = "overflow.white-hit";
+/// The cuts between the white ones, in the order they are common.
+const CUTS: [&str; 6] = [
+    "overflow.card-cut",
+    "overflow.whip-cut",
+    "overflow.dark-rise",
+    "overflow.spin-cut",
+    "overflow.band-cut",
+    "overflow.smash-cut",
+];
+/// Beats a candidate is shown for, and the answer.
+const EACH: usize = 2;
+const ANSWER: usize = 4;
+/// Beats closer than this are felt two at a time.
+const QUICK: f64 = 0.42;
+
+/// How much of a transition is before its cut.
+pub(crate) fn landing(package: &str) -> f64 {
+    match package {
+        "overflow.card-cut" | "overflow.band-cut" => 0.8,
+        "overflow.dark-rise" => 0.86,
+        "overflow.white-hit" => 0.06,
+        "overflow.strips-cut" | "overflow.smash-cut" => 0.25,
+        _ => 0.5,
+    }
+}
+
+/// How long a transition is when nobody says, in seconds.
+pub(crate) fn length_of(package: &str) -> f64 {
+    match package {
+        "overflow.card-cut" | "overflow.dark-rise" => 0.46,
+        "overflow.band-cut" => 0.42,
+        "overflow.white-hit" => 0.4,
+        "overflow.whip-cut" => 0.26,
+        _ => 0.34,
+    }
+}
+
+/// A mixtape edit. Everything may be left out.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mixtape {
+    /// The song's clip; the longest sound when left out. It has to have been
+    /// listened to with `beats.find`.
+    pub song: Option<String>,
+    /// The words under the pictures before the drop, as "WHO'S THE GOAT?".
+    pub question: Option<String>,
+    /// A word put together a letter a beat over the answer, up to 8 letters.
+    pub answer: Option<String>,
+    /// The editor's name, in the flash of the drop.
+    pub tag: Option<String>,
+    /// How long the whole edit is; from the song and the clips when left
+    /// out.
+    pub length: Option<f64>,
+    /// How hard it hits, 0 to 100; 60 when left out.
+    pub intensity: Option<f64>,
+    /// How the heads move before the drop.
+    pub head_bump: Option<BumpPreset>,
+    /// No head bump at all.
+    pub no_head_bump: bool,
+    /// A white cut every so many beats, 2 to 16; 4 when left out. 0 for the
+    /// drop's alone.
+    pub flash_every: Option<u32>,
+    /// Straight in at the drop, with no question before it.
+    pub no_intro: bool,
+    /// Another number, another choice of moments and cuts.
+    pub shuffle: u32,
+}
+
+fn long(len: TickLen) -> f64 {
+    len.dur().display_seconds()
+}
+
+/// The clips an edit is made of, and its beats.
+struct Song {
+    id: ItemId,
+    /// Seconds into the song's clip, how hard, and whether a bar starts.
+    beats: Vec<(f64, f64, bool)>,
+    /// Which of them is the drop.
+    drop: usize,
+    whole: f64,
+    gap: f64,
+}
+
+fn song(run: &Run<'_>, ask: &Mixtape) -> Result<Song, ApiError> {
+    let sound = |item: &dm::Item| match &item.content {
+        dm::Content::Media(cut) => run
+            .document
+            .media
+            .get(cut.media)
+            .is_some_and(|media| media.kind == dm::MediaKind::Audio),
+        _ => false,
+    };
+    let id = match &ask.song {
+        Some(name) => {
+            let no = || ApiError::invalid(format!("no clip {name} on the timeline"));
+            let id: ItemId = name.parse().map_err(|_| no())?;
+            run.document.items.get(id).ok_or_else(no)?;
+            id
+        }
+        None => run
+            .document
+            .items
+            .iter()
+            .filter(|(_, item)| sound(item))
+            .max_by_key(|(_, item)| item.len.get())
+            .map(|(id, _)| id)
+            .ok_or_else(|| ApiError::invalid("there is no song on the timeline"))?,
+    };
+    let item = run
+        .document
+        .items
+        .get(id)
+        .ok_or_else(|| ApiError::invalid("no such song"))?;
+    let heard = known_song(run.dirs, &run.document, item).ok_or_else(|| {
+        ApiError::invalid("nobody has listened to the song yet: beats.find on it first")
+    })?;
+    let whole = long(item.len);
+    let (a, b) = source_of(item, concat_doc::TickDur::ZERO, item.len)
+        .ok_or_else(|| ApiError::invalid("the song cannot be read"))?;
+    let pace = (b - a) / whole.max(1e-6);
+    let into = |time: f64| (time - a) / pace;
+    let mut all: Vec<(f64, f64, bool)> = heard
+        .beats
+        .iter()
+        .map(|beat| (into(beat.time), beat.force.clamp(0.0, 1.0), beat.bar))
+        .filter(|(at, _, _)| *at >= 0.0 && *at < whole)
+        .collect();
+    all.sort_by(|x, y| x.0.total_cmp(&y.0));
+    if all.len() < 8 {
+        return Err(ApiError::invalid(
+            "too few beats were heard in this sound to edit to",
+        ));
+    }
+    let gap_of = |beats: &[(f64, f64, bool)]| {
+        let mut gaps: Vec<f64> = beats.windows(2).map(|two| two[1].0 - two[0].0).collect();
+        gaps.sort_by(f64::total_cmp);
+        gaps[gaps.len() / 2]
+    };
+    let nearest = |beats: &[(f64, f64, bool)], at: f64| {
+        (0..beats.len())
+            .min_by(|x, y| {
+                (beats[*x].0 - at)
+                    .abs()
+                    .total_cmp(&(beats[*y].0 - at).abs())
+            })
+            .unwrap_or(0)
+    };
+    let at_drop = heard
+        .drop
+        .map(into)
+        .filter(|at| *at > 0.5 && *at < whole * 0.85);
+    // Twice as fast as it is felt: every other beat, those the drop, or
+    // the first bar, is one of.
+    if gap_of(&all) < QUICK {
+        let on = at_drop.map_or_else(
+            || all.iter().position(|beat| beat.2).unwrap_or(0),
+            |at| nearest(&all, at),
+        ) % 2;
+        all = all.into_iter().skip(on).step_by(2).collect();
+    }
+    let drop = match at_drop {
+        Some(at) => nearest(&all, at),
+        // Nothing drops: a bar about a dozen beats in.
+        None => (8..all.len().min(20))
+            .find(|at| all[*at].2)
+            .unwrap_or(all.len().min(12) - 1),
+    };
+    Ok(Song {
+        id,
+        gap: gap_of(&all),
+        beats: all,
+        drop,
+        whole,
+    })
+}
+
+/// Takes away what an earlier one put on: its words and its cuts.
+fn clear(run: &mut Run<'_>) -> Result<(), ApiError> {
+    let old: Vec<ItemId> = run
+        .document
+        .items
+        .iter()
+        .filter(|(_, item)| item.name == NAME)
+        .map(|(id, _)| id)
+        .collect();
+    if !old.is_empty() {
+        run.put(Doc::RemoveClips {
+            items: old,
+            ripple: false,
+        })?;
+    }
+    Ok(())
+}
+
+fn named(run: &mut Run<'_>, id: ItemId) -> Result<(), ApiError> {
+    run.put(Doc::UpdateClip {
+        item: id,
+        patch: ItemPatch {
+            name: Some(NAME.to_owned()),
+            ..ItemPatch::default()
+        },
+    })?;
+    Ok(())
+}
+
+/// Makes the edit; what is worth saying about it.
+pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError> {
+    let range = |name: &str, value: Option<f64>, low: f64, high: f64| match value {
+        Some(v) if !(v.is_finite() && v >= low && v <= high) => Err(ApiError::invalid(format!(
+            "{name} is {low} to {high}, not {v}"
+        ))),
+        _ => Ok(()),
+    };
+    range("length", ask.length, 4.0, 600.0)?;
+    range("intensity", ask.intensity, 0.0, 100.0)?;
+    let every = ask.flash_every.unwrap_or(4) as usize;
+    if every == 1 || every > 16 {
+        return Err(ApiError::invalid("flash_every is 0, or 2 to 16"));
+    }
+    let letters: Vec<char> = ask
+        .answer
+        .iter()
+        .flat_map(|word| word.trim().chars())
+        .collect();
+    if letters.len() > 8 {
+        return Err(ApiError::invalid("the answer has up to 8 letters"));
+    }
+    let power = ask.intensity.unwrap_or(60.0) / 100.0;
+    clear(run)?;
+    let song = song(run, ask)?;
+    let clips = beats::pictures(&run.document, song.id)?;
+    let moves = |run: &Run<'_>, id: ItemId| {
+        run.document
+            .items
+            .get(id)
+            .is_some_and(|item| beats::is_video(&run.document, item))
+    };
+
+    // Who is asked about: the stills, or else the first clips there are.
+    let stills: Vec<(ItemId, TickLen)> = clips
+        .iter()
+        .copied()
+        .filter(|(id, _)| !moves(run, *id))
+        .collect();
+    let films = clips.len() - stills.len();
+    let mut cast: Vec<(ItemId, TickLen)> = if ask.no_intro {
+        Vec::new()
+    } else if stills.is_empty() {
+        clips
+            .iter()
+            .copied()
+            .take(if clips.len() > 4 {
+                3
+            } else {
+                clips.len().min(2)
+            })
+            .collect()
+    } else {
+        stills
+            .iter()
+            .copied()
+            .take(if films == 0 {
+                stills.len().div_ceil(2).min(4)
+            } else {
+                5
+            })
+            .collect()
+    };
+    let room = song.drop;
+    if room < ANSWER {
+        cast.clear();
+    }
+    let mut shows = if cast.is_empty() {
+        0
+    } else {
+        cast.len().saturating_sub(1).max(1)
+    };
+    while shows > 0 && shows * EACH + ANSWER > room {
+        shows -= 1;
+    }
+    let before = if cast.is_empty() {
+        0
+    } else {
+        shows * EACH + ANSWER
+    };
+    let first = song.drop - before;
+
+    // From the first beat used to the end, on frames.
+    let origin = run
+        .document
+        .items
+        .get(song.id)
+        .map(|item| item.start)
+        .unwrap_or(Tick::ZERO);
+    let rate = beats::rate_of(&run.document, song.id);
+    let skip = song.beats[first].0;
+    let drop_in = song.beats[song.drop].0 - skip;
+    let left = song.whole - skip;
+    let wanted = ask.length.unwrap_or_else(|| {
+        // Two or three shots of each clip, and no more than a short is.
+        let shots = (clips.len() * 3).clamp(16, 40) as f64;
+        (drop_in + shots * song.gap + 0.8).min(40.0)
+    });
+    let whole = wanted.min(left);
+    if whole < drop_in + 2.0 * song.gap {
+        return Err(ApiError::invalid(format!(
+            "{whole:.1} seconds end before the drop has begun: at least {:.1} are needed",
+            drop_in + 4.0 * song.gap
+        )));
+    }
+    let on = |at: f64| {
+        let at = tick(at) + (origin - Tick::ZERO);
+        rate.snap(at, Snap::Nearest).unwrap_or(at)
+    };
+    let end = on(whole);
+    let beat = |index: usize| on(song.beats[index].0 - skip);
+    let slot = |from: Tick, to: Tick, power: f64| {
+        (to - from).to_len().map(|len| Slot {
+            start: from,
+            len,
+            power,
+        })
+    };
+
+    // -- where every picture goes --
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut intro: Vec<Tick> = Vec::new();
+    let mut lacking = false;
+    if before > 0 {
+        let mut at = first;
+        for show in 0..=shows {
+            let beats = if show == shows { ANSWER } else { EACH };
+            let which = if show == shows {
+                cast.len() - 1
+            } else {
+                show % cast.len().saturating_sub(1).max(1)
+            };
+            let (item, len) = cast[which];
+            let (from, to) = (beat(at), beat(at + beats));
+            if let Some(place) = slot(from, to, 1.0) {
+                if len < place.len {
+                    lacking = true;
+                }
+                // Back and forth over a clip shown twice: each its own part.
+                let spare = (len.dur() - place.len.dur()).max(concat_doc::TickDur::ZERO);
+                let part = if moves(run, item) { show as i64 % 3 } else { 0 };
+                pieces.push(Piece {
+                    item,
+                    from: concat_doc::TickDur::new(spare.get() / 3 * part),
+                    start: from,
+                    len: place.len.min(len),
+                });
+                intro.push(from);
+            }
+            at += beats;
+        }
+    }
+    let mut slots: Vec<Slot> = Vec::new();
+    let mut at = song.drop;
+    while at < song.beats.len() && beat(at) < end {
+        let to = if at + 1 < song.beats.len() {
+            beat(at + 1).min(end)
+        } else {
+            end
+        };
+        // The last one runs out into the black.
+        let last = to >= end || (end - to).display_seconds() < 0.9;
+        let to = if last { end } else { to };
+        slots.extend(slot(
+            beat(at),
+            to,
+            song.beats[at].1 * 0.65 + if song.beats[at].2 { 0.35 } else { 0.0 },
+        ));
+        if last {
+            break;
+        }
+        at += 1;
+    }
+    let reel: Vec<(ItemId, TickLen)> = {
+        let rest: Vec<_> = clips
+            .iter()
+            .copied()
+            .filter(|(id, _)| moves(run, *id) || !cast.iter().any(|(cast, _)| cast == id))
+            .collect();
+        if rest.is_empty() { clips.clone() } else { rest }
+    };
+    // Nothing to show long enough for a place: the place is cut in two.
+    let most = reel
+        .iter()
+        .map(|(_, len)| *len)
+        .max()
+        .ok_or_else(|| ApiError::invalid("there is nothing to edit"))?;
+    let mut fits: Vec<Slot> = Vec::new();
+    for one in slots {
+        let mut from = one.start;
+        let to = one.start + one.len;
+        while from < to {
+            let end = (from + most).min(to);
+            fits.extend(slot(from, end, one.power));
+            from = end;
+        }
+    }
+    let mut known: BTreeMap<String, Action> = BTreeMap::new();
+    for video in beats::videos(&run.document, song.id) {
+        if let Some(action) = Action::known(run.dirs, Path::new(&video)) {
+            known.insert(video, action);
+        }
+    }
+    let plan = BeatPlan {
+        shuffle: ask.shuffle,
+        velocity: 50.0 * power,
+        ..BeatPlan::default()
+    };
+    let dealt = beats::deal(&run.document, &fits, &reel, &known, &plan);
+    if dealt.is_empty() {
+        return Err(ApiError::invalid("no clip is long enough for a beat"));
+    }
+    pieces.extend(dealt);
+    let used: Vec<ItemId> = pieces.iter().map(|piece| piece.item).collect();
+    let spare: Vec<ItemId> = clips
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| !used.contains(id))
+        .collect();
+    if !spare.is_empty() {
+        run.put(Doc::RemoveClips {
+            items: spare,
+            ripple: false,
+        })?;
+    }
+    if let Some(len) = (end - origin).to_len()
+        && let Some(item) = run.document.items.get(song.id)
+    {
+        let limit = (item.len.dur() - len.dur()).max(concat_doc::TickDur::ZERO);
+        pieces.push(Piece {
+            item: song.id,
+            from: (tick(skip) - Tick::ZERO).min(limit),
+            start: origin,
+            len: len.min(item.len),
+        });
+    }
+    let laid = run.put(Doc::LayPieces { pieces })?.selection;
+    let mut shots: Vec<(ItemId, Tick, TickLen)> = laid
+        .into_iter()
+        .filter(|id| *id != song.id)
+        .filter_map(|id| {
+            let item = run.document.items.get(id)?;
+            beats::is_picture(&run.document, item).then_some((id, item.start, item.len))
+        })
+        .collect();
+    shots.sort_by_key(|(_, start, _)| *start);
+    let falls = beat(song.drop);
+
+    // -- what every picture wears --
+    let mut roll = Roll::new(ask.shuffle.wrapping_add(29));
+    let mut heads = 0;
+    let mut headless = 0;
+    let (mut last_cut, mut free) = (usize::MAX, origin);
+    let mut count = 0_usize;
+    for (index, (id, start, len)) in shots.iter().copied().enumerate() {
+        let item = run
+            .document
+            .items
+            .get(id)
+            .cloned()
+            .ok_or_else(|| ApiError::failed("a piece is gone"))?;
+        run.chain(id, |effects| {
+            effects.retain(|effect| ![BUMP, HIT].contains(&effect.package.as_str()));
+            Ok(())
+        })?;
+        if beats::untouched(&item) {
+            run.put(Doc::FrameClip {
+                item: id,
+                framing: Framing::Fill,
+                at: item.offset,
+            })?;
+        }
+        if start < falls {
+            if !ask.no_head_bump {
+                let bump = BumpAsk {
+                    preset: Some(ask.head_bump.unwrap_or(BumpPreset::SideToSide)),
+                    ..BumpAsk::default()
+                };
+                match run.bump(id, &bump) {
+                    Ok(_) => heads += 1,
+                    Err(_) => headless += 1,
+                }
+            }
+            continue;
+        }
+        let time = long(len);
+        if power > 0.0
+            && beats::is_video(&run.document, &item)
+            && time >= 0.18
+            && let Some(curve) = beats::curve_for(&item, &[], power * 0.5)
+        {
+            run.put(Doc::SetClipSpeedCurve {
+                item: id,
+                curve: Some(curve),
+                ripple: false,
+            })?;
+        }
+        let knobs = BTreeMap::from([
+            ("amount".to_owned(), (power * 70.0).clamp(0.0, 100.0)),
+            ("shake".to_owned(), 18.0 * power),
+            ("flash".to_owned(), 0.0),
+            ("split".to_owned(), 0.0),
+        ]);
+        run.chain(id, |effects| {
+            effects.push(effect_of(HIT, &knobs));
+            Ok(())
+        })?;
+        let white = start == falls || (every > 0 && count.is_multiple_of(every));
+        let package = if white {
+            FLASH
+        } else {
+            let mut pick = roll.below(CUTS.len());
+            if pick == last_cut {
+                pick = (pick + 1) % CUTS.len();
+            }
+            last_cut = pick;
+            CUTS[pick]
+        };
+        count += 1;
+        if index == 0 {
+            // Nothing before it to cut from.
+            free = start;
+            continue;
+        }
+        let gap = long(shots[index - 1].2).min(time);
+        let mut span = length_of(package).min(gap * 0.95);
+        if start == falls {
+            span = 0.6_f64.min(time);
+        }
+        let mut from = start - (tick(span * landing(package)) - Tick::ZERO);
+        // One at a time: the last has to be over.
+        if from < free {
+            from = free;
+            span = (start - from).display_seconds() / landing(package).max(0.05);
+        }
+        if span < 0.1 {
+            continue;
+        }
+        let mut params = BTreeMap::new();
+        if package == "overflow.whip-cut" || package == "overflow.card-cut" {
+            params.insert(
+                "way".to_owned(),
+                roll.below(if package == "overflow.card-cut" { 2 } else { 4 }) as f64,
+            );
+        }
+        if start == falls {
+            params.insert("fade".to_owned(), 70.0);
+        }
+        let made = run.transition(package, from.display_seconds(), span, &params)?;
+        named(run, made)?;
+        free = from + (tick(span) - Tick::ZERO);
+    }
+
+    // -- the words --
+    let begin = origin.display_seconds();
+    let drop_at = falls.display_seconds();
+    let answer_at = intro.last().map_or(drop_at, |at| at.display_seconds());
+    let clean = |text: &Option<String>| {
+        text.as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    if let Some(question) = clean(&ask.question)
+        && before > 0
+    {
+        if question.chars().count() > 80 {
+            return Err(ApiError::invalid("the question has up to 80 letters"));
+        }
+        let to = if letters.is_empty() {
+            drop_at
+        } else {
+            answer_at
+        };
+        let made = run.words(&question, (begin, to), TextLook::Meme, None)?;
+        named(run, made)?;
+    }
+    if !letters.is_empty() && before > 0 {
+        let step = (drop_at - answer_at) / letters.len().max(ANSWER) as f64;
+        for at in 0..letters.len() {
+            let word: String = letters[..=at].iter().collect();
+            let from = answer_at + step * at as f64;
+            let to = if at + 1 == letters.len() {
+                drop_at
+            } else {
+                from + step
+            };
+            let made = run.words(&word, (from, to), TextLook::Big, None)?;
+            named(run, made)?;
+        }
+    }
+    if let Some(tag) = clean(&ask.tag) {
+        if tag.chars().count() > 24 {
+            return Err(ApiError::invalid("the tag has up to 24 letters"));
+        }
+        let made = run.words(
+            &tag,
+            (drop_at, (drop_at + song.gap).min(end.display_seconds())),
+            TextLook::Tag,
+            None,
+        )?;
+        run.chain(made, |effects| {
+            effects.push(effect_of("overflow.pixel-melt", &BTreeMap::new()));
+            Ok(())
+        })?;
+        named(run, made)?;
+    }
+
+    // -- out into the black, the song with it --
+    if let Some((id, start, len)) = shots.last().copied() {
+        let over = (long(len) * 0.8).min(0.9);
+        let whole = long(len);
+        for (at, value) in [((whole - over) / whole, 1.0), (1.0, 0.0)] {
+            run.wire(&wire::Command::SetClipKey {
+                clip_id: id.to_string(),
+                property: wire::KeyProperty::Opacity,
+                at,
+                value,
+                ease: [0.42, 0.0, 0.58, 1.0],
+            })?;
+        }
+        let _ = start;
+    }
+    run.put(Doc::UpdateClip {
+        item: song.id,
+        patch: ItemPatch {
+            fade_out: Some(tick(0.8) - Tick::ZERO),
+            ..ItemPatch::default()
+        },
+    })?;
+
+    let mut said = format!(
+        "{} shots, {} of them before the drop at {:.2} s; {:.1} s in all, a beat every {:.2} s",
+        shots.len(),
+        shots.iter().filter(|(_, start, _)| *start < falls).count(),
+        drop_at,
+        whole,
+        song.gap
+    );
+    if headless > 0 {
+        said.push_str(&format!(
+            "; no head was found in {headless} of the first {}: give each its place with head_bump, or look through a video with clips.heads first",
+            heads + headless
+        ));
+    }
+    if before == 0 && !ask.no_intro {
+        said.push_str("; the song drops too early for a question before it");
+    }
+    if lacking {
+        said.push_str("; a picture before the drop is shorter than its place: make it longer");
+    }
+    Ok(said)
+}

@@ -1,0 +1,26 @@
+---
+name: overflow-bridge
+description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape style. Use when adding or changing a named action an assistant can call, a head bump preset, how heads are found or timed, or how the Mixtape edit is laid out.
+---
+
+# The bridge
+
+`bridge.run` takes `actions`, each `{ "do": name, ... }`, in the timeline's seconds. One engine, several callers: the phone's AI (`EditTools.HANDS`, `run_actions`), the phone's panels (`Bridge.kt`), MCP (`bridge_run`). None of it knows a provider.
+
+- `concat-api/src/bridge.rs`: `Action` (its doc comments are the published schema), `Run` (the edit on a copy), checks. One action that fails is rolled back and says why; the rest become one `Batch`, one undo step.
+- New action: a variant with doc comments, a branch in `Run::act`, its name in `EditTools.BRIDGE` and in the `bridge_run` text of `concat-mcp/src/tools.rs`, a case in the test `an_assistant_edits_by_name_and_makes_a_mixtape`.
+- Check knobs with `check()`, never by hand. Never return a clip half changed.
+
+# Head bump
+
+- `overflow.head-bump` bends the picture around the neck. Nothing is cut out, so there is no hole to fill; what is close behind the head bends with it.
+- Places are shares of the picture *after* crop and mirroring, because that is what effects see. `heads.rs::placed` converts from the file's own.
+- Heads come from `People` in `concat-footage` (faces first, outline second), kept by file. A still is looked at on the spot, a video needs `clips.heads` first. Do not look a video through on the API's thread.
+- `beat` is a ride with a key on every beat: whole numbers are beats, 0 the song's first bar. Negative means "no song" and the effect counts from `bpm`.
+- Honest limits: drawn and covered heads are found by outline or not at all; the place by hand always wins.
+
+# Mixtape
+
+- `mixtape.rs`. Its numbers are measured from thirteen reference edits: candidates 2 beats each, the answer 4, one shot a beat after the drop, white every 4 beats, the lead-in cuts landing at 80% of their length (`landing()`), white half gone in about 0.13 s.
+- One transition at a time, never the same twice running. A new transition that shows the next shot before its cut needs its share in `landing()`.
+- The references themselves stay out of the repository.

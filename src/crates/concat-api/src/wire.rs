@@ -2308,7 +2308,7 @@ fn optional_length(seconds: Option<f64>, what: &str) -> Result<Option<TickLen>, 
     }
 }
 
-fn ease(ease: KeyEase) -> m::Ease {
+pub(crate) fn ease(ease: KeyEase) -> m::Ease {
     let [x1, y1, x2, y2] = ease;
     m::Ease::Bezier { x1, y1, x2, y2 }
 }

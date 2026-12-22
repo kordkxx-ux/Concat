@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.card-cut"
+name = "Card Cut"
+kind = "transition"
+category = "Slide"
+shelves = ["Featured"]
+order = 0
+description = "The next shot comes up from below as a small card, waits over the last one, and bursts open on the beat."
+
+[[param]]
+key = "size"
+label = "Card Size"
+unit = "%"
+min = 15
+max = 80
+step = 1
+default = 46
+
+[[param]]
+key = "dim"
+label = "Darken"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[[param]]
+key = "blur"
+label = "Smear"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "way"
+label = "From"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Below", "Above", "Left", "Right"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.6

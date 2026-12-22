@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.dark-rise"
+name = "Rise from Black"
+kind = "transition"
+category = "Slide"
+shelves = ["Featured"]
+order = 0
+description = "The last shot goes dark, the middle of the next one comes up out of the black, and the rest of it is there on the beat."
+
+[[param]]
+key = "size"
+label = "Seen"
+unit = "%"
+min = 20
+max = 100
+step = 1
+default = 62
+
+[[param]]
+key = "soft"
+label = "Soft Edge"
+unit = "%"
+min = 5
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "blur"
+label = "Smear"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.6

@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Zakk Media
+
+package app.concat.editor.ui.editor
+
+import android.app.Application
+import androidx.annotation.StringRes
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.concat.editor.R
+import app.concat.editor.api.Clip
+import app.concat.editor.api.ClipKind
+import app.concat.editor.api.ProjectView
+import app.concat.editor.api.errorMessage
+import app.concat.editor.api.objects
+import app.concat.editor.concat
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** The effect that nods a head: `overflow.head-bump`. */
+const val HEAD_BUMP = "overflow.head-bump"
+
+data class BridgeUi(
+    /** What is being waited for, and how far along it is; none when nothing is. */
+    val stage: Int? = null,
+    val fraction: Float = 0f,
+    /** What came of the last one. */
+    val said: String? = null,
+    val error: String? = null,
+    /** Clips whose head was put in its place by hand: that place is kept when anything else changes. */
+    val placed: Map<String, JSONObject> = emptyMap(),
+)
+
+/**
+ * The engine's named actions for the screens: what they need first - the
+ * song listened to, a video looked through for heads - is done before they
+ * are, off the screen's thread, once for each file, and can be stopped.
+ */
+class BridgeViewModel(application: Application, private val path: String) : AndroidViewModel(application) {
+    private val api = application.concat.api
+    private val _ui = MutableStateFlow(BridgeUi())
+    val ui: StateFlow<BridgeUi> = _ui
+    private var work: Job? = null
+    /** Songs heard and clips looked through since the editor opened; the engine keeps them for longer. */
+    private val heard = HashSet<String>()
+    /** The timeline as the last mixtape left it. */
+    private var made: ProjectView? = null
+
+    private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+    fun stop() {
+        work?.cancel()
+    }
+
+    /** A job of the engine's from its start to its end: what it ended with. */
+    private suspend fun ended(prefix: String, stage: Int, cancel: (suspend (String) -> Unit)?, start: suspend () -> String): JSONObject = coroutineScope {
+        val events = Channel<JSONObject>(Channel.UNLIMITED)
+        // Listening before it starts, so its first words are not missed.
+        val ear = launch(start = CoroutineStart.UNDISPATCHED) {
+            api.rawEvents.collect { if (it.optString("event").startsWith("$prefix.")) events.trySend(it) }
+        }
+        _ui.update { it.copy(stage = stage, fraction = 0f) }
+        var job: String? = null
+        try {
+            job = start()
+            for (event in events) {
+                if (event.optString("job") != job) continue
+                when (event.optString("event").substringAfterLast('.')) {
+                    "progress" -> _ui.update { it.copy(fraction = event.optDouble("fraction", 0.0).toFloat().coerceIn(0f, 1f)) }
+                    "done" -> return@coroutineScope event
+                    "failed" -> throw IOException(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+                }
+            }
+            throw IOException(t(R.string.phoneJobs_didNotWork))
+        } catch (error: CancellationException) {
+            val running = job
+            if (running != null && cancel != null) withContext(NonCancellable) { runCatching { cancel(running) } }
+            throw error
+        } finally {
+            ear.cancel()
+            _ui.update { it.copy(stage = null) }
+        }
+    }
+
+    /** The song the edit goes by, listened to; with [watch] the videos looked through as well. None when there is no song. */
+    suspend fun listen(view: ProjectView?, watch: Boolean): JSONObject? {
+        val song = view?.clips?.filter { it.kind == ClipKind.Audio }?.maxByOrNull { it.duration } ?: return null
+        return ended("beats", R.string.beats_listening, null) { api.beatsFind(path, song.id, watch) }
+    }
+
+    /** The heads in a clip, the largest first. A video is looked through once. */
+    suspend fun heads(clip: Clip): List<JSONObject> =
+        ended("heads", R.string.phoneHead_looking, { api.headsCancel(it) }) { api.clipsHeads(path, clip.id) }.optJSONArray("heads")?.objects().orEmpty()
+
+    private fun run(body: suspend () -> String?) {
+        if (work?.isActive == true) return
+        _ui.update { it.copy(said = null, error = null) }
+        work = viewModelScope.launch {
+            try {
+                val said = body()
+                _ui.update { it.copy(said = said) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _ui.update { it.copy(error = error.message ?: t(R.string.phoneJobs_didNotWork)) }
+            }
+        }
+    }
+
+    private fun errorsOf(report: JSONObject): List<String> = report.optJSONArray("actions")?.objects().orEmpty().filter { !it.optBoolean("ok") }.map { it.optString("error") }
+
+    /** The head bump on [clips]: how, in [ask], as the engine's `head_bump` takes it. */
+    fun headBump(editor: EditorViewModel, clips: List<Clip>, ask: JSONObject) = run {
+        val view = editor.ui.value.view
+        val song = view?.clips?.filter { it.kind == ClipKind.Audio }?.maxByOrNull { it.duration }
+        if (song != null && !ask.optBoolean("free") && heard.add("song ${song.mediaId}")) listen(view, watch = false)
+        val actions = JSONArray()
+        for (clip in clips) {
+            val place = _ui.value.placed[clip.id]
+            if (place == null && clip.kind == ClipKind.Video && "${clip.id} ${clip.start} ${clip.duration}" !in heard) {
+                heads(clip)
+                heard.add("${clip.id} ${clip.start} ${clip.duration}")
+            }
+            val action = JSONObject(ask.toString()).put("do", "head_bump").put("clip", clip.id)
+            if (place != null) action.put("place", place)
+            actions.put(action)
+        }
+        if (actions.length() == 0) throw IOException(t(R.string.phoneCatalogue_selectToApply))
+        val failed = errorsOf(editor.bridge(actions))
+        when {
+            failed.size == actions.length() && failed.any { "no head was found" in it } -> throw IOException(t(R.string.phoneHead_none))
+            failed.size == actions.length() -> throw IOException(failed.first())
+            failed.isNotEmpty() -> t(R.string.phoneHead_some, (actions.length() - failed.size).toString(), actions.length().toString())
+            song == null && !ask.optBoolean("free") -> t(R.string.phoneHead_noSong)
+            else -> null
+        }
+    }
+
+    /** Knobs of the head bumps already on a clip; those the other way round stay so. */
+    fun turnHead(editor: EditorViewModel, clip: Clip, knob: String, value: Double) = run {
+        val actions = JSONArray()
+        clip.videoEffects.forEachIndexed { index, effect ->
+            if (effect.id != HEAD_BUMP) return@forEachIndexed
+            val other = knob in listOf("tilt", "sway") && (effect.params[knob] ?: 0.0) < 0
+            actions.put(JSONObject().put("do", "set_effect").put("clip", clip.id).put("index", index).put("params", JSONObject().put(knob, if (other) -value else value)))
+        }
+        if (actions.length() > 0) errorsOf(editor.bridge(actions)).firstOrNull()?.let { throw IOException(it) }
+        null
+    }
+
+    /** A head put in its place by hand: shares of the picture as it is shown. */
+    fun placeHead(editor: EditorViewModel, clip: Clip, place: JSONObject, ask: JSONObject) {
+        _ui.update { it.copy(placed = it.placed + (clip.id to place)) }
+        val at = clip.videoEffects.indexOfFirst { it.id == HEAD_BUMP }
+        if (at < 0) return headBump(editor, listOf(clip), ask)
+        run {
+            val params = JSONObject()
+                .put("head_x", place.getDouble("x") * 100).put("head_y", place.getDouble("y") * 100).put("size", place.getDouble("size") * 100)
+                .put("neck_x", place.getDouble("neckX") * 100).put("neck_y", place.getDouble("neckY") * 100)
+            val action = JSONObject().put("do", "set_effect").put("clip", clip.id).put("index", at).put("params", params)
+            errorsOf(editor.bridge(JSONArray().put(action))).firstOrNull()?.let { throw IOException(it) }
+            null
+        }
+    }
+
+    /** Back to the head the engine finds. */
+    fun findAgain(editor: EditorViewModel, clip: Clip, ask: JSONObject) {
+        _ui.update { it.copy(placed = it.placed - clip.id) }
+        headBump(editor, listOf(clip), ask)
+    }
+
+    fun removeHead(editor: EditorViewModel, clips: List<Clip>) = run {
+        val actions = JSONArray()
+        for (clip in clips) actions.put(JSONObject().put("do", "remove_head_bump").put("clip", clip.id))
+        if (actions.length() > 0) editor.bridge(actions)
+        null
+    }
+
+    /** The whole mixtape edit: the song heard, the videos watched and looked through for heads, then laid out. */
+    fun mixtape(editor: EditorViewModel, ask: JSONObject) = run { makeMixtape(editor, ask) }
+
+    suspend fun makeMixtape(editor: EditorViewModel, ask: JSONObject): String {
+        val view = editor.ui.value.view
+        listen(view, watch = true) ?: throw IOException(t(R.string.phoneBeats_needSong))
+        // Nothing done since the last one: this one takes its place, rather
+        // than cutting its pieces up again.
+        val again = made != null && view === made
+        val pictures = view?.clips.orEmpty().filter { it.isPicture() && !it.cutout }.sortedBy { it.start }
+        // With no stills the first videos are asked about: whose heads they
+        // show has to be known before the engine can nod them.
+        if (!again && pictures.none { it.kind == ClipKind.Image } && !ask.optBoolean("no_head_bump") && !ask.optBoolean("no_intro")) {
+            for (clip in pictures.take(3)) heads(clip)
+        }
+        val report = editor.bridge(JSONArray().put(JSONObject(ask.toString()).put("do", "mixtape")), insteadOfLast = again)
+        made = null
+        errorsOf(report).firstOrNull()?.let { throw IOException(it) }
+        made = editor.ui.value.view
+        val shots = editor.ui.value.view?.clips.orEmpty().count { it.isPicture() }
+        val headless = report.optJSONArray("actions")?.optJSONObject(0)?.optString("note").orEmpty().contains("no head was found")
+        return t(R.string.phoneMixtape_done, shots.toString()) + if (headless) " " + t(R.string.phoneMixtape_headless) else ""
+    }
+}

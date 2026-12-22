@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.band-cut"
+name = "Band Cut"
+kind = "transition"
+category = "Slide"
+shelves = ["Featured"]
+order = 0
+description = "The next shot looks through a band across the middle, waits there, and the picture opens on the beat."
+
+[[param]]
+key = "size"
+label = "Band"
+unit = "%"
+min = 8
+max = 60
+step = 1
+default = 30
+
+[[param]]
+key = "blur"
+label = "Smear"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "way"
+label = "Band Is"
+type = "enum"
+values = [0, 1]
+labels = ["Level", "Upright"]
+min = 0
+max = 1
+step = 1
+default = 0
+
+[[param]]
+key = "part"
+label = "Pull Apart"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.6

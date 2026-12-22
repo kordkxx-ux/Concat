@@ -101,7 +101,7 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
         _ui.update { it.copy(busy = false, looking = false) }
     }
 
-    fun ask(request: String, beats: BeatsViewModel, editor: EditorViewModel) {
+    fun ask(request: String, beats: BeatsViewModel, bridge: BridgeViewModel, editor: EditorViewModel) {
         if (_ui.value.busy || request.isBlank()) return
         _ui.update { it.copy(busy = true, error = null, said = null) }
         asking = viewModelScope.launch {
@@ -115,10 +115,12 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
                 val api = getApplication<Application>().concat.api
                 // What the check said last: its edits are asked for by number.
                 var checked: List<Suggestion> = emptyList()
+                // Edits it made on the way, before its last word.
+                var ran = 0
                 val answer = withContext(Dispatchers.IO) { accounts.ask(
                     told,
                     question,
-                    if (small) EditTools.SMALL_LOOKS else EditTools.LOOKS,
+                    if (small) EditTools.SMALL_LOOKS else EditTools.LOOKS + EditTools.HANDS,
                     if (small) EditTools.small(STYLES.map { it.name }, packages.filter { it.kind == "transition" && it.id.startsWith("overflow.") }.map { it.id }) else listOf(EditTools.EDIT),
                     read = { name, input ->
                         if (name == EditTools.CHECK) {
@@ -131,6 +133,15 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
                                     )
                                 }
                             }.toString()
+                        } else if (name == EditTools.LISTEN) {
+                            val heard = bridge.listen(editor.ui.value.view, watch = true)
+                            if (heard == null) "There is no song on the timeline." else JSONObject().put("tempo", heard.opt("tempo")).put("beats", heard.optJSONArray("beats")?.length() ?: 0).put("next", "get_audio_beat_map has every beat and the drop in the timeline's seconds").toString()
+                        } else if (name == EditTools.HEADS) {
+                            val clip = editor.ui.value.view?.clip(input.optString("clip")) ?: throw IOException("no such clip")
+                            JSONObject().put("heads", JSONArray(bridge.heads(clip))).toString()
+                        } else if (name == EditTools.RUN) {
+                            ran += 1
+                            editor.bridge(input.optJSONArray("actions") ?: throw IOException("actions is missing")).toString()
                         } else {
                             api.projectLook(path, name, input.optString("id").ifBlank { null })
                         }
@@ -142,7 +153,7 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
                     _ui.update { it.copy(said = answer.words.ifEmpty { t(R.string.phoneAi_nothing) }) }
                     return@launch
                 }
-                val done = perform(call.optJSONArray("actions")?.objects().orEmpty(), beats, editor, checked)
+                val done = perform(call.optJSONArray("actions")?.objects().orEmpty(), beats, bridge, editor, checked) + ran
                 val said = call.optString("say").ifBlank { answer.words }
                 _ui.update { it.copy(said = if (done == 0 && said.isBlank()) t(R.string.phoneAi_nothing) else said.ifBlank { t(R.string.phoneAi_done) }) }
             } catch (error: CancellationException) {
@@ -184,6 +195,10 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             append("A whole montage to the music is one beat_edit, which needs a song on the timeline. ")
             append("You can look at the timeline first with the get_ tools and check_project; do it when the request needs it, and not for a plain beat_edit, effect or look on everything. ")
             append("Asked what could be better, call check_project and tell the person in `say`, with times, and change nothing unless they asked for it to be fixed. ")
+            append("run_actions edits at once and tells you how it went: use it for exact work on particular clips - keys, places, an effect's knobs, shakes by name - and for head_bump and mixtape; then call edit with what is left, or with no actions, and say what you did. ")
+            append("Mixtape, the team's first style, is one action: a question under pictures whose heads nod, the drop, then a new shot on every beat, each cut its own way, white every few beats. Before it, or a head_bump, call listen_to_song; before a head_bump on a video, find_heads. ")
+            append("A head_bump to the bass: preset bass_impact, or aggressive_mixtape with bass 80. ")
+            append("Do not put the hardest effect on every beat: keep it for the drop and the strong ones. ")
             append("If the app cannot do something, say so in `say` and do the rest. `say` is one or two short sentences in the person's language about what you did.\n\n")
             append("Styles for beat_edit: ").append(STYLES.joinToString { it.name }).append(".\n")
             append("Hits: ").append(STYLE_HITS.joinToString()).append(".\nTransitions for beat_edit: ").append(STYLE_TRANSITIONS.joinToString()).append(".\nLooks: ").append(STYLE_LOOKS.joinToString()).append(".\n")
@@ -200,7 +215,7 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
     // -- what it asked for --
 
     /** Does the actions this build knows, in order; how many. */
-    private fun perform(actions: List<JSONObject>, beats: BeatsViewModel, editor: EditorViewModel, checked: List<Suggestion>): Int {
+    private suspend fun perform(actions: List<JSONObject>, beats: BeatsViewModel, bridge: BridgeViewModel, editor: EditorViewModel, checked: List<Suggestion>): Int {
         var done = 0
         for (action in actions.take(24)) {
             // One clip by its id, as the looks give it; else the chosen one or all.
@@ -245,6 +260,13 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
                     editor.separate(if (action.optString("subject") == "object") "object" else "person", cutoutLook(action.optString("cutout_look"), library), cutoutBehind(action.optString("behind")), all)
                 }
                 "clear_effects" -> editor.clearEffects(all)
+                "mixtape" -> bridge.makeMixtape(editor, JSONObject(action.toString()))
+                "head_bump" -> {
+                    val view = editor.ui.value.view
+                    val clips = if (all) view?.clips.orEmpty().filter { it.isPicture() && !it.cutout } else listOfNotNull(view?.clip(editor.ui.value.selected)?.takeIf { it.isPicture() })
+                    if (clips.isEmpty()) continue
+                    bridge.headBump(editor, clips, JSONObject().put("preset", action.optString("preset").takeIf { it in EditTools.HEAD_BUMPS } ?: "side_to_side"))
+                }
                 "apply_fix" -> {
                     val one = checked.getOrNull(action.optInt("number") - 1) ?: continue
                     val command = one.fix ?: continue
@@ -294,7 +316,7 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
 
 /** Asking for an edit in words, and who answers. The keys are Settings' to hold. */
 @Composable
-fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, editor: EditorViewModel, onClose: () -> Unit) {
+fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, bridge: BridgeViewModel, editor: EditorViewModel, onClose: () -> Unit) {
     val ui by ai.ui.collectAsStateWithLifecycle()
     val beatsUi by beats.ui.collectAsStateWithLifecycle()
     val accounts = ai.accounts
@@ -330,7 +352,7 @@ fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, editor: EditorViewModel, onC
             } else {
                 AccentButton(
                     stringResource(R.string.phoneAi_go),
-                    { ai.ask(request, beats, editor) },
+                    { ai.ask(request, beats, bridge, editor) },
                     enabled = request.isNotBlank(),
                     icon = ConcatIcons.Sparkle,
                     modifier = Modifier.fillMaxWidth(),

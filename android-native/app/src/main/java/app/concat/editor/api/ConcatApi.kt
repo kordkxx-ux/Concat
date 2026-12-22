@@ -336,6 +336,16 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun clipsScenes(path: String, clipId: String): String =
         (request(method("clips.scenes").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
 
+    /** Looks for whose head is where in the clip, as a job; what it finds is kept with the file. */
+    suspend fun clipsHeads(path: String, clipId: String): String =
+        (request(method("clips.heads").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
+
+    suspend fun headsCancel(job: String) = request(method("heads.cancel").put("job", job))
+
+    /** The engine's own named actions, tried one by one and done together; how each went. */
+    suspend fun bridgeRun(path: String, actions: JSONArray): JSONObject =
+        request(method("bridge.run").put("path", path).put("actions", actions)) as JSONObject
+
     suspend fun smoothCancel(job: String) = request(method("smooth.cancel").put("job", job))
 
     /** A filter made of a `.cube` table from a PC, kept from now on. */

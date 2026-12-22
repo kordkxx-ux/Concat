@@ -49,7 +49,7 @@ class EditToolsTest {
 
     @Test
     fun everyToolIsWhole() {
-        val tools = EditTools.LOOKS + EditTools.EDIT + EditTools.SMALL_LOOKS + EditTools.small(listOf("Velocity"), listOf("overflow.spin-cut"))
+        val tools = EditTools.LOOKS + EditTools.HANDS + EditTools.EDIT + EditTools.SMALL_LOOKS + EditTools.small(listOf("Velocity"), listOf("overflow.spin-cut"))
         for (tool in tools) {
             assertTrue(tool.name, tool.about.isNotBlank())
             val input = tool.input ?: continue

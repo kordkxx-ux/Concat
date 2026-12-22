@@ -30,12 +30,15 @@
 
 mod apart;
 mod beats;
+pub mod bridge;
 #[cfg(feature = "schema")]
 mod contract;
 pub mod hands;
+pub mod heads;
 mod insight;
 mod job;
 pub mod message;
+mod mixtape;
 #[cfg(test)]
 mod project_close_tests;
 mod ramps;
@@ -271,6 +274,8 @@ pub struct Api {
     reversers: Arc<concat_host::Reversers>,
     /// The same for copies with the frames between.
     smoothers: Arc<concat_host::Smoothers>,
+    /// The stop flags of the looks for heads.
+    looking: BTreeMap<String, Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// A way to stop the jobs of one [`Api`] from any thread, without waiting
@@ -340,6 +345,7 @@ impl Api {
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
             smoothers: Arc::new(concat_host::Smoothers::new()),
+            looking: BTreeMap::new(),
         }
     }
 
@@ -591,6 +597,18 @@ impl Api {
             Request::ClipsScenes { path, clip_id } => {
                 Ok(Reply::Started(self.find_scenes(&path, &clip_id)?))
             }
+            Request::ClipsHeads { path, clip_id } => {
+                Ok(Reply::Started(self.find_heads(&path, &clip_id)?))
+            }
+            Request::HeadsCancel { job } => {
+                self.cancel_heads(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::BridgeRun {
+                path,
+                actions,
+                dry_run,
+            } => Ok(Reply::Bridge(self.bridge(&path, &actions, dry_run)?)),
             Request::CutoutPrepare { path } => Ok(Reply::Started(self.prepare_cutouts(&path)?)),
             Request::CutoutCancel { job } => {
                 self.cancel_cutouts(&job)?;
@@ -4217,6 +4235,277 @@ mod tests {
             "{}",
             refused.message
         );
+    }
+
+    /// The bridge: each action on its own, a bad one named and left out,
+    /// everything in one step, and the whole mixtape out of one of them.
+    #[test]
+    fn an_assistant_edits_by_name_and_makes_a_mixtape() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Bridged");
+        let mut files = Vec::new();
+        for (name, args) in [
+            (
+                "one.png",
+                vec![
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=size=160x160:duration=1",
+                    "-frames:v",
+                    "1",
+                ],
+            ),
+            (
+                "two.png",
+                vec![
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=160x160:duration=1",
+                    "-frames:v",
+                    "1",
+                ],
+            ),
+            (
+                "film.mp4",
+                vec![
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=size=160x90:rate=30:duration=9",
+                    "-pix_fmt",
+                    "yuv420p",
+                ],
+            ),
+            (
+                "song.wav",
+                vec![
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "aevalsrc='0.9*sin(2*PI*90*t)*exp(-18*mod(t,0.5))+0.4*sin(2*PI*2400*t)*exp(-60*mod(t,0.5))':d=16",
+                ],
+            ),
+        ] {
+            let file = scratch.path().join(name).to_string_lossy().into_owned();
+            let ran = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y"])
+                .args(args)
+                .arg(&file)
+                .status();
+            if !ran.is_ok_and(|status| status.success()) {
+                return; // no ffmpeg on this machine
+            }
+            let item = media::probe(&file).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+            files.push(file);
+        }
+        let media_of = |api: &Api, file: &str| {
+            doc(api, &path)
+                .media
+                .iter()
+                .find(|(_, media)| media.path == file)
+                .map(|(id, _)| id.to_string())
+                .expect("in the bin")
+        };
+        let mut at = 0.0;
+        for file in &files {
+            let media_id = media_of(&api, file);
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id,
+                    start: if file.ends_with("wav") { 0.0 } else { at },
+                }),
+            }));
+            at = clips(&api, &path)
+                .iter()
+                .filter(|(_, item)| !matches!(&item.content, dm::Content::Media(cut) if matches!(cut.take, dm::Take::Sound)))
+                .map(|(_, item)| secs(item.start) + long(item.len))
+                .fold(0.0, f64::max);
+        }
+        let of = |api: &Api, file: &str| {
+            let media = media_of(api, file);
+            clips(api, &path)
+                .into_iter()
+                .find(|(_, item)| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media))
+                .map(|(id, _)| id.to_string())
+                .expect("on the timeline")
+        };
+        let run =
+            |api: &mut Api, actions: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: actions.as_array().expect("a list").clone(),
+                dry_run: false,
+            })) {
+                Reply::Bridge(report) => report,
+                _ => panic!("not a report"),
+            };
+        let one = of(&api, &files[0]);
+        let song = of(&api, &files[3]);
+        let before = clips(&api, &path);
+
+        let place = json!({ "x": 0.5, "y": 0.35, "size": 0.3 });
+        let report = run(
+            &mut api,
+            json!([
+                { "do": "set_transform", "clip": one, "scale": 1.2, "rotation": 5.0, "anchor_y": 0.5 },
+                { "do": "set_keys", "clip": one, "property": "x", "keys": [{ "time": 0.5, "value": 0.0 }, { "time": 1.0, "value": 0.2, "curve": "ease_out" }] },
+                { "do": "move_key", "clip": one, "property": "x", "from": 1.0, "to": 2.0 },
+                { "do": "shake", "clip": one, "preset": "mixtape_hard", "intensity": 50.0 },
+                { "do": "add_effect", "clip": one, "effect": "overflow.deep-glow", "index": 0 },
+                { "do": "move_effect", "clip": one, "index": 0, "to": 1 },
+                { "do": "set_effect_keys", "clip": one, "index": 0, "param": "amount", "keys": [{ "time": 0.0, "value": 0.0 }, { "time": 1.0, "value": 80.0 }] },
+                { "do": "head_bump", "clip": one, "preset": "aggressive_mixtape", "place": place },
+                { "do": "add_effect", "clip": one, "effect": "overflow.no-such-thing" },
+                { "do": "set_effect", "clip": one, "index": 0, "params": { "tilt": 400.0 } },
+                { "do": "set_keys", "clip": one, "property": "x", "keys": [{ "time": 90.0, "value": 0.0 }] },
+                { "do": "set_transform", "clip": one, "x": 0.1 },
+                { "do": "dance", "clip": one }
+            ]),
+        );
+        assert!(report.changed);
+        let went: Vec<bool> = report.actions.iter().map(|one| one.ok).collect();
+        assert_eq!(went[..8], [true; 8], "{:?}", report.actions);
+        assert_eq!(went[8..], [false; 5], "{:?}", report.actions);
+        assert!(report.actions[8..].iter().all(|one| one.error.is_some()));
+        assert!(
+            report.actions[7]
+                .note
+                .as_deref()
+                .is_some_and(|note| note.contains("beats.find"))
+        );
+        let id: ItemId = one.parse().expect("an id");
+        let after = doc(&api, &path);
+        let item = after.items.get(id).expect("the clip");
+        let chain: Vec<&str> = item
+            .effects
+            .iter()
+            .filter_map(dm::Entry::known)
+            .map(|fx| fx.package.as_str())
+            .collect();
+        assert_eq!(
+            chain,
+            [
+                "overflow.head-bump",
+                "overflow.pro-shake",
+                "overflow.deep-glow"
+            ]
+        );
+        assert!((secs(item.picture.offset_x.keys[1].at) - secs(item.offset) - 2.0).abs() < 0.01);
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert!(clips(&api, &path) == before, "one step back");
+
+        // Not before the song was heard.
+        let early = run(&mut api, json!([{ "do": "mixtape" }]));
+        assert!(
+            !early.changed
+                && early.actions[0]
+                    .error
+                    .as_deref()
+                    .is_some_and(|why| why.contains("beats.find"))
+        );
+        ok(api.dispatch(Request::BeatsFind {
+            path: path.clone(),
+            clip_id: song.clone(),
+            watch: false,
+        }));
+        api.finish();
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| matches!(event, Event::BeatsDone { .. })),
+            "heard"
+        );
+
+        // The beat the head goes by is the song's.
+        let report = run(
+            &mut api,
+            json!([{ "do": "head_bump", "clip": one, "place": place }]),
+        );
+        assert!(
+            report.actions[0].ok && report.actions[0].note.is_none(),
+            "{:?}",
+            report.actions
+        );
+        let bump = clips(&api, &path)
+            .into_iter()
+            .find(|(id, _)| id.to_string() == one)
+            .map(|(_, item)| item)
+            .expect("the clip");
+        let effect = bump
+            .effects
+            .iter()
+            .find_map(dm::Entry::known)
+            .expect("the bump");
+        let keys = &effect.params["beat"].keys;
+        assert!(keys.len() >= 9, "{} keys", keys.len());
+        for pair in keys[1..keys.len() - 1].windows(2) {
+            assert!(
+                (pair[1].value - pair[0].value - 1.0).abs() < 1e-6,
+                "a beat is one"
+            );
+            assert!((secs(pair[1].at) - secs(pair[0].at) - 0.5).abs() < 0.06);
+        }
+
+        let report = run(
+            &mut api,
+            json!([{ "do": "mixtape", "question": "WHO?", "answer": "YES", "tag": "Team", "length": 12.0, "no_head_bump": true }]),
+        );
+        assert!(report.actions[0].ok, "{:?}", report.actions);
+        let made = clips(&api, &path);
+        let shown: Vec<&dm::Item> = {
+            let mut shown: Vec<&dm::Item> = made
+                .iter()
+                .filter(|(id, _)| id.to_string() != song)
+                .map(|(_, item)| item)
+                .filter(|item| matches!(&item.content, dm::Content::Media(cut) if !matches!(cut.take, dm::Take::Sound)))
+                .collect();
+            shown.sort_by_key(|item| item.start);
+            shown
+        };
+        assert!(shown.len() > 10, "{} shots", shown.len());
+        for two in shown.windows(2) {
+            assert!(
+                (secs(two[0].start) + long(two[0].len) - secs(two[1].start)).abs() < 0.04,
+                "no hole"
+            );
+        }
+        let mut cuts: Vec<(f64, f64, &str)> = made
+            .iter()
+            .filter_map(|(_, item)| match &item.content {
+                dm::Content::Transition(effect) => {
+                    Some((secs(item.start), long(item.len), effect.package.as_str()))
+                }
+                _ => None,
+            })
+            .collect();
+        cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert!(cuts.iter().any(|cut| cut.2 == "overflow.white-hit"));
+        for two in cuts.windows(2) {
+            assert!(two[0].0 + two[0].1 <= two[1].0 + 0.01, "{two:?} at once");
+            assert!(two[0].2 != two[1].2, "the same cut twice running");
+        }
+        let words = made
+            .iter()
+            .filter(|(_, item)| matches!(&item.content, dm::Content::Title(_)))
+            .count();
+        assert_eq!(words, 5, "the question, three letters and the tag");
+        // Again takes the last one's words and cuts off first.
+        let again = run(
+            &mut api,
+            json!([{ "do": "mixtape", "question": "WHO?", "length": 12.0, "no_head_bump": true, "shuffle": 4 }]),
+        );
+        assert!(again.actions[0].ok, "{:?}", again.actions);
+        let words = clips(&api, &path)
+            .iter()
+            .filter(|(_, item)| matches!(&item.content, dm::Content::Title(_)))
+            .count();
+        assert_eq!(words, 1);
     }
 
     /// A song's beats, heard and laid: each piece on a beat, the velocity

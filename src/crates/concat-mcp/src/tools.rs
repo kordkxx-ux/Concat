@@ -476,6 +476,34 @@ pub fn catalogue() -> Vec<Tool> {
         )
         .reading(),
         method(
+            "beats_find",
+            "Listen to a song",
+            "Listens to a clip's sound for its beats, tempo and drop, as a job: returns at once with a `job` id; follow it with `export_status` until its state is `done`. With `watch: true` the videos are looked through too, for where something happens in them. It is kept, so it is done once. `project_look` with `get_audio_beat_map` then reads the beats, and `bridge_run` times head bumps and mixtapes to them.",
+            "beats.find",
+            Raw,
+        ),
+        method(
+            "clips_heads",
+            "Find the heads in a clip",
+            "Looks through a video or a picture (`clipId`) for whose head is where, as a job: returns a `job` id; follow it with `export_status`. It is kept with the file. A video needs it before `bridge_run`'s `head_bump`; a picture does not. Real faces are found surely; drawn and covered ones only by their outline, or not at all - then give `head_bump` a `place`.",
+            "clips.heads",
+            Raw,
+        ),
+        method(
+            "heads_cancel",
+            "Stop looking for heads",
+            "Stops a `clips_heads` job; what it had found by then is not kept.",
+            "heads.cancel",
+            Raw,
+        ),
+        method(
+            "bridge_run",
+            "Edit by name",
+            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `add_transition` over a cut, `add_text`. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
+            "bridge.run",
+            Raw,
+        ),
+        method(
             "shapes_list",
             "List stickers",
             "Every card on the Stickers page, in order: its `id` and the `style` it places. Lay one with `edit_apply` and an `addShapeClip` command carrying the card's style, so it lands as the editor's own card would.",
@@ -1159,6 +1187,16 @@ mod tests {
                 json!({ "path": "/tmp/Cut", "tool": "get_clip_properties", "id": "c1" }),
             ),
             ("project_check", json!({ "path": "/tmp/Cut" })),
+            (
+                "beats_find",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "watch": true }),
+            ),
+            ("clips_heads", json!({ "path": "/tmp/Cut", "clipId": "c1" })),
+            ("heads_cancel", json!({ "job": "j1" })),
+            (
+                "bridge_run",
+                json!({ "path": "/tmp/Cut", "actions": [{ "do": "head_bump", "clip": "c1", "preset": "aggressive_mixtape" }] }),
+            ),
             ("clips_bounds", json!({ "path": "/tmp/Cut" })),
             (
                 "project_cover",

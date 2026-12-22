@@ -196,6 +196,18 @@ impl People {
         Ok((people, shots))
     }
 
+    /// Who is in a file from its second `from` to `to`, if it was looked at
+    /// before; reads nothing but the store.
+    pub fn known(dirs: &AppDirs, path: &Path, (from, to): (f64, f64)) -> Option<People> {
+        let store = Store::open(dirs);
+        let key = Key::of(path).ok()?;
+        let ms = |t: f64| (t * 1000.0).round() as i64;
+        let part = format!("{}@{}-{}", Onlooker::NAME, ms(from), ms(to));
+        store
+            .get(&key, Onlooker::NAME)
+            .or_else(|| store.get(&key, &part))
+    }
+
     /// The people and the shots in a file from its second `from` to `to`,
     /// for an edit that shows that much of it: the minute a short is made
     /// of, not the hour it is in. Read from the store when the stretch, or

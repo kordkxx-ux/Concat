@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.whip-cut"
+name = "Mirror Whip"
+kind = "transition"
+category = "Slide"
+shelves = ["Featured"]
+order = 0
+description = "The last shot is thrown out of the frame and the next lands in it, one long smear, the edges mirrored so there is never a gap."
+
+[[param]]
+key = "way"
+label = "To"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Left", "Right", "Up", "Down"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "far"
+label = "Distance"
+unit = "%"
+min = 20
+max = 200
+step = 1
+default = 110
+
+[[param]]
+key = "blur"
+label = "Smear"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 75
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.4

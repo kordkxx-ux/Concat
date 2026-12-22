@@ -123,7 +123,7 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic }
+private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
@@ -162,6 +162,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "$path#$session#beats",
         factory = viewModelFactory { initializer { BeatsViewModel(application, path) } },
     )
+    val bridge: BridgeViewModel = viewModel(
+        key = "$path#$session#bridge",
+        factory = viewModelFactory { initializer { BridgeViewModel(application, path) } },
+    )
     val ai: AiViewModel = viewModel(
         key = "$path#$session#ai",
         factory = viewModelFactory { initializer { AiViewModel(application, path) } },
@@ -187,6 +191,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "critic" -> Panel.Critic
                 "colour" -> Panel.Colour
                 "cutout" -> Panel.Cutout
+                "headbump" -> Panel.HeadBump
+                "mixtape" -> Panel.Mixtape
                 else -> null
             },
         )
@@ -274,6 +280,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
 
     // The finger on the preview moves the anchor, not the picture.
     var anchoring by remember { mutableStateOf(false) }
+    // And while the head bump is open, the ring on the head.
+    var ringing by remember { mutableStateOf(false) }
+    var headAsk by remember { mutableStateOf(org.json.JSONObject().put("preset", "side_to_side")) }
     val view = ui.view
     // Opened for captions on a project with nothing in it to caption (the
     // home's Auto captions): the video is asked for first, then the
@@ -361,6 +370,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 inlineEdit = it
                             },
                         )
+                        if (ringing) {
+                            view.clip(ui.selected)?.takeIf { it.isPicture() && ui.position >= it.start && ui.position < it.end && it.videoEffects.any { fx -> fx.id == HEAD_BUMP } }?.let { clip ->
+                                HeadOverlay(view, clip, ui.position, onPlace = { place -> bridge.placeHead(model, clip, place, headAsk) })
+                            }
+                        }
                         inlineEdit?.let { id ->
                             view.clip(id)?.let { clip ->
                                 InlineTextEditor(clip, w, h, onDone = { content ->
@@ -482,9 +496,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     onAddSong = { pickAudio.launch(arrayOf("audio/*")) },
                                     onClose = close,
                                 )
+                                Panel.HeadBump -> HeadBumpPanel(bridge, model, headAsk, { headAsk = it }, { ringing = it }, close)
+                                Panel.Mixtape -> MixtapePanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.Hits -> HitsPanel(model, close)
                                 Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
-                                Panel.Ai -> AiPanel(ai, beats, model, close)
+                                Panel.Ai -> AiPanel(ai, beats, bridge, model, close)
                                 Panel.Critic -> CriticPanel(critic, beats, model, close)
                                 null -> Unit
                             }
@@ -796,6 +812,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     "ai" -> (panel == Panel.Ai) to open(Panel.Ai)
                     "critic" -> (panel == Panel.Critic) to open(Panel.Critic)
                     "colour" -> (panel == Panel.Colour) to onClip(open(Panel.Colour))
+                    "mixtape" -> (panel == Panel.Mixtape) to open(Panel.Mixtape)
+                    "headbump" -> (panel == Panel.HeadBump) to onClip(open(Panel.HeadBump))
                     "cutout" -> (panel == Panel.Cutout) to onClip(open(Panel.Cutout))
                     "transitions" -> false to onClip { a.library(LibraryTab.Transitions) }
                     "media" -> false to a.addMedia
@@ -852,6 +870,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val filters = Tool(ConcatIcons.Filter, stringResource(R.string.mediaPane_filters)) { a.library(LibraryTab.Filters) }
     val colour = Tool(ConcatIcons.Pipette, stringResource(R.string.phoneLibrary_colour), active = panel == Panel.Colour, onClick = open(Panel.Colour))
     val cutout = Tool(ConcatIcons.Razor, stringResource(R.string.phoneCutout_title), active = panel == Panel.Cutout, onClick = open(Panel.Cutout))
+    val headBump = Tool(ConcatIcons.MirrorRotate, stringResource(R.string.phoneHead_title), active = panel == Panel.HeadBump, onClick = open(Panel.HeadBump))
     val hits = Tool(ConcatIcons.Curves, stringResource(R.string.phoneHits_title), active = panel == Panel.Hits, onClick = open(Panel.Hits))
     val remap = Tool(ConcatIcons.SpeedCurve, "Time Remap", active = panel == Panel.Remap, onClick = open(Panel.Remap))
     val speed = Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed))
@@ -883,10 +902,10 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         val transition = Tool(ConcatIcons.Transition, stringResource(R.string.clipInspector_transition)) { a.library(LibraryTab.Transitions) }
         val mute = Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute)
         return when (group) {
-            Group.Main -> listOfNotNull(split, effects, onLayer, presets, transform, remap.takeIf { video }, colour, cutout, delete)
+            Group.Main -> listOfNotNull(split, effects, onLayer, presets, transform, remap.takeIf { video }, headBump, colour, cutout, delete)
             Group.Edit -> listOfNotNull(split, shots.takeIf { video }, delete, duplicate, transform, crop, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
             Group.Look -> listOfNotNull(effects, presets, hits, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
-            Group.Move -> listOfNotNull(transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
+            Group.Move -> listOfNotNull(headBump, transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
             Group.Sound -> if (video) listOf(volume, fade, mute, captions) else listOf(captions)
         }
     }

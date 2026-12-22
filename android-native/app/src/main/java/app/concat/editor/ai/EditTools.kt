@@ -25,6 +25,15 @@ object EditTools {
 
     const val CHECK = "check_project"
 
+    /** The engine's own actions by name (`bridge.run`). */
+    val BRIDGE = listOf(
+        "move_clip", "trim_clip", "split_clip", "remove_clips", "set_speed", "set_transform", "set_keys", "move_key", "remove_keys", "add_effect", "set_effect", "remove_effect",
+        "move_effect", "set_effect_keys", "shake", "head_bump", "remove_head_bump", "add_transition", "add_text", "mixtape",
+    )
+    val HEAD_BUMPS = listOf("side_to_side", "aggressive_mixtape", "bass_impact", "hard_head_bump", "soft_head_bob", "smooth_bounce", "anime_head_bump")
+    val SHAKES = listOf("mixtape_hard", "aggressive_shake", "smooth_ae", "phonk_impact", "velocity_shake", "anime_amv", "brainrot_chaos", "handheld_camera", "bass_hit", "micro_jitter")
+    private const val RUN_WORDS = "Does exact edits now, in the timeline's seconds, together as one step to undo, and says how each went; read that and put right what failed. For particular clips, keys, effects' knobs and order, shakes by name, head bumps and the mixtape style; for looks on everything the edit tool is simpler."
+
     /** What it may look at first. Each only reads. */
     val LOOKS: List<AiTool> = run {
         fun by(id: String) = JSONObject().put("type", "object").put("required", JSONArray(listOf("id"))).put("properties", JSONObject().put("id", kind("string", id)))
@@ -41,6 +50,65 @@ object EditTools {
             AiTool(CHECK, "What is wrong with the edit by the app's own check: cuts off the beat, black gaps, flashes of another shot, choppy slow motion and the like, numbered, with those the app can put right.", null),
         )
     }
+
+    const val LISTEN = "listen_to_song"
+    const val HEADS = "find_heads"
+    const val RUN = "run_actions"
+
+    /** What it may do to the edit while it is still at it: each says how it went, so it can put right what did not. */
+    val HANDS: List<AiTool> = listOf(
+        AiTool(LISTEN, "Listens to the song on the timeline and watches the videos: its tempo, drop and beats, and where something happens in the footage. Needed once before a head_bump or a mixtape; may take a minute.", null),
+        AiTool(HEADS, "Looks through a video or a picture for whose head is where. Needed once for a video before head_bump. None found is an answer: then a head_bump needs a place.", JSONObject().put("type", "object").put("required", JSONArray(listOf("clip"))).put("properties", JSONObject().put("clip", kind("string", "The clip's id.")))),
+        AiTool(RUN, RUN_WORDS, run {
+            fun number(about: String) = kind("number", about)
+            val clip = kind("string", "The clip's id, from the timeline.")
+            val keys = JSONObject().put("type", "array").put("description", "set_keys and set_effect_keys: the keys.").put(
+                "items",
+                JSONObject().put("type", "object").put("required", JSONArray(listOf("time", "value"))).put(
+                    "properties",
+                    JSONObject().put("time", number("The timeline's seconds, inside the clip.")).put("value", number("The value there."))
+                        .put("curve", one(listOf("linear", "smooth", "ease_in", "ease_out", "overshoot", "snap"), "How it is reached.")),
+                ),
+            )
+            val place = JSONObject().put("type", "object").put("description", "head_bump: the head by hand, shares of the picture: x and y of its middle, size crown to chin.").put("required", JSONArray(listOf("x", "y", "size"))).put(
+                "properties", JSONObject().put("x", number("0 to 1.")).put("y", number("0 to 1.")).put("size", number("0.04 to 1.")),
+            )
+            val fields = JSONObject()
+                .put("do", one(BRIDGE, "The action."))
+                .put("clip", clip)
+                .put("clips", names("remove_clips: their ids."))
+                .put("start", number("move_clip, trim_clip, add_text: seconds.")).put("end", number("trim_clip, add_text: seconds."))
+                .put("track", kind("string", "move_clip: another lane's id."))
+                .put("times", JSONObject().put("type", "array").put("items", JSONObject().put("type", "number")).put("description", "split_clip, remove_keys: seconds."))
+                .put("ripple", kind("boolean", "remove_clips: close the hole."))
+                .put("speed", number("set_speed: 1 is normal."))
+                .put("x", number("set_transform: across from the middle, a share of the frame's width.")).put("y", number("set_transform, add_text: down from the middle, a share of its height."))
+                .put("scale", number("set_transform: 1 is as fitted.")).put("scale_x", number("set_transform: width beyond the scale.")).put("scale_y", number("set_transform: height beyond the scale."))
+                .put("rotation", number("set_transform: clockwise degrees.")).put("opacity", number("set_transform: 0 to 1."))
+                .put("anchor_x", number("set_transform: the point it turns about, 0.5 its right edge.")).put("anchor_y", number("set_transform: the same, down."))
+                .put("mirror", kind("boolean", "set_transform.")).put("fill", kind("boolean", "set_transform: cover the frame."))
+                .put("property", one(listOf("x", "y", "scale", "scale_x", "scale_y", "rotation", "opacity", "volume"), "set_keys, move_key, remove_keys: which number."))
+                .put("keys", keys).put("replace", kind("boolean", "set_keys: the old keys go first."))
+                .put("from", number("move_key: where the key is.")).put("to", number("move_key: where it goes, in seconds. move_effect: its new place in the chain, counted from 0."))
+                .put("effect", kind("string", "add_effect: its id.")).put("index", kind("integer", "The effect's place in the clip's chain, counted from 0."))
+                .put("params", JSONObject().put("type", "object").put("description", "Knobs by key, as get_effect_stack names them.").put("additionalProperties", JSONObject().put("type", "number")))
+                .put("param", kind("string", "set_effect_keys: the knob.")).put("enabled", kind("boolean", "set_effect."))
+                .put("preset", kind("string", "shake: ${SHAKES.joinToString()}. head_bump: ${HEAD_BUMPS.joinToString()}."))
+                .put("intensity", number("shake: 100 is its own strength. mixtape: 0 to 100."))
+                .put("everyone", kind("boolean", "head_bump: every head in the picture.")).put("head", kind("integer", "head_bump: which head, 0 the largest."))
+                .put("bass", number("head_bump: how much the song's force tells, 0 to 100.")).put("place", place)
+                .put("transition", kind("string", "add_transition: its id.")).put("seconds", number("add_transition: how long."))
+                .put("text", kind("string", "add_text: the words.")).put("look", one(listOf("meme", "big", "tag"), "add_text: meme under the picture, big in the middle, tag in blackletter."))
+                .put("question", kind("string", "mixtape: the words under the first pictures, as WHO'S THE GOAT?")).put("answer", kind("string", "mixtape: a word put together a letter a beat, up to 8 letters."))
+                .put("tag", kind("string", "mixtape: the editor's name in the drop's flash.")).put("length", number("mixtape: seconds in all."))
+                .put("head_bump", one(HEAD_BUMPS, "mixtape: how the heads move.")).put("no_head_bump", kind("boolean", "mixtape.")).put("no_intro", kind("boolean", "mixtape: straight in at the drop."))
+                .put("flash_every", kind("integer", "mixtape: a white cut every so many beats, 2 to 16.")).put("shuffle", kind("integer", "mixtape: another number, another choice of moments."))
+            JSONObject().put("type", "object").put("required", JSONArray(listOf("actions"))).put(
+                "properties",
+                JSONObject().put("actions", JSONObject().put("type", "array").put("items", JSONObject().put("type", "object").put("required", JSONArray(listOf("do"))).put("properties", fields))),
+            )
+        }),
+    )
 
     val INPUT: JSONObject =
             JSONObject().put("type", "object").put("required", JSONArray(listOf("say", "actions"))).put(
@@ -141,6 +209,8 @@ object EditTools {
         tool("reverse", "Plays the chosen clip backwards.", emptyList()),
         tool("smooth_slow_motion", "Makes slow motion of the chosen clip smooth.", emptyList()),
         tool("cut_out", "Cuts the person out of the background.", listOf("behind"), "behind" to one(BEHIND, "What is done to the background.")),
+        tool("head_bump", "Makes a head nod to the beat while the body stays still.", listOf("preset", "scope"), "preset" to one(HEAD_BUMPS, "The kind. side_to_side when not said."), which),
+        tool("mixtape_edit", "Makes a whole edit in the mixtape style: a question with nodding heads, a drop, a new shot on every beat.", emptyList(), "question" to kind("string", "The question's words, if the person gave them."), "length" to kind("number", "Seconds, when the person says how long.")),
         tool("clear_effects", "Takes all effects off.", listOf("scope"), which),
         tool("apply_fix", "Puts right one thing that check_project found.", listOf("number"), "number" to kind("integer", "Its number.")),
         tool(ANSWER, "Tells the person something and changes nothing. Use it after check_project when asked what is wrong or what to improve.", listOf("text"), "text" to kind("string", "One to three short sentences in the person's language.")),
@@ -175,6 +245,8 @@ object EditTools {
                     continue
                 }
                 "make_edit" -> action.put("do", "beat_edit").also { take("style", "length") }
+                "head_bump" -> action.put("do", name).also { take("preset") }
+                "mixtape_edit" -> action.put("do", "mixtape").also { take("question", "length") }
                 "set_colour" -> {
                     take("warmth", "contrast", "saturation")
                     if (input.has("brightness")) action.put("exposure", input.optDouble("brightness", 0.0) / 50)

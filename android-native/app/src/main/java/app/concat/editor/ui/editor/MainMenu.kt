@@ -14,11 +14,13 @@ class MainTool(val id: String, val icon: ImageVector, @StringRes val label: Int)
 /** The main menu, in the order it comes in. */
 val MAIN_TOOLS: List<MainTool> = listOf(
     MainTool("beats", ConcatIcons.Wand, R.string.beats_title),
+    MainTool("mixtape", ConcatIcons.Meter, R.string.phoneMixtape_title),
     MainTool("effects", ConcatIcons.Brush, R.string.common_effects),
     MainTool("presets", ConcatIcons.Sun, R.string.phoneLibrary_presets),
     MainTool("ai", ConcatIcons.Sparkle, R.string.phoneAi_title),
     MainTool("critic", ConcatIcons.Eye, R.string.phoneCheck_title),
     MainTool("colour", ConcatIcons.Pipette, R.string.phoneLibrary_colour),
+    MainTool("headbump", ConcatIcons.MirrorRotate, R.string.phoneHead_title),
     MainTool("cutout", ConcatIcons.Razor, R.string.phoneCutout_title),
     MainTool("transitions", ConcatIcons.Transition, R.string.mediaPane_transitions),
     MainTool("media", ConcatIcons.Import, R.string.common_media),
