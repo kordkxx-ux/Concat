@@ -261,7 +261,7 @@ object LocalEngine {
         system: String,
         question: String,
         looks: List<AiTool>,
-        final: AiTool,
+        ends: List<AiTool>,
         read: suspend (String, JSONObject) -> String,
         looked: (String) -> Unit,
     ): Answer = turn.withLock {
@@ -269,7 +269,7 @@ object LocalEngine {
         try {
             withContext(Dispatchers.Default) {
                 val open = opened(context, model)
-                val tools = (looks + final).map { one ->
+                val tools = (looks + ends).map { one ->
                     tool(object : OpenApiTool {
                         override fun getToolDescriptionJsonString(): String =
                             JSONObject().put("name", one.name).put("description", one.about).put("parameters", one.input ?: JSONObject().put("type", "object").put("properties", JSONObject())).toString()
@@ -285,7 +285,7 @@ object LocalEngine {
                         samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.2),
                         automaticToolCalling = false,
                     ),
-                ).use { talk -> answer(talk, question, looks, final, read, looked) }
+                ).use { talk -> answer(talk, question, looks, ends, read, looked) }
             }
         } finally {
             closing = context.concat.scope.launch {
@@ -295,14 +295,21 @@ object LocalEngine {
         }
     }
 
-    private suspend fun answer(talk: Conversation, question: String, looks: List<AiTool>, final: AiTool, read: suspend (String, JSONObject) -> String, looked: (String) -> Unit): Answer {
+    private suspend fun answer(talk: Conversation, question: String, looks: List<AiTool>, ends: List<AiTool>, read: suspend (String, JSONObject) -> String, looked: (String) -> Unit): Answer {
         var next = Message.user(question)
         var words = ""
         repeat(ROUNDS) {
-            val heard = said(talk, next)
+            val heard = try {
+                said(talk, next)
+            } catch (error: IOException) {
+                // A call it put together wrong: nothing to carry out.
+                if ("parse tool calls" in error.message.orEmpty()) return Answer(null, words)
+                throw error
+            }
             val text = heard.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }.trim()
             if (text.isNotEmpty()) words = text
-            heard.toolCalls.firstOrNull { it.name == final.name }?.let { return Answer(JSONObject(it.arguments), words) }
+            val done = heard.toolCalls.filter { call -> ends.any { it.name == call.name } }
+            if (done.isNotEmpty()) return Answer(EditTools.gathered(done.map { it.name to JSONObject(it.arguments) }, words), words)
             if (heard.toolCalls.isEmpty()) return Answer(null, words)
             val answers = heard.toolCalls.map { call ->
                 looked(call.name)

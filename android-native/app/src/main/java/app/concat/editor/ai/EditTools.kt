@@ -107,21 +107,81 @@ object EditTools {
     /** The tool that ends a turn. */
     val EDIT = AiTool("edit", "Carries out actions in the editor, in order.", INPUT)
 
+    // -- for a small model --
+
+    private fun tool(name: String, about: String, needs: List<String>, vararg fields: Pair<String, JSONObject>) = AiTool(
+        name, about,
+        JSONObject().put("type", "object").put("required", JSONArray(needs)).put("properties", JSONObject().apply { for ((key, field) in fields) put(key, field) }),
+    )
+
+    private val which = "scope" to one(listOf("selected", "all"), "selected: only the chosen clip. all: every clip.")
+
+    /** What it may look at. */
+    val SMALL_LOOKS = listOf(AiTool(CHECK, "Finds what is wrong with the edit. Use it when asked what is wrong, what to improve or to fix something.", null))
+
+    /** Says something and does nothing. */
+    private const val ANSWER = "answer"
+
     /**
-     * What a small model on the phone is told: the same rules in fewer
-     * words, with [presets] by id and no list of every effect. It reads
-     * what it is told slowly, and has little room for it.
+     * The actions one tool each, with nothing inside anything: asked for a
+     * list of actions in one call, the model on the phone left it empty or
+     * put it together wrong (4 of 10 plain requests right, `Local AI`).
      */
-    fun shortWords(styles: List<String>, presets: List<String>, transitions: List<String>): String = buildString {
-        append("You are the hands of OverFlow, a phone video editor for velocity, glitch and shake edits. ")
-        append("Turn the request into actions and call the edit tool once with all of them in order. Always call a tool; never answer with plain text. ")
-        append("Do only what was asked, and leave out every field that was not asked for. `say` is one short sentence in the language of the request.\n")
-        append("Rules:\n")
-        append("- a whole edit or montage to the music, or a length in seconds: one beat_edit with style and length. Styles: ").append(styles.joinToString()).append(".\n")
-        append("- a shake, glitch, glow or other look: add_preset with the id of the nearest preset, scope selected or all.\n")
-        append("- a transition: add_transition with an id from: ").append(transitions.joinToString()).append(".\n")
-        append("- colour, brightness, contrast, warmth: colour. Faster or slower: speed. Slow then fast: time_remap. Backwards: reverse. Cut the person out: cutout.\n")
-        append("- what is wrong or what to improve: call check_project first, then edit with no actions and the answer in `say`. Only if asked to fix it: apply_fix with its number.\n")
-        append("Presets: ").append(presets.joinToString()).append(".")
+    fun small(styles: List<String>, transitions: List<String>) = listOf(
+        tool("make_edit", "Makes a whole edit of the clips to the beat of the song.", listOf("style"), "style" to one(styles, "The style."), "length" to kind("number", "Seconds, when the person says how long.")),
+        tool("add_preset", "Puts a shake, glitch, glow, impact or other look on clips.", listOf("id", "scope"), "id" to kind("string", "The id of the preset, from the list."), which),
+        tool("add_transition", "Puts transitions between clips.", listOf("id"), "id" to one(transitions, "The transition.")),
+        tool(
+            "set_colour", "Changes colour and light. Give only what changes, from -100 to 100.", listOf("scope"),
+            "warmth" to kind("number", "Plus is warmer, minus colder."), "contrast" to kind("number", "Plus is more."), "brightness" to kind("number", "Plus is brighter."),
+            "saturation" to kind("number", "Plus is richer. -100 is black and white."), which,
+        ),
+        tool("set_speed", "Changes how fast clips play.", listOf("value", "scope"), "value" to kind("number", "1 is normal, 0.5 is half as fast, 2 is twice as fast."), which),
+        tool("speed_ramp", "Makes the speed change inside clips: velocity.", listOf("scope"), which),
+        tool("reverse", "Plays the chosen clip backwards.", emptyList()),
+        tool("smooth_slow_motion", "Makes slow motion of the chosen clip smooth.", emptyList()),
+        tool("cut_out", "Cuts the person out of the background.", listOf("behind"), "behind" to one(BEHIND, "What is done to the background.")),
+        tool("clear_effects", "Takes all effects off.", listOf("scope"), which),
+        tool("apply_fix", "Puts right one thing that check_project found.", listOf("number"), "number" to kind("integer", "Its number.")),
+        tool(ANSWER, "Tells the person something and changes nothing. Use it after check_project when asked what is wrong or what to improve.", listOf("text"), "text" to kind("string", "One to three short sentences in the person's language.")),
+    )
+
+    /** Its calls as the [EDIT] tool's input, which is what the app carries out. */
+    fun gathered(calls: List<Pair<String, JSONObject>>, words: String): JSONObject {
+        var say = words
+        val actions = JSONArray()
+        for ((name, input) in calls) {
+            val action = JSONObject()
+            fun take(vararg keys: String) = keys.forEach { key -> if (input.has(key) && !input.isNull(key)) action.put(key, input.get(key)) }
+            take("scope")
+            when (name) {
+                ANSWER -> {
+                    say = input.optString("text").ifBlank { say }
+                    continue
+                }
+                "make_edit" -> action.put("do", "beat_edit").also { take("style", "length") }
+                "set_colour" -> {
+                    take("warmth", "contrast", "saturation")
+                    if (input.has("brightness")) action.put("exposure", input.optDouble("brightness", 0.0) / 50)
+                    action.put("do", "colour")
+                }
+                "set_speed" -> action.put("do", "speed").also { take("value") }
+                "speed_ramp" -> action.put("do", "time_remap").put("graph", 3)
+                "cut_out" -> action.put("do", "cutout").put("subject", "person").also { take("behind") }
+                else -> action.put("do", name).also { take("id", "number") }
+            }
+            actions.put(action)
+        }
+        return JSONObject().put("say", say).put("actions", actions)
+    }
+
+    /** What it is told: little, since it reads slowly and has little room. */
+    fun shortWords(presets: List<String>): String = buildString {
+        append("You control OverFlow, a video editor on a phone. Do what the person asks by calling the tools; several calls when several things are asked. ")
+        append("Do only what was asked. Do not ask questions.\n")
+        append("If the person says selected, chosen or this clip, scope is selected. Otherwise scope is all.\n")
+        append("Asked to fix something: call check_project, then apply_fix with the number of the one that matches. ")
+        append("Asked what is wrong or what to improve: call check_project, then answer.\n")
+        append("Presets for add_preset: ").append(presets.joinToString()).append(".")
     }
 }

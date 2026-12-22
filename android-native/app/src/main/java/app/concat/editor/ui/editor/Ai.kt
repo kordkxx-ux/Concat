@@ -108,15 +108,17 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             try {
                 if (packages.isEmpty()) packages = getApplication<Application>().concat.api.catalogue()
                 val question = "The project now: ${state(beats, editor)}\n\nThe request, to be carried out with the edit tool: ${request.trim().take(2000)}"
-                val told = if (accounts.provider == Provider.Local) shortWords() else systemWords()
+                // The model on the phone is told less, and given simpler tools.
+                val small = accounts.provider == Provider.Local
+                val told = if (small) EditTools.shortWords(Library.of(getApplication()).presets.filter { it.category != "Cutout" }.map { it.id }) else systemWords()
                 val api = getApplication<Application>().concat.api
                 // What the check said last: its edits are asked for by number.
                 var checked: List<Suggestion> = emptyList()
                 val answer = withContext(Dispatchers.IO) { accounts.ask(
                     told,
                     question,
-                    EditTools.LOOKS,
-                    EditTools.EDIT,
+                    if (small) EditTools.SMALL_LOOKS else EditTools.LOOKS,
+                    if (small) EditTools.small(STYLES.map { it.name }, packages.filter { it.kind == "transition" && it.id.startsWith("overflow.") }.map { it.id }) else listOf(EditTools.EDIT),
                     read = { name, input ->
                         if (name == EditTools.CHECK) {
                             checked = api.projectCheck(path)
@@ -171,12 +173,6 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             .put("effectsOnSelected", JSONArray(selected?.videoEffects?.map { it.id }.orEmpty()))
             .put("lastBeatEdit", now.style.toJson().put("length", now.length ?: JSONObject.NULL))
     }
-
-    private fun shortWords(): String = EditTools.shortWords(
-        STYLES.map { it.name },
-        Library.of(getApplication()).presets.filter { it.category != "Cutout" }.map { it.id },
-        packages.filter { it.kind == "transition" && it.id.startsWith("overflow.") }.map { it.id },
-    )
 
     private fun systemWords(): String {
         fun named(kind: String) = packages.filter { it.kind == kind }.joinToString("; ") { "${it.id} (${it.name})" }

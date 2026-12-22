@@ -30,6 +30,8 @@ private val ASKS = listOf(
     Ask("исправь склейку мимо бита", "looks, applies fix 1") { l, a -> EditTools.CHECK in l && a.one("apply_fix") { it.optInt("number") == 1 } },
     Ask("вырежи человека и размой фон", "cutout, blur") { _, a -> a.one("cutout") { it.optString("behind") == "blur" } },
     Ask("разверни клип задом наперёд", "reverse") { _, a -> a.one("reverse") },
+    Ask("ускорь все клипы в полтора раза и добавь свечение", "two things: speed 1.5, a glow") { _, a -> a.one("speed") { it.optDouble("value") == 1.5 } && a.one("add_preset") { "glow" in it.optString("id") } },
+    Ask("убери все эффекты", "clear_effects on all") { _, a -> a.one("clear_effects") { it.optString("scope", "all") == "all" } },
     Ask("make everything black and white", "colour, no saturation") { _, a -> a.one("colour") { it.optDouble("saturation", 0.0) <= -80 } || a.one("add_effect") || a.one("add_preset") },
 )
 
@@ -40,8 +42,9 @@ fun main(args: Array<String>) {
     val (model, app, packages) = args
     val presets = JSONArray(File(app, "presets.json").readText()).let { all -> (0 until all.length()).map(all::getJSONObject) }.filter { it.getString("category") != "Cutout" }.map { it.getString("id") }
     val transitions = File(packages).listFiles().orEmpty().filter { it.name.startsWith("overflow.") && File(it, "effect.toml").readText().contains("kind = \"transition\"") }.map { it.name }.sorted()
-    val system = EditTools.shortWords(listOf("Velocity", "Glitch", "Brainrot", "Phonk", "Smooth", "Anime", "Cinema", "Clean"), presets, transitions)
-    val tools = (EditTools.LOOKS + EditTools.EDIT).map { one ->
+    val system = EditTools.shortWords(presets)
+    val ends = EditTools.small(listOf("Velocity", "Strips", "Glitch", "Dream", "Manga", "3D", "Chaos", "Clean"), transitions)
+    val tools = (EditTools.SMALL_LOOKS + ends).map { one ->
         tool(object : OpenApiTool {
             override fun getToolDescriptionJsonString() =
                 JSONObject().put("name", one.name).put("description", one.about).put("parameters", one.input ?: JSONObject().put("type", "object").put("properties", JSONObject())).toString()
@@ -61,13 +64,13 @@ fun main(args: Array<String>) {
             var actions = emptyList<JSONObject>()
             val failed = runCatching {
                 engine.createConversation(ConversationConfig(systemInstruction = Contents.of(system), tools = tools, samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.2), automaticToolCalling = false)).use { talk ->
-                    var next = Message.user("The project now: $STATE\n\nThe request, to be carried out with the edit tool: ${ask.words}")
+                    var next = Message.user("The project now: $STATE\n\nThe request, ${ask.words}")
                     for (round in 1..6) {
                         val heard = talk.sendMessage(next)
                         said = heard.contents.contents.filterIsInstance<Content.Text>().joinToString("") { it.text }
-                        val edit = heard.toolCalls.firstOrNull { it.name == "edit" }
-                        if (edit != null) {
-                            val call = JSONObject(edit.arguments)
+                        val done = heard.toolCalls.filter { call -> ends.any { it.name == call.name } }
+                        if (done.isNotEmpty()) {
+                            val call = EditTools.gathered(done.map { it.name to JSONObject(it.arguments) }, said)
                             said = call.optString("say")
                             actions = call.optJSONArray("actions")?.let { all -> (0 until all.length()).mapNotNull(all::optJSONObject) }.orEmpty()
                             break

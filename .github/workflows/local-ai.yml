@@ -14,11 +14,6 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        # The one the app has, and one to fall back to.
-        file: [app, 84b6978eff6e4eea02825bc2ee4ea48579f13109/ab7838cdfc8f77e54d8ca45eadceb20452d9f01e4bfade03e5dce27911b27e42]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -33,10 +28,6 @@ jobs:
           src=android-native/app/src/main/java/app/concat/editor/ai/Local.kt
           url=$(grep -o 'https://huggingface.co/[^"]*E2B[^"]*litertlm' $src | head -1)
           want=$(grep -A1 'E2B[^"]*litertlm"' $src | grep -o '[0-9a-f]\{64\}' | head -1)
-          case "${{ matrix.file }}" in
-            app) ;;
-            *) f="${{ matrix.file }}"; url=$(echo "$url" | sed "s|resolve/[^/]*|resolve/${f%/*}|"); want=${f#*/} ;;
-          esac
           curl -sL "$url" -o /tmp/model.litertlm
           echo "$want  /tmp/model.litertlm" | sha256sum -c
       - name: Ask it

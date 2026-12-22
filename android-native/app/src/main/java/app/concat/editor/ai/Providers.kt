@@ -183,7 +183,9 @@ class Accounts private constructor(private val context: Context) {
     }
 
     /**
-     * One question, answered by calling [final]. The service may first look
+     * One question, answered by calling one of [ends]. A service is given the
+     * one that takes every action at once; the model on the phone several
+     * simple ones, whose calls come back put together the same way. It may first look
      * at what it needs with [looks], which [read] answers; whatever it asks
      * for beside those is told there is no such tool. [looked] hears of each.
      */
@@ -191,15 +193,16 @@ class Accounts private constructor(private val context: Context) {
         system: String,
         question: String,
         looks: List<AiTool>,
-        final: AiTool,
+        ends: List<AiTool>,
         read: suspend (String, JSONObject) -> String,
         looked: (String) -> Unit = {},
     ): Answer {
         val of = provider
         if (of == Provider.Local) {
             val here = localModel() ?: throw IOException(t(R.string.phoneLocal_none))
-            return LocalEngine.ask(context, here, system, question, looks, final, read, looked)
+            return LocalEngine.ask(context, here, system, question, looks, ends, read, looked)
         }
+        val final = ends.single()
         val key = keyOf(of)
         val name = model
         if (name.isEmpty()) throw IOException(t(R.string.phoneAi_pickModel))
