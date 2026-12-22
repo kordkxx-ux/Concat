@@ -26,5 +26,7 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     }
     let ink = mix(vec3<f32>(1.0), hue(params.hue / 360.0), pct(params.tint));
     let light = sum / 15.0 * 2.6 * pct(params.amount) * ink;
-    return vec4<f32>(vec3<f32>(1.0) - (vec3<f32>(1.0) - clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0))) * (vec3<f32>(1.0) - clamp(light, vec3<f32>(0.0), vec3<f32>(1.0))), c.a);
+    // Light past white is no part of the screen blend: it goes on top as it came.
+    let past = max(c.rgb - vec3<f32>(1.0), vec3<f32>(0.0));
+    return vec4<f32>(vec3<f32>(1.0) - (vec3<f32>(1.0) - clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0))) * (vec3<f32>(1.0) - clamp(light, vec3<f32>(0.0), vec3<f32>(1.0))) + past, c.a);
 }

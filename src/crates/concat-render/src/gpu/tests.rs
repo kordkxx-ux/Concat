@@ -1938,13 +1938,29 @@ fn a_scene_linear_pass_mixes_by_intensity_in_light() {
 
 /// No look clips: a highlight four times SDR white comes out of every
 /// built-in look drawn in the display space brighter than white does, as
-/// light that went in brighter should.
+/// light that went in brighter should. The looks that redraw the picture in
+/// inks of their own - a silhouette, a thermal scale, a negative - have no
+/// highlight to carry, and are named here rather than let through by a rule.
 #[test]
 fn every_look_carries_a_highlight_past_white() {
     let Some(mut gpu) = gpu() else { return };
     let luma = |c: [f32; 4]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    const OWN_INKS: [&str; 9] = [
+        "overflow.blink",
+        "overflow.dither",
+        "overflow.impact-frame",
+        "overflow.manga-ink",
+        "overflow.negative-flash",
+        "overflow.panels",
+        "overflow.signal-loss",
+        "overflow.silhouette",
+        "overflow.thermal",
+    ];
     let mut clipped = Vec::new();
     for package in concat_effects::Catalogue::builtin().packages() {
+        if OWN_INKS.contains(&package.id()) {
+            continue;
+        }
         let display = package
             .manifest
             .wgsl

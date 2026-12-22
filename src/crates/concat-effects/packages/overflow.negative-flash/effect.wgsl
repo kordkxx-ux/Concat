@@ -20,7 +20,8 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     }
     let y = luma(c.rgb);
     let ink = smoothstep(-0.03, 0.03, y - pct(params.level));
-    var o = vec3<f32>(1.0) - c.rgb;
+    // The negative of light past white is black, not less than black.
+    var o = max(vec3<f32>(1.0) - c.rgb, vec3<f32>(0.0));
     if (kind == 1) {
         o = vec3<f32>(ink);
     }
