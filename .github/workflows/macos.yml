@@ -35,8 +35,15 @@ env:
 
 jobs:
   macos:
-    name: macOS arm64
-    runs-on: macos-15
+    name: macOS arm64 (${{ matrix.os }})
+    # Two of GitHub's Macs asked for at once: they are few, and the first
+    # run was given up on after no machine came for it. The older system's
+    # build is the one to hand out, its libraries run on more Macs.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 190
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,7 +68,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: src/vendor/ffmpeg/macos
-          key: ffmpeg-macos-arm64-${{ hashFiles('src/scripts/ffmpeg-macos.sh') }}-${{ steps.codecs.outputs.versions }}
+          key: ffmpeg-${{ matrix.os }}-arm64-${{ hashFiles('src/scripts/ffmpeg-macos.sh') }}-${{ steps.codecs.outputs.versions }}
       - name: FFmpeg
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: src/scripts/ffmpeg-macos.sh
@@ -80,7 +87,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           workspaces: src
-          key: overflow-macos
+          key: overflow-${{ matrix.os }}
           cache-on-failure: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
       - name: Build
@@ -153,7 +160,7 @@ jobs:
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: OverFlow-macos
+          name: OverFlow-${{ matrix.os }}
           path: out/*.dmg
           if-no-files-found: error
       - name: What it looks like
@@ -174,14 +181,14 @@ jobs:
           sleep 5; screencapture -x shots/overflow.png; kill $pid || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: macos-screens
+          name: screens-${{ matrix.os }}
           path: shots
           if-no-files-found: warn
 
   screens:
     name: macOS screens
     needs: macos
-    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/team-app'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/team-app'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -189,7 +196,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: macos-screens
+          pattern: screens-macos-*
           path: shots
       - name: Put them on their branch
         env:
