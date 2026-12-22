@@ -644,6 +644,7 @@
   "phoneCutout.plain": "Без обводки",
   "phoneCutout.red": "Красный",
   "phoneCutout.rush": "Зум-блюр",
+  "phoneCutout.slow": "Эта модель находит что угодно, и аниме тоже, но считает намного дольше, чем модель для людей.",
   "phoneCutout.title": "Вырезка",
   "phoneCutout.working": "Вырезаю: {0}%",
   "phoneEditor.aspect": "Формат",

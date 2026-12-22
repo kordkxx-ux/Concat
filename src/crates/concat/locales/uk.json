@@ -644,6 +644,7 @@
   "phoneCutout.plain": "Без обведення",
   "phoneCutout.red": "Червоний",
   "phoneCutout.rush": "Зум-блюр",
+  "phoneCutout.slow": "Ця модель знаходить будь-що, і аніме теж, але рахує значно довше, ніж модель для людей.",
   "phoneCutout.title": "Вирізання",
   "phoneCutout.working": "Вирізаю: {0}%",
   "phoneEditor.aspect": "Формат",

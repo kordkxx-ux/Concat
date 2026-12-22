@@ -87,7 +87,7 @@ fun CutoutPanel(editor: EditorViewModel, onClose: () -> Unit) {
             GhostButton(stringResource(R.string.common_cancel), editor::cancelCutouts, height = 34.dp)
             return@ToolPanel
         }
-        PanelLabel(stringResource(R.string.phoneCutout_note))
+        PanelLabel(stringResource(if (subject == "object") R.string.phoneCutout_slow else R.string.phoneCutout_note))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ChoiceChip(stringResource(R.string.phoneCutout_person), subject == "person", { subject = "person" })
             ChoiceChip(stringResource(R.string.phoneCutout_object), subject == "object", { subject = "object" })

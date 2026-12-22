@@ -243,7 +243,7 @@ impl Cutouts {
         if request.still {
             return usize::from(store.is_empty());
         }
-        missing(&store, &request.ranges).len()
+        missing(&store, request).len()
     }
 
     /// Fills the masks `request` is missing. Blocks for the whole run, so
@@ -331,12 +331,13 @@ impl Cutouts {
             return Ok(1);
         }
 
-        let wanted = missing(&store, &request.ranges);
+        let wanted = missing(&store, request);
         let total = wanted.len();
         if total == 0 {
             return Ok(0);
         }
-        let step_ms = 1000 / u64::from(MASK_RATE);
+        let rate = rate_of(&request.subject);
+        let step_ms = 1000 / u64::from(rate);
         let mut done = 0usize;
         progress(Progress::Analysing(0.0));
 
@@ -354,7 +355,7 @@ impl Cutouts {
                 let options = DecodeOptions::default()
                     .starting_at(start)
                     .scaled_to(w, h)
-                    .at_rate(FrameRate::new(Rational::new(i64::from(MASK_RATE), 1)))
+                    .at_rate(FrameRate::new(Rational::new(i64::from(rate), 1)))
                     .limited_to(run.len() as u64);
                 Decoder::open(&request.media_path, &options).map_err(|error| error.to_string())
             };
@@ -484,11 +485,24 @@ fn or_built_in(
     }
 }
 
+/// How many masks a second a subject gets: the object model takes many
+/// times as long over a frame as the person one, and half as many of its
+/// masks still find one within reach of every frame.
+fn rate_of(subject: &Subject) -> u32 {
+    match subject {
+        Subject::Object => MASK_RATE / 2,
+        _ => MASK_RATE,
+    }
+}
+
 /// Every instant the ranges need that the store lacks, ascending, once.
-fn missing(store: &MaskStore, ranges: &[(f64, f64)]) -> Vec<u64> {
-    let mut wanted: Vec<u64> = ranges
+fn missing(store: &MaskStore, request: &AnalyseRequest) -> Vec<u64> {
+    let step = 1000 / u64::from(rate_of(&request.subject));
+    let mut wanted: Vec<u64> = request
+        .ranges
         .iter()
         .flat_map(|&(from, to)| store.missing(from, to))
+        .filter(|at| at.is_multiple_of(step))
         .collect();
     wanted.sort_unstable();
     wanted.dedup();
