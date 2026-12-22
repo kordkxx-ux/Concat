@@ -613,7 +613,8 @@ pub(crate) fn on_frame(
 ) -> Option<(f64, f64, f64)> {
     let heads = known_heads(dirs, document, item).ok()?;
     let head = heads
-        .first()?
+        .iter()
+        .find(|(found, _)| found.sure >= 0.5)?
         .1
         .iter()
         .min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()))?

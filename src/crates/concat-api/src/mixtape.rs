@@ -584,7 +584,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             if (start - free).display_seconds() >= 0.1
                 && lead >= 0.15
                 // Somebody has to be there, and large enough to be seen.
-                && crate::heads::on_frame(run.dirs, &run.document, &item, time * 0.2).is_some_and(|head| head.2 > 0.1)
+                && crate::heads::on_frame(run.dirs, &run.document, &item, time * 0.2).is_some_and(|head| head.2 > 0.2)
                 && let Ok(copy) = run.cutout_in(id, lead, from, 80.0, true, wire::Subject::Person)
             {
                 named(run, copy)?;
