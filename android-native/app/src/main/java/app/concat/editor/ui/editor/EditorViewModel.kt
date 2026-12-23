@@ -4,8 +4,6 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
-import androidx.annotation.StringRes
-import app.concat.editor.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -13,22 +11,24 @@ import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Surface
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.concat.editor.R
 import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipBounds
+import app.concat.editor.api.ClipKey
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.Commands
 import app.concat.editor.api.JobTracker
+import app.concat.editor.api.KeyEase
+import app.concat.editor.api.Placed
+import app.concat.editor.api.Placement
 import app.concat.editor.api.ProjectView
 import app.concat.editor.api.ShapeCard
 import app.concat.editor.api.SpeedPoint
 import app.concat.editor.api.errorMessage
-import app.concat.editor.api.ClipKey
-import app.concat.editor.api.KeyEase
-import app.concat.editor.api.Placed
-import app.concat.editor.api.Placement
 import app.concat.editor.api.placed
 import app.concat.editor.api.shareAt
 import app.concat.editor.api.wasCancelled

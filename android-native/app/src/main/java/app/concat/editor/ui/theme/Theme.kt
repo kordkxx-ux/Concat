@@ -14,12 +14,12 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.concat.editor.R
 import app.concat.editor.api.ClipKind
+import app.concat.editor.ui.glass.LocalGlassLook
+import app.concat.editor.ui.glass.nightPage
+import app.concat.editor.ui.glass.rememberGlassLook
 
 /*
  * Concat's identity on the phone: the desktop's dark theme
@@ -39,25 +42,29 @@ import app.concat.editor.api.ClipKind
 
 /** Surfaces, text, accent and status: dark.slint's values. */
 object ConcatColors {
-    val page = Color(0xFF080B1A)
-    val launchPanel = Color(0xFF11162E)
-    val launchRaised = Color(0xFF1A2042)
-    val launchField = Color(0xFF222A52)
-    val fieldActive = Color(0xFF313B6B)
-    val panel = Color(0xFF161C39)
-    val raised = Color(0xFF232B52)
-    val well = Color(0xFF0D122A)
+    /** Night: everything lies on it, and the lights shine through it. */
+    val page = Color(0xFF05060F)
+    /** Solid surfaces, for what can lie on no glass: another window, a picture's place. */
+    val launchPanel = Color(0xFF0F1329)
+    val launchRaised = Color(0xFF191E3D)
+    /** Fills on glass and on the page: light let through, never a colour of their own. */
+    val panel = Color(0x12FFFFFF)
+    val launchField = Color(0x14FFFFFF)
+    val raised = Color(0x1FFFFFFF)
+    val fieldActive = Color(0x2EFFFFFF)
+    /** A place pressed into the surface. */
+    val well = Color(0x5C02030A)
     val line = Color(0x1FFFFFFF)
     val lineStrong = Color(0x3DFFFFFF)
 
-    val fg = Color(0xFFEEF1FF)
-    val fgMuted = Color(0xFFAAB2D6)
-    val fgDim = Color(0xFF7C85B0)
+    val fg = Color(0xFFF4F5FF)
+    val fgMuted = Color(0xFFC3C9E8)
+    val fgDim = Color(0xFF949DC8)
     val fgHot = Color(0xFFFFFFFF)
 
     val accent get() = Look.theme.accent
     val accentHover get() = Look.theme.bright
-    val accentSoft get() = Look.theme.accent.copy(alpha = 0.2f)
+    val accentSoft get() = Look.theme.accent.copy(alpha = 0.24f)
     /** Ink on the accent. */
     val onAccent get() = Look.theme.ink
 
@@ -95,23 +102,7 @@ object Look {
 }
 
 /** The page: night, with three soft lights far behind the glass. */
-fun Modifier.nightLights(): Modifier = drawWithCache {
-    val far = maxOf(size.width, size.height)
-    fun light(color: Color, x: Float, y: Float, reach: Float, strength: Float) = Brush.radialGradient(
-        listOf(color.copy(alpha = strength), Color.Transparent),
-        center = Offset(size.width * x, size.height * y),
-        radius = far * reach,
-    )
-    val lights = listOf(
-        light(Glow.violet, 0.95f, 0.05f, 0.42f, 0.34f),
-        light(Glow.blue, 0f, 0.55f, 0.42f, 0.22f),
-        light(Glow.magenta, 0.9f, 1f, 0.32f, 0.16f),
-    )
-    onDrawBehind {
-        drawRect(ConcatColors.page)
-        lights.forEach { drawRect(it) }
-    }
-}
+fun Modifier.nightLights(): Modifier = drawBehind { nightPage() }
 
 /** A clip kind's colour and the darker well its body sits in. */
 data class KindColor(val color: Color, val well: Color)
@@ -150,7 +141,7 @@ val Inter = FontFamily(
 
 /** The type scale. Timecode uses tabular figures so it does not jitter. */
 object ConcatType {
-    val display = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 28.sp, letterSpacing = (-0.4).sp)
+    val display = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 32.sp, letterSpacing = (-0.8).sp)
     val title = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
     val heading = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
     val body = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 14.sp)
@@ -176,28 +167,34 @@ object Spacing {
     val xxl = 32.dp
 }
 
-/** Corner radii. */
+/** Corner radii. A thing inside another is rounder by less, by the gap between them. */
 object Radii {
-    val xs = 4.dp
-    val sm = 6.dp
-    val md = 10.dp
-    val lg = 14.dp
-    val xl = 20.dp
+    val xs = 6.dp
+    val sm = 10.dp
+    val md = 14.dp
+    val lg = 20.dp
+    val xl = 26.dp
+    /** Floating glass: panels, the dock, dialogs. */
+    val glass = 30.dp
 }
 
-/** The editor's fixed measurements (MOBILE_DESIGN.md). */
+/** The editor's fixed measurements. */
 object Dimens {
-    val topBar = 48.dp
-    val transport = 44.dp
-    val toolbar = 74.dp
-    val mainTrack = 56.dp
-    val overlayLane = 32.dp
+    val topBar = 56.dp
+    val transport = 56.dp
+    val toolbar = 72.dp
+    /** The pages of a clip's tools, on top of the toolbar in the same glass. */
+    val groups = 42.dp
+    /** From floating glass to the screen's sides, and between two of them. */
+    val float = 10.dp
+    val mainTrack = 60.dp
+    val overlayLane = 34.dp
     val emptyLane = 20.dp
     val ruler = 28.dp
     const val PREVIEW_SHARE = 0.42f
 }
 
-/** 200-250ms standard easing; springs for the playhead knob. */
+/** What moves is on a spring: glass has weight, and what a finger lets go of settles. Colours and fades take [SHORT]. */
 object Motion {
     val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     const val SHORT = 200
@@ -205,6 +202,13 @@ object Motion {
     fun <T> tweenShort(): FiniteAnimationSpec<T> = tween(SHORT, easing = standard)
     fun <T> tweenMedium(): FiniteAnimationSpec<T> = tween(MEDIUM, easing = standard)
     fun <T> knob(): FiniteAnimationSpec<T> = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+    /** Under a finger: quick, with one small bounce back. */
+    fun <T> press(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.55f, stiffness = 700f)
+    /** The light spot going from one choice to the next: its front edge, and the slower back one that stretches it. */
+    fun <T> glide(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.8f, stiffness = 620f)
+    fun <T> trail(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.9f, stiffness = 300f)
+    /** A panel coming up and going. */
+    fun <T> sheet(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.82f, stiffness = 420f)
 }
 
 private val typography = Typography().let { base ->
@@ -245,26 +249,25 @@ fun ConcatTheme(content: @Composable () -> Unit) {
             onPrimaryContainer = ConcatColors.accent,
             secondary = ConcatColors.accent,
             onSecondary = ConcatColors.onAccent,
-            secondaryContainer = ConcatColors.raised,
+            secondaryContainer = ConcatColors.launchRaised,
             onSecondaryContainer = ConcatColors.fg,
             tertiary = ConcatColors.accent,
             background = ConcatColors.page,
             onBackground = ConcatColors.fg,
             surface = ConcatColors.launchPanel,
             onSurface = ConcatColors.fg,
-            surfaceVariant = ConcatColors.raised,
+            surfaceVariant = ConcatColors.launchRaised,
             onSurfaceVariant = ConcatColors.fgMuted,
             surfaceContainerLowest = ConcatColors.page,
             surfaceContainerLow = ConcatColors.launchPanel,
-            surfaceContainer = ConcatColors.panel,
+            surfaceContainer = ConcatColors.launchPanel,
             surfaceContainerHigh = ConcatColors.launchRaised,
-            surfaceContainerHighest = ConcatColors.raised,
+            surfaceContainerHighest = ConcatColors.launchRaised,
             outline = ConcatColors.lineStrong,
             outlineVariant = ConcatColors.line,
             error = ConcatColors.danger,
         ),
         typography = typography,
         shapes = shapes,
-        content = content,
-    )
+    ) { CompositionLocalProvider(LocalGlassLook provides rememberGlassLook(), content = content) }
 }

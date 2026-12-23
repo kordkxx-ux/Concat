@@ -4,8 +4,6 @@
 package app.concat.editor.ui.editor
 
 import androidx.compose.animation.core.Animatable
-import app.concat.editor.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.FloatExponentialDecaySpec
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.foundation.Canvas
@@ -29,11 +27,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -45,16 +45,19 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.ProjectView
@@ -174,6 +177,8 @@ fun Timeline(
     onCover: () -> Unit,
     modifier: Modifier = Modifier,
     cover: ImageBitmap? = null,
+    /** How much of the foot floating glass lies over: the lanes keep above it, and scroll under it. */
+    foot: Dp = 0.dp,
 ) {
     var pxPerSecond by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableStateOf<DragPreview?>(null) }
@@ -189,6 +194,7 @@ fun Timeline(
         sound = stringResource(R.string.voice_sound),
         addMedia = stringResource(R.string.phoneTimeline_addMedia),
     )
+    val currentFoot by rememberUpdatedState(foot)
     val currentView by rememberUpdatedState(view)
     val currentPosition by rememberUpdatedState(position)
     val currentSelected by rememberUpdatedState(selected)
@@ -229,6 +235,7 @@ fun Timeline(
         modifier
             .fillMaxSize()
             .pointerInput(Unit) {
+                fun roomNow() = (size.height - currentFoot.toPx()).coerceAtLeast(1f)
                 fun scaleNow() = if (pxPerSecond <= 0f) 64.dp.toPx() else pxPerSecond
                 val snapPx = 10.dp.toPx()
                 val handlePx = 16.dp.toPx()
@@ -266,7 +273,7 @@ fun Timeline(
                         val view = currentView
                         val scale = scaleNow()
                         val playhead = currentPosition
-                        val layout = layoutLanes(view, size.height.toFloat(), scrollY, this)
+                        val layout = layoutLanes(view, roomNow(), scrollY, this)
                         val centre = size.width / 2f
                         fun timeAt(x: Float) = playhead + (x - centre) / scale
                         fun xOf(t: Double) = centre + ((t - playhead) * scale).toFloat()
@@ -402,8 +409,8 @@ fun Timeline(
 
                         if (vertical) {
                             // Lanes taller than the space: scroll them.
-                            val overflow = max(0f, layout.bottom - layout.top - (size.height - RULER.toPx() - 16.dp.toPx()))
-                            var offset = scrollY ?: autoScroll(layout, size.height.toFloat(), this)
+                            val overflow = max(0f, layout.bottom - layout.top - (roomNow() - RULER.toPx() - 16.dp.toPx()))
+                            var offset = scrollY ?: autoScroll(layout, roomNow(), this)
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -455,12 +462,12 @@ fun Timeline(
     ) {
         val scale = if (pxPerSecond <= 0f) 64.dp.toPx() else pxPerSecond
         val centre = size.width / 2f
-        val layout = layoutLanes(view, size.height, scrollY, this)
+        val layout = layoutLanes(view, (size.height - foot.toPx()).coerceAtLeast(1f), scrollY, this)
         fun x(seconds: Double) = centre + ((seconds - position) * scale).toFloat()
         // Read so a strip or an outline landing draws the timeline again.
         media.version
 
-        drawRect(ConcatColors.page)
+        // The page's lights come through: only the lanes are laid darker.
         val main = layout.main
         val moving = drag
 
@@ -468,7 +475,7 @@ fun Timeline(
             // Lanes, then their clips.
             for (row in layout.rows) {
                 drawRoundRect(
-                    if (row.main) ConcatColors.well else ConcatColors.launchPanel.copy(alpha = 0.6f),
+                    if (row.main) ConcatColors.well else ConcatColors.panel.copy(alpha = 0.045f),
                     Offset(0f, row.top),
                     Size(size.width, row.height),
                     CornerRadius(0f),
@@ -527,13 +534,13 @@ fun Timeline(
 
         drawRuler(measurer, position, scale, centre)
 
-        // The playhead: a 2dp lime line with a knob that springs under a finger.
-        val head = ConcatColors.accent
+        // The playhead: white, falling into the app's colour, with a knob that springs under a finger.
+        val head = ConcatColors.fgHot
         val knobY = RULER.toPx() - 7.dp.toPx()
-        drawLine(head, Offset(centre, knobY), Offset(centre, size.height), strokeWidth = 2.dp.toPx())
+        drawLine(Brush.verticalGradient(listOf(head, ConcatColors.accent)), Offset(centre, knobY), Offset(centre, size.height), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
         val radius = (5 + 2.5f * knob.value).dp.toPx()
+        drawCircle(ConcatColors.accent.copy(alpha = 0.35f), radius * 1.8f, Offset(centre, knobY))
         drawCircle(head, radius, Offset(centre, knobY))
-        drawCircle(ConcatColors.page, radius * 0.35f, Offset(centre, knobY))
     }
 }
 
@@ -660,7 +667,6 @@ private fun ruleStyle() = TextStyle(color = ConcatColors.fgDim, fontSize = 9.sp,
 
 /** Time along the top: a labelled tick every so often and dots between. */
 private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale: Float, centre: Float) {
-    drawRect(ConcatColors.page, Offset.Zero, Size(size.width, RULER.toPx()))
     val step = when {
         scale > 90.dp.toPx() -> 1.0
         scale > 40.dp.toPx() -> 2.0
@@ -743,7 +749,7 @@ private fun DrawScope.drawClip(
     val kind = KindColors.of(clip.kind)
     val inset = if (row.main) 0f else 1.dp.toPx()
     val box = Rect(left + 1f, row.top + inset, max(left + 3f, right - 1f), row.bottom - inset)
-    val corner = CornerRadius((if (row.main) 6 else 5).dp.toPx())
+    val corner = CornerRadius((if (row.main) 12 else 10).dp.toPx())
     val shape = Path().apply { addRoundRect(RoundRect(box, corner)) }
     val file = view.mediaOf(clip)?.path
     clipPath(shape) {
@@ -793,18 +799,18 @@ private fun DrawScope.drawClip(
     }
 
     // Badges along the top: speed when it is not 1x, muted, and the effects dot.
-    var badgeX = box.left + 4.dp.toPx()
-    val badgeY = box.top + 3.dp.toPx()
+    var badgeX = box.left + 8.dp.toPx()
+    val badgeY = box.top + 6.dp.toPx()
     if (row.main && abs(clip.speed - 1.0) > 1e-3 && width > 36.dp.toPx()) {
         badgeX += drawBadge(measurer, "%.1fx".format(clip.speed), Offset(max(badgeX, 4.dp.toPx()), badgeY)) + 4.dp.toPx()
     }
     if (row.main && clip.muted && width > 28.dp.toPx()) {
         val s = 12.dp.toPx()
-        drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(max(badgeX, 4.dp.toPx()), badgeY), Size(s + 6.dp.toPx(), s + 4.dp.toPx()), CornerRadius(4.dp.toPx()))
+        drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(max(badgeX, 4.dp.toPx()), badgeY), Size(s + 6.dp.toPx(), s + 4.dp.toPx()), CornerRadius(7.dp.toPx()))
         glyph(glyphs.volumeOff, Offset(max(badgeX, 4.dp.toPx()) + 3.dp.toPx(), badgeY + 2.dp.toPx()), s, Color.White)
     }
     if (clip.videoEffects.isNotEmpty() && clip.kind != ClipKind.Transition && width > 18.dp.toPx()) {
-        drawCircle(ConcatColors.accent, 3.dp.toPx(), Offset(box.right - 7.dp.toPx(), box.top + 7.dp.toPx()))
+        drawCircle(ConcatColors.accent, 3.dp.toPx(), Offset(box.right - 9.dp.toPx(), box.top + 9.dp.toPx()))
     }
 }
 
@@ -813,7 +819,7 @@ private fun DrawScope.drawBadge(measurer: TextMeasurer, text: String, at: Offset
     val laid = measurer.measure(text, TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
     val pad = 4.dp.toPx()
     val w = laid.size.width + pad * 2
-    drawRoundRect(background, at, Size(w, laid.size.height + 2.dp.toPx()), CornerRadius(4.dp.toPx()))
+    drawRoundRect(background, at, Size(w, laid.size.height + 2.dp.toPx()), CornerRadius(7.dp.toPx()))
     drawText(laid, topLeft = Offset(at.x + pad, at.y + 1.dp.toPx()))
     return w
 }
@@ -879,48 +885,32 @@ private fun DrawScope.drawWaveform(media: MediaCache, projectPath: String, file:
     }
 }
 
-/** The selected clip's frame: 3dp lime, white handles outside each end, and its length. */
+/** The selected clip's frame: a glowing 3dp line, a white grip across each end, and its length. */
 private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Float, right: Float, row: LaneRow, alpha: Float) {
     if (right < -HANDLE.toPx() || left > size.width + HANDLE.toPx()) return
     val stroke = 3.dp.toPx()
-    val top = row.top - stroke / 2f
-    val bottom = row.bottom + stroke / 2f
-    val lime = ConcatColors.accent.copy(alpha = alpha)
-    drawRoundRect(
-        lime,
-        Offset(left, top),
-        Size(max(2f, right - left), bottom - top),
-        CornerRadius(2.dp.toPx()),
-        style = Stroke(width = stroke),
-    )
-    val handle = HANDLE.toPx()
-    val radius = CornerRadius(6.dp.toPx())
-    val white = Color.White.copy(alpha = alpha)
-    val grip = ConcatColors.page.copy(alpha = alpha)
-    val height = bottom - top + stroke
-    val y = top - stroke / 2f
-    // Left handle: rounded on the outside.
-    val leftHandle = Path().apply {
-        addRoundRect(RoundRect(Rect(left - handle, y, left, y + height), topLeft = radius, bottomLeft = radius))
+    val box = Rect(left - stroke / 2f, row.top - stroke / 2f, max(left + 2f, right) + stroke / 2f, row.bottom + stroke / 2f)
+    val round = CornerRadius((if (row.main) 13 else 11).dp.toPx())
+    // Two wider, fainter lines are the glow: no blur, on every phone.
+    for ((wide, faint) in listOf(5f to 0.10f, 3f to 0.18f)) {
+        drawRoundRect(ConcatColors.accent.copy(alpha = faint * alpha), box.topLeft, box.size, round, style = Stroke(stroke * wide))
     }
-    drawPath(leftHandle, white)
-    val rightHandle = Path().apply {
-        addRoundRect(RoundRect(Rect(right, y, right + handle, y + height), topRight = radius, bottomRight = radius))
+    drawRoundRect(ConcatColors.accentHover.copy(alpha = alpha), box.topLeft, box.size, round, style = Stroke(stroke))
+    val grip = Size(8.dp.toPx(), min(30.dp.toPx(), box.height * 0.62f))
+    for (x in listOf(box.left, box.right)) {
+        val at = Offset(x - grip.width / 2f, row.centre - grip.height / 2f)
+        drawRoundRect(ConcatColors.page.copy(alpha = 0.35f * alpha), Offset(at.x - 1.dp.toPx(), at.y - 1.dp.toPx()), Size(grip.width + 2.dp.toPx(), grip.height + 2.dp.toPx()), CornerRadius(grip.width))
+        drawRoundRect(Color.White.copy(alpha = alpha), at, grip, CornerRadius(grip.width / 2f))
     }
-    drawPath(rightHandle, white)
-    val gripHalf = min(8.dp.toPx(), height * 0.22f)
-    val mid = row.centre
-    drawLine(grip, Offset(left - handle / 2f, mid - gripHalf), Offset(left - handle / 2f, mid + gripHalf), 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-    drawLine(grip, Offset(right + handle / 2f, mid - gripHalf), Offset(right + handle / 2f, mid + gripHalf), 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
 
     // The duration badge, at the bottom left inside the clip (on screen).
     if (right - left > 34.dp.toPx()) {
         val laid = measurer.measure(secondsLabel(clip.duration), TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
         val pad = 4.dp.toPx()
-        val bx = max(left + 4.dp.toPx(), 4.dp.toPx()).coerceAtMost(right - laid.size.width - pad * 2 - 4.dp.toPx())
-        val by = row.bottom - laid.size.height - 5.dp.toPx()
+        val bx = max(left + 9.dp.toPx(), 4.dp.toPx()).coerceAtMost(right - laid.size.width - pad * 2 - 4.dp.toPx())
+        val by = row.bottom - laid.size.height - 7.dp.toPx()
         if (row.height >= 40.dp.toPx()) {
-            drawRoundRect(Color.Black.copy(alpha = 0.65f * alpha), Offset(bx, by), Size(laid.size.width + pad * 2, laid.size.height + 2.dp.toPx()), CornerRadius(4.dp.toPx()))
+            drawRoundRect(Color.Black.copy(alpha = 0.65f * alpha), Offset(bx, by), Size(laid.size.width + pad * 2, laid.size.height + 2.dp.toPx()), CornerRadius(7.dp.toPx()))
             drawText(laid, topLeft = Offset(bx + pad, by + 1.dp.toPx()), alpha = alpha)
         }
     }
@@ -949,7 +939,7 @@ private fun DrawScope.drawMainExtras(
     val coverLeft = coverRight - side
     if (coverRight > 0) {
         val rect = Rect(coverLeft, main.top, coverRight, main.bottom)
-        val shape = Path().apply { addRoundRect(RoundRect(rect, CornerRadius(6.dp.toPx()))) }
+        val shape = Path().apply { addRoundRect(RoundRect(rect, CornerRadius(12.dp.toPx()))) }
         clipPath(shape) {
             drawRect(ConcatColors.raised, rect.topLeft, rect.size)
             val first = clips.firstOrNull { it.kind == ClipKind.Video || it.kind == ClipKind.Image }
@@ -965,7 +955,7 @@ private fun DrawScope.drawMainExtras(
             }
             drawRect(Color.Black.copy(alpha = 0.72f), Offset(rect.left, rect.bottom - 16.dp.toPx()), Size(rect.width, 16.dp.toPx()))
         }
-        drawRoundRect(ConcatColors.lineStrong, rect.topLeft, rect.size, CornerRadius(6.dp.toPx()), style = Stroke(1.dp.toPx()))
+        drawRoundRect(ConcatColors.lineStrong, rect.topLeft, rect.size, CornerRadius(12.dp.toPx()), style = Stroke(1.dp.toPx()))
         val laid = measurer.measure(words.cover, TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter))
         drawText(laid, topLeft = Offset(rect.center.x - laid.size.width / 2f, rect.bottom - 8.dp.toPx() - laid.size.height / 2f))
 
@@ -1000,9 +990,9 @@ private fun DrawScope.drawMainExtras(
             if (has) ConcatColors.accent else Color.White,
             Offset(cx - s / 2, main.centre - s / 2),
             Size(s, s),
-            CornerRadius(5.dp.toPx()),
+            CornerRadius(s / 2),
         )
-        drawRoundRect(ConcatColors.page.copy(alpha = 0.5f), Offset(cx - s / 2, main.centre - s / 2), Size(s, s), CornerRadius(5.dp.toPx()), style = Stroke(1.dp.toPx()))
+        drawRoundRect(ConcatColors.page.copy(alpha = 0.5f), Offset(cx - s / 2, main.centre - s / 2), Size(s, s), CornerRadius(s / 2), style = Stroke(1.dp.toPx()))
         val g = 14.dp.toPx()
         glyph(glyphs.transition, Offset(cx - g / 2, main.centre - g / 2), g, ConcatColors.onAccent)
     }
@@ -1012,7 +1002,7 @@ private fun DrawScope.drawMainExtras(
     val plusLeft = x(end) + 12.dp.toPx()
     if (plusLeft < size.width) {
         val s = PLUS.toPx()
-        drawRoundRect(Color.White, Offset(plusLeft, main.centre - s / 2), Size(s, s), CornerRadius(8.dp.toPx()))
+        drawCircle(Color.White, s / 2, Offset(plusLeft + s / 2, main.centre))
         val g = 22.dp.toPx()
         glyph(glyphs.plus, Offset(plusLeft + (s - g) / 2, main.centre - g / 2), g, ConcatColors.page)
         if (clips.isEmpty()) {

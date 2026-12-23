@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +60,7 @@ import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.LinearProgressIndicator
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.Glow
@@ -389,7 +389,7 @@ fun RemapPanel(clip: Clip, ui: EditorUi, editor: EditorViewModel, onClose: () ->
             val turning = ui.reversing
             if (turning != null) {
                 PanelLabel(stringResource(R.string.phoneEditor_reversing, (turning.second * 100).toInt()))
-                LinearProgressIndicator(progress = { turning.second }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+                LinearProgressIndicator(progress = { turning.second }, modifier = Modifier.fillMaxWidth())
                 GhostButton(stringResource(R.string.common_cancel), editor::cancelReverse, modifier = Modifier.fillMaxWidth())
             } else {
                 AccentButton("Reverse Remap", { editor.reverse(thereAndBack = true) }, enabled = !ui.busy, icon = ConcatIcons.Reverse, modifier = Modifier.fillMaxWidth())
@@ -397,7 +397,7 @@ fun RemapPanel(clip: Clip, ui: EditorUi, editor: EditorViewModel, onClose: () ->
             val smoothing = ui.smoothing
             if (smoothing != null) {
                 PanelLabel(stringResource(R.string.phoneRemap_smoothing, (smoothing.second * 100).toInt()))
-                LinearProgressIndicator(progress = { smoothing.second }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+                LinearProgressIndicator(progress = { smoothing.second }, modifier = Modifier.fillMaxWidth())
                 GhostButton(stringResource(R.string.common_cancel), editor::cancelSmooth, modifier = Modifier.fillMaxWidth())
             } else {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

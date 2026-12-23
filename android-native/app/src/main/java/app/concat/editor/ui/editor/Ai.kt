@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,8 +32,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
 import app.concat.editor.ai.Accounts
-import app.concat.editor.ai.EditTools
 import app.concat.editor.ai.ConnectDialog
+import app.concat.editor.ai.EditTools
 import app.concat.editor.ai.Provider
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.PackageInfo
@@ -48,6 +46,8 @@ import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.LinearProgressIndicator
+import app.concat.editor.ui.glass.OutlinedTextField
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -350,7 +350,7 @@ fun AiPanel(ai: AiViewModel, beats: BeatsViewModel, bridge: BridgeViewModel, edi
                         else -> stringResource(R.string.beats_listening)
                     },
                 )
-                LinearProgressIndicator(Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (ui.busy) GhostButton(stringResource(R.string.phoneAi_stop), ai::stop, icon = ConcatIcons.Stop, modifier = Modifier.fillMaxWidth())
             } else {
                 AccentButton(

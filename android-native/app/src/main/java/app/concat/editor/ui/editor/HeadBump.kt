@@ -17,10 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -58,6 +54,9 @@ import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.LinearProgressIndicator
+import app.concat.editor.ui.glass.OutlinedTextField
+import app.concat.editor.ui.glass.Slider
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -133,7 +132,7 @@ fun HeadBumpPanel(bridge: BridgeViewModel, editor: EditorViewModel, ask: JSONObj
         val stage = now.stage
         if (stage != null) {
             PanelLabel(stringResource(stage))
-            LinearProgressIndicator(progress = { now.fraction }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            LinearProgressIndicator(progress = { now.fraction }, modifier = Modifier.fillMaxWidth())
             GhostButton(stringResource(R.string.common_cancel), bridge::stop, height = 34.dp)
             return@ToolPanel
         }
@@ -191,7 +190,6 @@ private fun HeadRow(key: String, label: String, told: Double, low: Float, high: 
                 onDone(value.roundToInt().toDouble())
             },
             valueRange = low..high,
-            colors = SliderDefaults.colors(thumbColor = ConcatColors.fgHot, activeTrackColor = ConcatColors.accent, inactiveTrackColor = ConcatColors.fieldActive),
             modifier = Modifier.weight(1f).height(34.dp),
         )
         Text("${value.roundToInt()}$unit", style = ConcatType.timecode, color = ConcatColors.accent, modifier = Modifier.width(60.dp).padding(start = Spacing.xs), maxLines = 1)
@@ -347,7 +345,7 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
         val stage = now.stage
         if (stage != null) {
             PanelLabel(stringResource(stage))
-            LinearProgressIndicator(progress = { now.fraction }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            LinearProgressIndicator(progress = { now.fraction }, modifier = Modifier.fillMaxWidth())
             GhostButton(stringResource(R.string.common_cancel), bridge::stop, height = 34.dp)
             return@ToolPanel
         }
