@@ -430,7 +430,7 @@ private fun LibrarySearch(query: String, onChange: (String) -> Unit, modifier: M
                 ConcatIcon(ConcatIcons.Search, tint = ConcatColors.fgDim, size = 16.dp)
                 Spacer(Modifier.width(Spacing.sm))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(R.string.phoneLibrary_search), style = ConcatType.body, color = ConcatColors.fgDim, maxLines = 1)
+                    if (query.isEmpty()) Text(stringResource(R.string.phoneLibrary_search), style = ConcatType.body, color = ConcatColors.fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     field()
                 }
                 if (query.isNotEmpty()) {

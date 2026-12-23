@@ -250,7 +250,7 @@ fun ToolPanel(
             verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
             content()
-            Spacer(Modifier.height(Spacing.md))
+            Spacer(Modifier.height(Spacing.xxs))
         }
     }
 }

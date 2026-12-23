@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -697,6 +698,8 @@ private fun Transport(
     /** Takes the chosen clip away; none while nothing is chosen. */
     onDelete: (() -> Unit)?,
 ) {
+    // A narrow phone has no room for the length beside four buttons.
+    val tight = keyframe != null && LocalConfiguration.current.screenWidthDp < 390
     Row(
         Modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Dimens.float, vertical = Spacing.xs).glass(CircleShape).padding(start = Spacing.lg, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -704,14 +707,15 @@ private fun Transport(
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(color = ConcatColors.fg)) { append(shortTimecode(position)) }
-                withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
+                if (!tight) withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
             },
             style = ConcatType.timecode,
             maxLines = 1,
         )
         Box(Modifier.weight(1f).padding(horizontal = 6.dp)) { QualityPicker(quality, onQuality, fullscreen, onFullscreen) }
         PlayButton(playing, enabled = duration > 0, onPlay)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        // As wide as its buttons: with the key's there are four, more than half the row would hold.
+        Row(Modifier.padding(start = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             if (keyframe != null) {
                 IconAction(
                     if (keyframe) ConcatIcons.KeyframeFilled else ConcatIcons.Keyframe,

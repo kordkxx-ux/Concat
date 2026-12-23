@@ -60,6 +60,7 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -269,7 +270,7 @@ private fun Group(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun Rule() = Box(Modifier.fillMaxWidth().padding(start = 62.dp).height(1.dp).background(ConcatColors.line))
+private fun Rule(from: Dp = 62.dp) = Box(Modifier.fillMaxWidth().padding(start = from).height(1.dp).background(ConcatColors.line))
 
 @Composable
 private fun Note(text: String) = Text(text, style = ConcatType.label, color = ConcatColors.fgMuted)
@@ -445,9 +446,9 @@ private fun LookPage() {
         }
         Group {
             SwitchRow(stringResource(R.string.phoneSettings_moving), stringResource(R.string.phoneSettings_movingNote), AppSettings.movingCards) { AppSettings.movingCards = it }
-            Rule()
+            Rule(14.dp)
             SwitchRow(stringResource(R.string.phoneSettings_large), null, AppSettings.largeCards) { AppSettings.largeCards = it }
-            Rule()
+            Rule(14.dp)
             SwitchRow(stringResource(R.string.phoneSettings_haptics), null, AppSettings.haptics) { AppSettings.haptics = it }
         }
     }

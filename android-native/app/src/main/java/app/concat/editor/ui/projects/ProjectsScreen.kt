@@ -363,17 +363,20 @@ fun ProjectsScreen(
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) { Showcase { creating = "presets" } }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.padding(top = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.phoneProjects_projects), style = ConcatType.title.copy(fontSize = 20.sp), color = ConcatColors.fg)
-                    if (ui.projects.isNotEmpty()) {
-                        Text("  ${ui.projects.size}", style = ConcatType.label, color = ConcatColors.fgDim)
+            // One project is the large card already.
+            if (latest == null || shown.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Row(Modifier.padding(top = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(R.string.phoneProjects_projects), style = ConcatType.title.copy(fontSize = 20.sp), color = ConcatColors.fg)
+                        if (ui.projects.isNotEmpty()) {
+                            Text("  ${ui.projects.size}", style = ConcatType.label, color = ConcatColors.fgDim)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, stringResource(if (searching) R.string.phoneProjects_stopSearching else R.string.phoneCommon_search), {
+                            searching = !searching
+                            if (!searching) query = ""
+                        }, size = 20.dp)
                     }
-                    Spacer(Modifier.weight(1f))
-                    IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, stringResource(if (searching) R.string.phoneProjects_stopSearching else R.string.phoneCommon_search), {
-                        searching = !searching
-                        if (!searching) query = ""
-                    }, size = 20.dp)
                 }
             }
             if (searching) {
