@@ -4606,6 +4606,326 @@ mod tests {
         assert_eq!(words, 1);
     }
 
+    /// The second wave and the mirror: a screen, a silhouette, the foe
+    /// turned round on every beat and another drop, all one step to undo,
+    /// taken away whole by the next mixtape, and exported as previewed.
+    #[test]
+    fn a_mixtape_drops_twice_and_mirrors_its_pictures_on_the_beat() {
+        let (mut api, scratch, events) = api();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: scratch.path().to_string_lossy().into_owned(),
+            name: "Waves".to_owned(),
+            video: Some(VideoSettings {
+                canvas: None,
+                width: 90,
+                height: 160,
+                rate_num: 30,
+                rate_den: 1,
+                color_space: Default::default(),
+            }),
+        }));
+        let path = scratch.path().join("Waves").to_string_lossy().into_owned();
+        // Red on the left and blue on the right, so a mirror is seen.
+        let sides = "color=red:size=90x160:duration=1,drawbox=x=45:w=45:h=160:color=blue:t=fill";
+        let film = "testsrc=size=90x160:rate=30:duration=9";
+        let click = "aevalsrc='0.9*sin(2*PI*90*t)*exp(-18*mod(t,0.5))+0.4*sin(2*PI*2400*t)*exp(-60*mod(t,0.5))':d=26";
+        let mut files = Vec::new();
+        for (name, source) in [
+            ("one.png", sides),
+            ("two.png", sides),
+            ("foe.png", sides),
+            ("film.mp4", film),
+            ("song.wav", click),
+        ] {
+            let file = scratch.path().join(name).to_string_lossy().into_owned();
+            let mut ffmpeg = std::process::Command::new("ffmpeg");
+            ffmpeg.args(["-v", "error", "-y", "-f", "lavfi", "-i", source]);
+            if name.ends_with("png") {
+                ffmpeg.args(["-frames:v", "1"]);
+            } else if name.ends_with("mp4") {
+                ffmpeg.args(["-pix_fmt", "yuv420p"]);
+            }
+            if !ffmpeg.arg(&file).status().is_ok_and(|ran| ran.success()) {
+                return; // no ffmpeg on this machine
+            }
+            let item = media::probe(&file).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+            files.push(file);
+        }
+        // Somebody is in the foe's picture, as far as anybody has looked.
+        {
+            use concat_footage::people::{Area, Onlooker, People, Sample, Seen};
+            use concat_footage::store::{Key, Store};
+            let area = |left, top, right, bottom| Area {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            let key = Key::of(std::path::Path::new(&files[2])).expect("a key");
+            let store = Store::open(&api.dirs);
+            store.put(
+                &key,
+                Onlooker::NAME,
+                &People {
+                    seconds: 0.0,
+                    samples: vec![Sample {
+                        at: 0.0,
+                        people: vec![Seen {
+                            who: 1,
+                            body: area(0.1, 0.1, 0.6, 1.0),
+                            head: area(0.1, 0.1, 0.4, 0.4),
+                            sure: 0.9,
+                        }],
+                        interest: None,
+                    }],
+                },
+            );
+            store.put(&key, "0", &concat_footage::shots::Shots::default());
+        }
+        let media_of = |api: &Api, file: &str| {
+            doc(api, &path)
+                .media
+                .iter()
+                .find(|(_, media)| media.path == file)
+                .map(|(id, _)| id.to_string())
+                .expect("in the bin")
+        };
+        let mut at = 0.0;
+        for file in &files {
+            let song = file.ends_with("wav");
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id: media_of(&api, file),
+                    start: if song { 0.0 } else { at },
+                }),
+            }));
+            let end = |(_, item): &(ItemId, dm::Item)| secs(item.start) + long(item.len);
+            at = clips(&api, &path).iter().map(end).fold(0.0, f64::max);
+        }
+        let shows = |item: &dm::Item, media: &str| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media);
+        let (foe, song) = (media_of(&api, &files[2]), media_of(&api, &files[4]));
+        let song_clip = clips(&api, &path)
+            .into_iter()
+            .find(|(_, item)| shows(item, &song))
+            .map(|(id, _)| id.to_string())
+            .expect("the song");
+        ok(api.dispatch(Request::BeatsFind {
+            path: path.clone(),
+            clip_id: song_clip,
+            watch: false,
+        }));
+        api.finish();
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| matches!(event, Event::BeatsDone { .. }))
+        );
+        let run =
+            |api: &mut Api, action: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: vec![action],
+                dry_run: false,
+            })) {
+                Reply::Bridge(report) => {
+                    assert!(report.actions[0].ok, "{:?}", report.actions);
+                    report.actions[0].note.clone().expect("a note")
+                }
+                _ => panic!("not a report"),
+            };
+        let ask = json!({ "do": "mixtape", "length": 20.0, "second_wave": true, "mirror": true, "motion_blur": 0.0 });
+        let before = clips(&api, &path);
+        let note = run(&mut api, ask.clone());
+        assert!(note.contains("a second wave from"), "{note}");
+
+        /// A wave as it was laid.
+        struct Laid {
+            words: dm::Item,
+            /// The black and the light behind the figure, the figure, and
+            /// the pieces of the picture.
+            curtain: Vec<dm::Item>,
+            figure: dm::Item,
+            pieces: Vec<dm::Item>,
+        }
+        let laid = |api: &Api| {
+            let made: Vec<dm::Item> = clips(api, &path).into_iter().map(|(_, i)| i).collect();
+            let words = made
+                .iter()
+                .find(|item| matches!(&item.content, dm::Content::Title(title) if title.content == "A new foe has appeared!"))
+                .cloned()
+                .expect("the words");
+            let of: Vec<dm::Item> = made.into_iter().filter(|i| shows(i, &foe)).collect();
+            let (named, pieces): (Vec<_>, Vec<_>) =
+                of.into_iter().partition(|item| item.name == "Mixtape");
+            let (figure, curtain): (Vec<_>, Vec<_>) = named
+                .into_iter()
+                .partition(|item| item.picture.cutout.is_some());
+            assert_eq!((figure.len(), curtain.len()), (1, 2));
+            Laid {
+                words,
+                curtain,
+                figure: figure[0].clone(),
+                pieces,
+            }
+        };
+        let wave = laid(&api);
+        let end = |item: &dm::Item| item.start + item.len;
+        let [black, light] = &wave.curtain[..] else {
+            panic!("two pieces")
+        };
+        assert!(wave.words.start == black.start && wave.words.len == black.len);
+        assert!(end(black) == light.start && end(light) == wave.pieces[0].start);
+        assert!(wave.figure.start == light.start && wave.figure.len == light.len);
+        assert!(wave.figure.lane != light.lane);
+        for item in [black, light, &wave.figure] {
+            let chain: Vec<&str> = item
+                .effects
+                .iter()
+                .filter_map(dm::Entry::known)
+                .map(|one| one.package.as_str())
+                .collect();
+            assert_eq!(chain, ["overflow.silhouette"]);
+        }
+        // A piece on every beat, each the other way round from the last,
+        // and the head goes with it.
+        assert!(wave.pieces.len() >= 4, "{} pieces", wave.pieces.len());
+        for (index, piece) in wave.pieces.iter().enumerate() {
+            assert!((long(piece.len) - 0.5).abs() < 0.07, "a beat");
+            assert_eq!(piece.picture.flip_h, index % 2 == 1);
+            let bump = piece
+                .effects
+                .iter()
+                .find_map(dm::Entry::known)
+                .expect("a head bump");
+            assert_eq!(bump.package, "overflow.head-bump");
+            let x = bump.params["head_x"].value.expect("a place");
+            let wanted = if index % 2 == 1 { 75.0 } else { 25.0 };
+            assert!((x - wanted).abs() < 1.0, "{x}");
+        }
+        for two in wave.pieces.windows(2) {
+            assert!(end(&two[0]) == two[1].start, "no hole");
+        }
+        let again = secs(end(&wave.pieces[wave.pieces.len() - 1]));
+        // White on both drops, and shots from the second on.
+        let made = clips(&api, &path);
+        let drops = made
+            .iter()
+            .filter(|(_, item)| {
+                matches!(&item.content, dm::Content::Transition(effect)
+                    if effect.package == "overflow.white-hit" && effect.params.contains_key("fade"))
+            })
+            .map(|(_, item)| secs(item.start))
+            .collect::<Vec<_>>();
+        assert_eq!(drops.len(), 2, "{drops:?}");
+        assert!((drops[1] - again).abs() < 0.1, "{drops:?} and {again}");
+        assert!(
+            made.iter()
+                .any(|(_, item)| (secs(item.start) - again).abs() < 1e-6
+                    && matches!(item.content, dm::Content::Media(_)))
+        );
+
+        // The file is what the preview showed, on the screen, over the
+        // light, and either way round.
+        let moments: Vec<f64> = [black, light, &wave.pieces[0], &wave.pieces[1]]
+            .iter()
+            .map(|item| secs(item.start) + long(item.len) / 2.0)
+            .map(|at| ((at * 30.0).floor() + 0.5) / 30.0)
+            .collect();
+        let output = scratch
+            .path()
+            .join("out.mp4")
+            .to_string_lossy()
+            .into_owned();
+        ok(api.dispatch(Request::ExportRun {
+            path: path.clone(),
+            spec: ExportSpec {
+                output: output.clone(),
+                ..ExportSpec::default()
+            },
+        }));
+        api.finish();
+        assert!(
+            matches!(
+                events.lock().unwrap().last(),
+                Some(Event::ExportDone { .. })
+            ),
+            "{:?}",
+            events.lock().unwrap().last()
+        );
+        let pixels = |args: &[&str]| {
+            let ran = std::process::Command::new("ffmpeg")
+                .args(["-v", "error"])
+                .args(args)
+                .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                .output()
+                .expect("ffmpeg runs");
+            assert_eq!(ran.stdout.len(), 90 * 160 * 3, "a frame");
+            ran.stdout
+        };
+        let mut seen = Vec::new();
+        for at in moments {
+            let shot = scratch
+                .path()
+                .join("shot.png")
+                .to_string_lossy()
+                .into_owned();
+            ok(api.dispatch(Request::PreviewFrame {
+                path: path.clone(),
+                time: at,
+                output: Some(shot.clone()),
+                width: None,
+                height: None,
+            }));
+            let shown = pixels(&["-i", &shot]);
+            // From the frame's start, which `-ss` would round up past.
+            let from = format!("{:.4}", at - 0.4 / 30.0);
+            let file = pixels(&["-ss", &from, "-i", &output]);
+            let off = shown
+                .iter()
+                .zip(&file)
+                .map(|(a, b)| f64::from(a.abs_diff(*b)))
+                .sum::<f64>()
+                / shown.len() as f64;
+            assert!(off < 8.0, "{off} apart at {at}");
+            let pixel = |x: usize, y: usize| {
+                let from = (y * 90 + x) * 3;
+                [shown[from], shown[from + 1], shown[from + 2]]
+            };
+            seen.push((pixel(10, 140), pixel(80, 140)));
+        }
+        assert_eq!(seen[0], ([0; 3], [0; 3]), "black behind the words");
+        let red = |[r, _, b]: [u8; 3]| r > 150 && b < 90;
+        let blue = |[r, _, b]: [u8; 3]| b > 150 && r < 90;
+        assert!(red(seen[2].0) && blue(seen[2].1), "as it was: {seen:?}");
+        assert!(blue(seen[3].0) && red(seen[3].1), "mirrored: {seen:?}");
+
+        // Made again over the last one, it is the same wave, not a wave of
+        // its leavings.
+        run(&mut api, ask);
+        let second = laid(&api);
+        assert_eq!(second.pieces.len(), wave.pieces.len());
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert!(clips(&api, &path) == before, "a mixtape is one step");
+
+        // Too short for it: one wave, and it says so.
+        let note = run(
+            &mut api,
+            json!({ "do": "mixtape", "length": 10.0, "second_wave": true }),
+        );
+        assert!(note.contains("no room for a second wave"), "{note}");
+        assert!(
+            clips(&api, &path)
+                .iter()
+                .all(|(_, item)| !matches!(item.content, dm::Content::Title(_))
+                    && !item.picture.flip_h)
+        );
+    }
+
     /// A song's beats, heard and laid: each piece on a beat, the velocity
     /// leaving where it starts and ends alone, a hit on each, and one undo.
     #[test]
