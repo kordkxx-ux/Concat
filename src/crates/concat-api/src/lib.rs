@@ -4376,6 +4376,7 @@ mod tests {
                     media_id: media_id.clone(),
                     start,
                 }),
+                gesture: None,
             }));
         }
         let start = |api: &mut Api, width: u32, height: u32| {
@@ -5038,6 +5039,7 @@ mod tests {
                     media_id: media_of(&api, file),
                     start: if song { 0.0 } else { at },
                 }),
+                gesture: None,
             }));
             let end = |(_, item): &(ItemId, dm::Item)| secs(item.start) + long(item.len);
             at = clips(&api, &path).iter().map(end).fold(0.0, f64::max);
