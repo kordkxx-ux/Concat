@@ -1633,13 +1633,12 @@ fn bundled_card(id: &str) -> Option<slint::Image> {
 }
 
 /// One frame of the moving picture the phone's library shows for `id`, for
-/// a package that ships no still: well into it, where most effects are at
-/// their strongest.
+/// a package that ships no still: the first, which is where the effect tells
+/// the most.
 fn reel_card(id: &str) -> Option<slint::Image> {
     let reel = crate::flow::reel(id)?;
     let side = reel.height();
-    let frames = (reel.width() / side.max(1)).max(1);
-    let still = image::imageops::crop_imm(&reel, side * (frames / 3), 0, side, side).to_image();
+    let still = image::imageops::crop_imm(&reel, 0, 0, side, side).to_image();
     Some(slint::Image::from_rgba8(
         slint::SharedPixelBuffer::clone_from_slice(still.as_raw(), side, side),
     ))
