@@ -4201,6 +4201,89 @@ mod tests {
         assert_eq!(refused.code, ErrorCode::Invalid);
     }
 
+    /// Every blend mode the engine draws is taken by its name through
+    /// `updateClip`, kept by the project's file, and drawn: no two of them
+    /// alike over the same two colours.
+    #[test]
+    fn every_blend_mode_is_kept_and_drawn() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Blends");
+        let run = |api: &mut Api, command: serde_json::Value| {
+            view(ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+            })))
+            .created_id
+        };
+        let lane = run(&mut api, json!({ "op": "addTrack" })).expect("minted");
+        let mut top = String::new();
+        for (name, colour) in [("under", [100, 150, 200]), ("over", [200, 100, 50])] {
+            let file = scratch.path().join(format!("{name}.png"));
+            let out = std::fs::File::create(&file).expect("a file");
+            let mut encoder = png::Encoder::new(out, 64, 36);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder
+                .write_header()
+                .and_then(|mut writer| writer.write_image_data(&colour.repeat(64 * 36)))
+                .expect("a PNG");
+            let mut item = still(&file.to_string_lossy());
+            (item.width, item.height) = (Some(64), Some(36));
+            let add = serde_json::to_value(Command::AddMedia { item }).expect("json");
+            let media = run(&mut api, add).expect("minted");
+            let place = if name == "under" {
+                json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": 0.0 })
+            } else {
+                json!({ "op": "addClip", "mediaId": media, "trackId": lane, "start": 0.0 })
+            };
+            top = run(&mut api, place).expect("minted");
+        }
+        let mut seen = std::collections::HashMap::new();
+        for mode in concat_core::Blend::ALL {
+            let name = mode.name();
+            run(
+                &mut api,
+                json!({ "op": "updateClip", "clipId": top, "patch": { "blend": name } }),
+            );
+            ok(api.dispatch(Request::ProjectClose {
+                path: path.clone(),
+                save: true,
+            }));
+            ok(api.dispatch(Request::ProjectOpen { path: path.clone() }));
+            let (_, item) = clips(&api, &path)
+                .into_iter()
+                .find(|(id, _)| id.to_string() == top)
+                .expect("the clip");
+            assert_eq!(
+                concat_export::flatten::blend_name(&item.picture.blend),
+                name,
+                "kept by its name"
+            );
+            let picture = match ok(api.dispatch(Request::PreviewFrame {
+                path: path.clone(),
+                time: 0.5,
+                output: None,
+                width: Some(64),
+                height: Some(36),
+            })) {
+                Reply::Picture(picture) => picture,
+                _ => panic!("not a picture"),
+            };
+            let png = base64::engine::general_purpose::STANDARD
+                .decode(picture.png)
+                .expect("base64");
+            let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+                .read_info()
+                .expect("a PNG");
+            let mut pixels = vec![0; reader.output_buffer_size()];
+            let info = reader.next_frame(&mut pixels).expect("its pixels");
+            let at = (18 * 64 + 32) * info.color_type.samples();
+            let drawn = [pixels[at], pixels[at + 1], pixels[at + 2]];
+            if let Some(other) = seen.insert(drawn, name) {
+                panic!("{name} and {other} both draw {drawn:?}");
+            }
+        }
+    }
+
     #[test]
     fn writes_stay_under_the_roots() {
         let (mut api, scratch, _events) = api();

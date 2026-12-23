@@ -160,6 +160,16 @@ private val BLENDS = listOf(
     "lighten" to R.string.phoneBlend_lighten,
     "multiply" to R.string.phoneBlend_multiply,
     "darken" to R.string.phoneBlend_darken,
+    "overlay" to R.string.blend_overlay,
+    "soft_light" to R.string.blend_softLight,
+    "hard_light" to R.string.blend_hardLight,
+    "color_dodge" to R.string.blend_colorDodge,
+    "color_burn" to R.string.blend_colorBurn,
+    "difference" to R.string.blend_difference,
+    "exclusion" to R.string.blend_exclusion,
+    "subtract" to R.string.blend_subtract,
+    "color" to R.string.blend_color,
+    "luminosity" to R.string.blend_luminosity,
 )
 
 /** Sound ramps in and out. */

@@ -454,17 +454,31 @@ fn every_kind_of_layer_matches_the_cpu_reference() {
         0.99,
     );
 
-    // Lighten and Darken at partial opacity: the two blends the GPU draws
-    // over a copy of the ground, held to the CPU's own line.
-    for (name, blend) in [("lightened", Blend::Lighten), ("darkened", Blend::Darken)] {
-        let mut over = layer(solid(64, 48, [200, 60, 140, 255]));
-        over.opacity = 0.3;
-        over.blend = blend;
-        assert_parity(
-            name,
-            &plan(64, 48, vec![layer(gradient(64, 48)), over]),
-            0.99,
-        );
+    // The blends the GPU draws over a copy of the ground, held to the CPU's
+    // own line: in part and in full, a flat colour and a picture that runs
+    // the ramp the other way, on a canvas filled and one see-through.
+    for blend in Blend::ALL.into_iter().skip(4) {
+        let mut flipped = layer(gradient(64, 48));
+        flipped.flip_h = true;
+        flipped.flip_v = true;
+        for (what, opacity, mut over) in [
+            ("flat", 0.3, layer(solid(64, 48, [200, 60, 140, 255]))),
+            ("flat", 1.0, layer(solid(64, 48, [200, 60, 140, 255]))),
+            ("crossed", 1.0, flipped),
+        ] {
+            over.opacity = opacity;
+            over.blend = blend;
+            let name = format!("{} {what} {opacity}", blend.name());
+            let over_picture = plan(64, 48, vec![layer(gradient(64, 48)), over]);
+            assert_parity(&name, &over_picture, 0.99);
+            let mut half = over_picture;
+            half.canvas = [0, 0, 0, 0];
+            half.layers[0].opacity = 0.5;
+            let Some(mut gpu) = gpu() else { return };
+            let (cpu, gpu) = (CpuCompositor.render(&half), gpu.render(&half));
+            let score = ssim(&cpu, &gpu);
+            assert!(score >= 0.99, "{name} see-through: ssim {score:.4}");
+        }
     }
 
     let mut masked = layer(gradient(64, 64));

@@ -479,6 +479,16 @@ names!(Blend {
     Add = "add",
     Lighten = "lighten",
     Darken = "darken",
+    Overlay = "overlay",
+    SoftLight = "soft_light",
+    HardLight = "hard_light",
+    ColorDodge = "color_dodge",
+    ColorBurn = "color_burn",
+    Difference = "difference",
+    Exclusion = "exclusion",
+    Subtract = "subtract",
+    Color = "color",
+    Luminosity = "luminosity",
 });
 names!(CutoutMode { Auto = "auto", Custom = "custom" });
 names!(Subject { Auto = "auto", Person = "person", Object = "object" });

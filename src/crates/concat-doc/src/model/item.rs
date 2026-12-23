@@ -404,6 +404,26 @@ pub enum Blend {
     Lighten,
     /// The darker of the two.
     Darken,
+    /// Hard Light with the two swapped: the ground's contrast, the layer's colour.
+    Overlay,
+    /// A gentle Overlay: lit and shaded without blowing out.
+    SoftLight,
+    /// Multiplies where the layer is dark, screens where it is light.
+    HardLight,
+    /// Brightens the ground towards white by how light the layer is.
+    ColorDodge,
+    /// Darkens the ground towards black by how dark the layer is.
+    ColorBurn,
+    /// How far apart the two are, per channel.
+    Difference,
+    /// A softer Difference, grey where either is mid grey.
+    Exclusion,
+    /// The ground less the layer, stopping at black.
+    Subtract,
+    /// The layer's hue and saturation on the ground's lightness.
+    Color,
+    /// The layer's lightness on the ground's hue and saturation.
+    Luminosity,
     /// A blend this build does not know.
     Unknown(Raw),
 }
