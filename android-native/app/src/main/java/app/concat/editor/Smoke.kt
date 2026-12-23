@@ -7,6 +7,7 @@ import android.util.Log
 import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.Clip
 import app.concat.editor.api.Commands
+import app.concat.editor.api.Reframe
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.export.ExportQuality
 import app.concat.editor.export.ExportState
@@ -97,6 +98,8 @@ object Smoke {
                 val event = ended.await()
                 Log.i(TAG, "smoke: note: heads ended in ${event?.optString("event")} after ${System.currentTimeMillis() - begun} ms: ${event?.optJSONArray("heads") ?: event?.optJSONObject("error")}")
             }
+            val framed = app.api.bridgeRun(path, JSONArray().put(Reframe.action(listOf(clipId), 1080, 1920)))
+            Log.i(TAG, "smoke: note: reframe: $framed")
             app.api.apply(path, Commands.setChain(clipId, "videoEffects", emptyList()))
             val place = JSONObject().put("x", 0.5).put("y", 0.4).put("size", 0.35)
             val report = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "head_bump").put("clip", clipId).put("preset", "aggressive_mixtape").put("place", place)).put(JSONObject().put("do", "motion_blur")))
@@ -119,7 +122,7 @@ object Smoke {
      * takes the app down with it. The script takes a picture at each line.
      */
     private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+        for (tool in listOf("transform", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")

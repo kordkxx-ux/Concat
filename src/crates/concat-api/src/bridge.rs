@@ -12,18 +12,23 @@
 //! same commands a hand's edit is, and stays as editable.
 
 use std::collections::BTreeMap;
+use std::num::NonZeroU32;
+use std::path::Path;
 
 use concat_doc::commands::{self, Command as Doc, ItemPatch};
 use concat_doc::model::{self as dm, ItemId, Model};
 use concat_doc::{Document, Origin, Tick};
 use concat_effects::Catalogue;
 use concat_effects::manifest::Kind;
+use concat_footage::people::People;
+use concat_footage::reframe;
+use concat_footage::shots::Shots;
 use concat_host::AppDirs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::beats::tick;
-use crate::heads::{BUMP, bumped};
+use crate::heads::{BUMP, bumped, footage};
 use crate::message::{BridgeReport, BridgeResult, BumpAsk};
 use crate::mixtape::Mixtape;
 use crate::wire::{self, Command as Wire, KeyEase, KeyProperty};
@@ -589,6 +594,23 @@ pub enum Action {
         #[serde(default)]
         amount: Option<f64>,
     },
+    /// Keeps the people of videos in the frame: each is cropped to fill it
+    /// and follows them, by keys on its place, in place of the scale, place
+    /// and keys it had. With `width` and `height` the timeline is given that
+    /// frame first, in the same step. A video has to have been looked
+    /// through with `clips.heads` first.
+    Reframe {
+        /// The clips; when left out, every video on the timeline but those
+        /// made smaller than the frame.
+        #[serde(default)]
+        clips: Option<Vec<String>>,
+        /// The frame's new width in pixels; `height` with it.
+        #[serde(default)]
+        width: Option<u32>,
+        /// The frame's new height in pixels; `width` with it.
+        #[serde(default)]
+        height: Option<u32>,
+    },
     /// Words on the picture.
     AddText {
         /// The words.
@@ -1110,6 +1132,136 @@ impl<'a> Run<'a> {
             Ok(())
         })?;
         Ok(note)
+    }
+
+    /// [`Action::Reframe`]: the clips it framed, and what it left alone.
+    fn reframe(
+        &mut self,
+        clips: Option<&[String]>,
+        frame: (Option<u32>, Option<u32>),
+    ) -> Result<(Vec<ItemId>, Option<String>), ApiError> {
+        let showing = self
+            .document
+            .view
+            .showing
+            .ok_or_else(|| ApiError::invalid("there is no timeline open"))?;
+        match frame {
+            (None, None) => {}
+            (Some(width), Some(height)) => {
+                for (name, value) in [("width", width), ("height", height)] {
+                    finite(name, f64::from(value), 16.0, 8192.0)?;
+                }
+                let mut frame = self
+                    .document
+                    .sequences
+                    .get(showing)
+                    .ok_or_else(|| ApiError::invalid("there is no timeline open"))?
+                    .frame
+                    .clone();
+                if let (Some(width), Some(height)) =
+                    (NonZeroU32::new(width), NonZeroU32::new(height))
+                {
+                    (frame.width, frame.height) = (width, height);
+                }
+                self.put(Doc::SetTimelineVideo {
+                    sequence: showing,
+                    frame,
+                })?;
+            }
+            _ => return Err(ApiError::invalid("give width and height together")),
+        }
+        let is_video = |item: &dm::Item| {
+            matches!(&item.content, dm::Content::Media(cut)
+                if !matches!(cut.take, dm::Take::Sound)
+                    && self.document.media.get(cut.media)
+                        .is_some_and(|media| media.kind == dm::MediaKind::Video))
+        };
+        let ids: Vec<ItemId> = match clips {
+            Some(clips) => {
+                let mut ids = Vec::new();
+                for clip in clips {
+                    let (id, item) = self.item(clip)?;
+                    if !is_video(item) {
+                        return Err(ApiError::invalid(format!("{clip} is not a video")));
+                    }
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+                ids
+            }
+            None => self
+                .document
+                .items
+                .iter()
+                .filter(|(_, item)| {
+                    self.document.lanes.get(item.lane).map(|lane| lane.sequence) == Some(showing)
+                        && is_video(item)
+                        && (item.picture.scale.is_keyed() || item.picture.scale.value > 0.999)
+                })
+                .map(|(id, _)| id)
+                .collect(),
+        };
+        if ids.is_empty() {
+            return Err(ApiError::invalid("there is no video to reframe"));
+        }
+        let (upright, turned): (Vec<ItemId>, Vec<ItemId>) = ids
+            .into_iter()
+            .partition(|id| reframe::upright(&self.document, *id));
+        if upright.is_empty() {
+            return Err(ApiError::invalid(
+                "a turned video cannot be reframed: set its rotation to 0 and remove its rotation keys first",
+            ));
+        }
+        // An edit's pieces are mostly of a few files: each is read once.
+        let mut known: Vec<(String, (f64, f64), (People, Shots))> = Vec::new();
+        let mut framed = Vec::new();
+        for id in upright {
+            let Some((file, _, span)) = self
+                .document
+                .items
+                .get(id)
+                .and_then(|item| footage(&self.document, item))
+            else {
+                continue;
+            };
+            let at = match known
+                .iter()
+                .position(|(path, seen, _)| *path == file && *seen == span)
+            {
+                Some(at) => at,
+                None => {
+                    let found = People::known_with_shots(self.dirs, Path::new(&file), span)
+                        .ok_or_else(|| {
+                            ApiError::invalid(format!(
+                                "nobody has looked for people in {id} yet: clips.heads on it first"
+                            ))
+                        })?;
+                    known.push((file, span, found));
+                    known.len() - 1
+                }
+            };
+            let (people, shots) = &known[at].2;
+            if let Some(command) = reframe::command(&self.document, id, shots, people) {
+                self.put(command)?;
+                framed.push(id);
+            }
+        }
+        let note = if !turned.is_empty() {
+            Some(format!(
+                "left alone, because they are turned: {}",
+                turned
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        } else {
+            framed
+                .is_empty()
+                .then(|| "the footage is the frame's shape already".to_owned())
+        };
+        Ok((framed, note))
     }
 
     fn act(&mut self, action: &Action) -> Result<(Vec<ItemId>, Option<String>), ApiError> {
@@ -1643,6 +1795,11 @@ impl<'a> Run<'a> {
                 }
                 none
             }
+            Action::Reframe {
+                clips,
+                width,
+                height,
+            } => self.reframe(clips.as_deref(), (*width, *height)),
             Action::AddText {
                 text,
                 start,
