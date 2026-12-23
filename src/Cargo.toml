@@ -197,3 +197,8 @@ whisper-rs-sys = { path = "patches/whisper-rs-sys" }
 # longer loses the device (#746; see patches/README.md). 30.0.1 exactly;
 # bump it with wgpu, re-applying the change.
 wgpu-hal = { path = "patches/wgpu-hal" }
+# wgpu's core, as published, but for an assertion that ended the process
+# when two threads polled one device at the wrong moment (see
+# patches/README.md). 30.0.1 exactly; bump it with wgpu, and drop it once
+# wgpu's own fix is in the release used.
+wgpu-core = { path = "patches/wgpu-core" }
