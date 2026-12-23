@@ -69,6 +69,11 @@ pub struct ShaderPass {
 }
 
 impl ShaderPass {
+    /// Whether the pass reads the clip's frame before this one.
+    pub fn looks_back(&self) -> bool {
+        self.stages.iter().any(|stage| stage.kept)
+    }
+
     /// The uniform buffer's minimum size: a struct with nothing in it still
     /// needs a binding.
     pub const MIN_PARAMS: usize = 16;
@@ -84,6 +89,9 @@ pub struct Stage {
     /// How many times smaller than the layer the picture is, across and
     /// down: a power of two, 1 the layer's own size.
     pub shrink: [u32; 2],
+    /// Drawn after the last pass and kept for the clip's next frame: every
+    /// pass reads what it drew the frame before.
+    pub kept: bool,
 }
 
 impl Stage {
@@ -368,6 +376,7 @@ mod tests {
         let stage = |shrink: [u32; 2]| Stage {
             entry: "fs_small".to_owned(),
             shrink,
+            kept: false,
         };
         assert_eq!(stage([1, 1]).size(1920, 1080), (1920, 1080));
         assert_eq!(stage([4, 1]).size(1920, 1080), (480, 1080));

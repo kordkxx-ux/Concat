@@ -288,6 +288,30 @@ fun HeadOverlay(view: ProjectView, clip: Clip, position: Double, onPlace: (JSONO
     }
 }
 
+/** Motion blur that follows what moved in the picture, on one clip or on all of them. */
+@Composable
+fun MotionBlurPanel(bridge: BridgeViewModel, editor: EditorViewModel, onClose: () -> Unit) {
+    val ui by editor.ui.collectAsStateWithLifecycle()
+    val now by bridge.ui.collectAsStateWithLifecycle()
+    var everywhere by rememberSaveable { mutableStateOf(true) }
+    val clip = ui.view?.clip(ui.selected)?.takeIf { it.isPicture() }
+    val clips = if (everywhere) ui.view?.clips.orEmpty().filter { it.isPicture() } else listOfNotNull(clip)
+    val held = (clip ?: clips.firstOrNull { one -> one.videoEffects.any { it.id == LIVE_BLUR } })?.videoEffects?.firstOrNull { it.id == LIVE_BLUR }?.let { it.params["amount"] ?: 60.0 } ?: 0.0
+    ToolPanel("Live Motion Blur", onClose = onClose, onConfirm = onClose, actions = {
+        ChoiceChip(stringResource(R.string.phoneHits_allClips), everywhere, { everywhere = !everywhere })
+    }) {
+        if (clips.isEmpty()) PanelLabel(stringResource(R.string.phoneCatalogue_selectToApply))
+        now.error?.let { Text(it, style = ConcatType.label, color = ConcatColors.warn) }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((amount, name) in listOf(0.0 to R.string.phoneBlur_off, 35.0 to R.string.phoneHits_light, 60.0 to R.string.phoneHits_medium, 110.0 to R.string.phoneHits_hard)) {
+                ChoiceChip(stringResource(name), abs(held - amount) < 0.5, { bridge.motionBlur(editor, clips, amount) })
+            }
+        }
+        HeadRow("motion blur", stringResource(R.string.phoneHead_strength), held, 0f, 200f, "%") { bridge.motionBlur(editor, clips, it) }
+        PanelLabel(stringResource(R.string.phoneBlur_note))
+    }
+}
+
 /** The first of the team's styles as one page: the words, how long, how hard, and one button. */
 @Composable
 fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: () -> Unit, onClose: () -> Unit) {
@@ -301,12 +325,13 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
     var preset by rememberSaveable { mutableStateOf("side_to_side") }
     var flash by rememberSaveable { mutableIntStateOf(4) }
     var cutouts by rememberSaveable { mutableStateOf(true) }
+    var smear by rememberSaveable { mutableStateOf(true) }
     var dark by rememberSaveable { mutableStateOf(false) }
     var seed by rememberSaveable { mutableIntStateOf(0) }
     val clips = ui.view?.clips.orEmpty()
     val song = clips.any { it.kind == ClipKind.Audio }
     val pictures = clips.any { it.isPicture() }
-    fun ask() = JSONObject().put("intensity", power.toDouble()).put("flash_every", flash).put("shuffle", seed).put("cutouts", cutouts).put("dark_look", dark).apply {
+    fun ask() = JSONObject().put("intensity", power.toDouble()).put("flash_every", flash).put("shuffle", seed).put("cutouts", cutouts).put("dark_look", dark).put("motion_blur", if (smear) 55 else 0).apply {
         if (question.isNotBlank()) put("question", question.trim())
         if (answer.isNotBlank()) put("answer", answer.trim())
         if (tag.isNotBlank()) put("tag", tag.trim())
@@ -353,6 +378,7 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
             for ((beats, name) in listOf(2 to "2", 4 to "4", 8 to "8")) ChoiceChip(stringResource(R.string.phoneMixtape_flash, name), flash == beats, { flash = beats })
             ChoiceChip(stringResource(R.string.phoneMixtape_cutouts), cutouts, { cutouts = !cutouts })
             ChoiceChip(stringResource(R.string.phoneMixtape_dark), dark, { dark = !dark })
+            ChoiceChip("Motion Blur", smear, { smear = !smear })
         }
         PanelLabel("Head Bump")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

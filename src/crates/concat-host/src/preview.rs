@@ -231,7 +231,31 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<concat_export::PreviewSources, String> {
         let plan = self.plan_for(clips, settings, spec);
-        concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.proxy, spec.nearest)
+        self.sources_of(&plan, settings, spec)
+    }
+
+    /// The pictures of one frame of `plan`; for one that is not played, and
+    /// whose effects look at the frame before, that one's with them.
+    fn sources_of(
+        &self,
+        plan: &concat_export::PreviewPlan,
+        settings: &DocumentSettings,
+        spec: FrameSpec,
+    ) -> Result<concat_export::PreviewSources, String> {
+        let at = |time: f64| {
+            concat_export::preview_sources_of(&self.pool, plan, time, spec.proxy, spec.nearest)
+        };
+        let sources = at(spec.time)?;
+        let fps = f64::from(settings.rate.num()) / f64::from(settings.rate.den().max(1));
+        let earlier = spec.time - 1.0 / fps.clamp(10.0, 240.0);
+        if spec.moving || spec.nearest || earlier < 0.0 || !sources.looks_back() {
+            return Ok(sources);
+        }
+        // Without it the frame is only not blurred.
+        Ok(match at(earlier) {
+            Ok(before) => sources.after(before),
+            Err(_) => sources,
+        })
     }
 
     /// Draws [`Monitor::frame_sources`] into a texture on the device this
@@ -263,6 +287,13 @@ impl Monitor {
             .as_ref()
             .ok_or_else(|| "the monitor has no GPU device".to_owned())?;
         let mut gpu = gpu.lock().map_err(|_| "compositor poisoned".to_owned())?;
+        if let Some(before) = sources.before() {
+            if before.needs_cpu() {
+                let _ = before.composite(&mut *gpu);
+            } else {
+                let _ = gpu.render_texture(before.plan());
+            }
+        }
         if sources.needs_cpu() {
             // A packaged transition, and nothing else in the way, is drawn
             // whole on the device with no round trip through memory.
@@ -380,13 +411,7 @@ impl Monitor {
         strict: bool,
     ) -> Result<(Vec<u8>, bool), String> {
         let plan = self.plan_for(clips, settings, spec);
-        let sources = concat_export::preview_sources_of(
-            &self.pool,
-            &plan,
-            spec.time,
-            spec.proxy,
-            spec.nearest,
-        )?;
+        let sources = self.sources_of(&plan, settings, spec)?;
         let exact = sources.exact();
         sources.pixels(strict).map(|pixels| (pixels, exact))
     }

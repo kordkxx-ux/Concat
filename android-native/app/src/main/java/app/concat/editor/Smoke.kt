@@ -99,7 +99,7 @@ object Smoke {
             }
             app.api.apply(path, Commands.setChain(clipId, "videoEffects", emptyList()))
             val place = JSONObject().put("x", 0.5).put("y", 0.4).put("size", 0.35)
-            val report = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "head_bump").put("clip", clipId).put("preset", "aggressive_mixtape").put("place", place)))
+            val report = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "head_bump").put("clip", clipId).put("preset", "aggressive_mixtape").put("place", place)).put(JSONObject().put("do", "motion_blur")))
             Log.i(TAG, "smoke: note: head bump: $report")
             val whole = app.api.get(path).clip(clipId)
             if (whole != null && whole.duration > 0.8) {
@@ -119,7 +119,7 @@ object Smoke {
      * takes the app down with it. The script takes a picture at each line.
      */
     private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+        for (tool in listOf("transform", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")

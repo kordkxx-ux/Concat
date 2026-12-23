@@ -519,7 +519,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val clips = if (!everywhere && chosen != null) listOf(chosen) else pictures(everywhere)
         if (clips.isEmpty() || links.isEmpty()) return say(t(R.string.phoneEditor_selectClipFirst))
         if (chosen == null && !everywhere) select(clips.first().id)
-        rechain(name, clips.map { it.id }) { clip -> clip.videoEffects.map { it.raw } + links.map { JSONObject(it.toString()) } }
+        rechain(name, clips.map { it.id }) { clip -> beforeBlur(clip.videoEffects.map { it.raw }, links.map { JSONObject(it.toString()) }) }
     }
 
     /**
@@ -737,7 +737,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** [id] put on with [params], over one of the same kind. */
     fun addEffect(id: String, name: String, params: Map<String, Double>, everywhere: Boolean) {
         rechain(name, pictures(everywhere).map { it.id }) { clip ->
-            clip.videoEffects.filter { it.id != id }.map { it.raw } + JSONObject().put("id", id).put("params", JSONObject(params)).put("enabled", true)
+            beforeBlur(clip.videoEffects.filter { it.id != id }.map { it.raw }, listOf(JSONObject().put("id", id).put("params", JSONObject(params)).put("enabled", true)))
         }
     }
 
@@ -1533,3 +1533,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         private const val SAVE_PAUSE_MS = 1500L
     }
 }
+
+/** [more] at the end of a chain, but before the motion blur, which has to see what they move. */
+private fun beforeBlur(held: List<JSONObject>, more: List<JSONObject>): List<JSONObject> =
+    if (held.lastOrNull()?.optString("id") == LIVE_BLUR && more.none { it.optString("id") == LIVE_BLUR }) held.dropLast(1) + more + held.last() else held + more

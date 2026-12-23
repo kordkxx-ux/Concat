@@ -4543,6 +4543,56 @@ mod tests {
             .filter(|(_, item)| matches!(&item.content, dm::Content::Title(_)))
             .count();
         assert_eq!(words, 5, "the question, three letters and the tag");
+        // Motion blur is on every shot after the drop, after what moves it,
+        // and no one comes in with an outline.
+        let blurred = shown
+            .iter()
+            .filter(|item| {
+                item.effects
+                    .iter()
+                    .filter_map(dm::Entry::known)
+                    .any(|one| one.package == "overflow.live-blur")
+            })
+            .count();
+        assert!(blurred > 3, "{blurred} blurred");
+        assert!(shown.iter().all(|item| {
+            item.effects
+                .iter()
+                .filter_map(dm::Entry::known)
+                .rev()
+                .skip(1)
+                .all(|one| one.package != "overflow.live-blur")
+        }));
+        let blur = run(
+            &mut api,
+            json!([
+                { "do": "motion_blur", "clips": [one], "amount": 80.0 },
+                { "do": "shake", "clip": one, "preset": "mixtape_hard" },
+                { "do": "motion_blur", "clips": [one], "amount": 40.0 },
+                { "do": "add_effect", "clip": one, "effect": "overflow.deep-glow" },
+                { "do": "motion_blur", "clips": [one], "amount": 900.0 }
+            ]),
+        );
+        assert_eq!(
+            blur.actions.iter().map(|one| one.ok).collect::<Vec<_>>(),
+            [true, true, true, true, false]
+        );
+        let chain: Vec<String> = clips(&api, &path)
+            .iter()
+            .find(|(id, _)| id.to_string() == one)
+            .map(|(_, item)| {
+                item.effects
+                    .iter()
+                    .filter_map(dm::Entry::known)
+                    .map(|one| one.package.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            chain.iter().position(|one| one == "overflow.live-blur"),
+            Some(chain.len() - 1),
+            "{chain:?}"
+        );
         // Again takes the last one's words and cuts off first.
         let again = run(
             &mut api,

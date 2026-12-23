@@ -198,6 +198,7 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             append("run_actions edits at once and tells you how it went: use it for exact work on particular clips - keys, places, an effect's knobs, shakes by name - and for head_bump and mixtape; then call edit with what is left, or with no actions, and say what you did. ")
             append("Mixtape, the team's first style, is one action: a question under pictures whose heads nod, the drop, then a new shot on every beat, each cut its own way, white every few beats. Before it, or a head_bump, call listen_to_song; before a head_bump on a video, find_heads. ")
             append("duplicate_over lays a copy of a clip on a layer over it, with cutout the character alone, so each can have effects of its own. cutout_in brings a clip's character in, cut out, over the clip before, and their background appears on the cut. face_zoom flies from one face into the next; call find_heads on both clips first. ")
+            append("Characters come in without an outline: ask for one only when the person did. motion_blur is real motion blur, after the shakes, on every clip or some; asked for motion blur or RSMB, use it. ")
             append("The mixtape shake is the effect overflow.mixtape-shake: hard steps as the shot lands, then still. ")
             append("A head_bump to the bass: preset bass_impact, or aggressive_mixtape with bass 80. ")
             append("Do not put the hardest effect on every beat: keep it for the drop and the strong ones. ")

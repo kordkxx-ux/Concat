@@ -562,7 +562,7 @@ pub enum Action {
         /// The clip before goes dark behind them, 0 to 100; 70 when left out.
         #[serde(default)]
         dark: Option<f64>,
-        /// A white line around them.
+        /// A white line around them; off unless it is asked for.
         #[serde(default)]
         outline: bool,
         /// Who: `person`, `object`, or `auto`.
@@ -578,6 +578,16 @@ pub enum Action {
         /// How long, 0.1 to 1.5; 0.36 when left out.
         #[serde(default)]
         seconds: Option<f64>,
+    },
+    /// Real motion blur on clips: what moves in the picture, and what their
+    /// shakes move, is smeared as far as it went.
+    MotionBlur {
+        /// The clips; every video and picture on the timeline when left out.
+        #[serde(default)]
+        clips: Option<Vec<String>>,
+        /// How much, 0 to 200; 60 when left out, 0 takes it off.
+        #[serde(default)]
+        amount: Option<f64>,
     },
     /// Words on the picture.
     AddText {
@@ -980,6 +990,21 @@ impl<'a> Run<'a> {
         ]))
     }
 
+    /// The motion blur of a clip, `amount` of it, last in its chain; none
+    /// for nothing.
+    pub(crate) fn blur(&mut self, id: ItemId, amount: f64) -> Result<(), ApiError> {
+        self.chain(id, |effects| {
+            effects.retain(|effect| effect.package != BLUR);
+            if amount > 0.0 {
+                effects.push(effect_of(
+                    BLUR,
+                    &BTreeMap::from([("amount".to_owned(), amount)]),
+                ));
+            }
+            Ok(())
+        })
+    }
+
     /// Words on the picture; the clip they are.
     pub(crate) fn words(
         &mut self,
@@ -1377,7 +1402,7 @@ impl<'a> Run<'a> {
                 check(effect, Kind::Effect, params)?;
                 let made = effect_of(effect, params);
                 self.chain(id, |effects| {
-                    let at = index.unwrap_or(effects.len()).min(effects.len());
+                    let at = index.unwrap_or(end_of(effects)).min(effects.len());
                     effects.insert(at, made);
                     Ok(())
                 })?;
@@ -1487,7 +1512,7 @@ impl<'a> Run<'a> {
                         .iter()
                         .position(|effect| shakes.contains(&effect.package.as_str()));
                     effects.retain(|effect| !shakes.contains(&effect.package.as_str()));
-                    let at = at.unwrap_or(effects.len()).min(effects.len());
+                    let at = at.unwrap_or(end_of(effects)).min(effects.len());
                     effects.insert(at, effect_of(preset.package(), &knobs));
                     Ok(())
                 })?;
@@ -1588,6 +1613,36 @@ impl<'a> Run<'a> {
                 let made = self.transition(FACE, start, long, &faces.unwrap_or_default())?;
                 Ok((vec![made], note))
             }
+            Action::MotionBlur { clips, amount } => {
+                let amount = amount.unwrap_or(60.0);
+                finite("amount", amount, 0.0, 200.0)?;
+                let ids: Vec<ItemId> = match clips {
+                    Some(clips) => {
+                        let mut ids = Vec::new();
+                        for clip in clips {
+                            let (id, item) = self.item(clip)?;
+                            if !crate::beats::is_picture(&self.document, item) {
+                                return Err(ApiError::invalid(format!(
+                                    "{clip} is neither a video nor a picture"
+                                )));
+                            }
+                            ids.push(id);
+                        }
+                        ids
+                    }
+                    None => self
+                        .document
+                        .items
+                        .iter()
+                        .filter(|(_, item)| crate::beats::is_picture(&self.document, item))
+                        .map(|(id, _)| id)
+                        .collect(),
+                };
+                for id in ids {
+                    self.blur(id, amount)?;
+                }
+                none
+            }
             Action::AddText {
                 text,
                 start,
@@ -1614,6 +1669,15 @@ impl<'a> Run<'a> {
     }
 }
 
+/// The motion blur, which goes after whatever moves the picture.
+pub(crate) const BLUR: &str = "overflow.live-blur";
+/// Where a new effect goes: last, but before the motion blur.
+fn end_of(effects: &[dm::Effect]) -> usize {
+    match effects.last() {
+        Some(last) if last.package == BLUR => effects.len() - 1,
+        _ => effects.len(),
+    }
+}
 /// The zoom from face to face.
 pub(crate) const FACE: &str = "overflow.face-zoom";
 /// The shake the named ones are of.

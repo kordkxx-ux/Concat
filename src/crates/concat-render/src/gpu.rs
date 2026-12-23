@@ -1236,6 +1236,57 @@ fn work_format(adapter: &wgpu::Adapter) -> wgpu::TextureFormat {
     }
 }
 
+/// Whose a kept picture is: the pass, the clip's start on the timeline, the
+/// picture's size, and which of several alike in one frame.
+type KeptKey = (String, u32, (u32, u32), u32);
+
+/// What a kept pass (`Stage::kept`) drew for the last two frames of a clip:
+/// two, so a frame drawn again - a knob moved while paused - still looks
+/// back at the one before it and not at itself.
+#[derive(Default)]
+struct Kept {
+    last: Option<(f32, wgpu::TextureView)>,
+    before: Option<(f32, wgpu::TextureView)>,
+    /// The composite that used it last.
+    drawn: u64,
+}
+
+/// A frame further back than this is no neighbour of the one drawn.
+const KEPT_REACH: f32 = 0.13;
+/// Composites a kept picture nobody asks for is held.
+const KEPT_FOR: u64 = 90;
+
+impl Kept {
+    /// The picture to look back at from `time`, and how long ago it was.
+    fn neighbour(&self, time: f32) -> Option<(f32, wgpu::TextureView)> {
+        [&self.last, &self.before]
+            .into_iter()
+            .flatten()
+            .map(|(at, view)| (time - at, view))
+            .find(|(gap, _)| *gap > 1e-4)
+            .filter(|(gap, _)| *gap <= KEPT_REACH)
+            .map(|(gap, view)| (gap, view.clone()))
+    }
+
+    /// The picture to draw `time`'s into, one held already where it can be.
+    fn slot(&mut self, time: f32, make: impl FnOnce() -> wgpu::TextureView) -> wgpu::TextureView {
+        match self.last.take() {
+            // The same frame again.
+            Some((at, view)) if (time - at).abs() <= 1e-4 => {
+                self.last = Some((at, view.clone()));
+                view
+            }
+            last => {
+                let spare = self.before.take();
+                self.before = last;
+                let view = spare.map_or_else(make, |(_, view)| view);
+                self.last = Some((time, view.clone()));
+                view
+            }
+        }
+    }
+}
+
 /// One rung of the adapters a compositor is opened on: a set of APIs, and
 /// whether it is the software adapter among them or the hardware.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1317,6 +1368,11 @@ pub struct WgpuCompositor {
     /// What a pass binds in place of a picture not drawn yet - its own
     /// among them: one transparent pixel.
     blank: wgpu::TextureView,
+    /// What the kept passes drew for frames already shown; see [`Kept`].
+    kept: HashMap<KeptKey, Kept>,
+    /// How many times each kept pass came up in this frame so far, so that
+    /// two layers alike keep a picture each.
+    kept_seen: HashMap<KeptKey, u32>,
     /// Uploaded tables by their id, the identity among them; see `lut_group`.
     luts: HashMap<u64, wgpu::BindGroup>,
     /// The composite each cached LUT was last used in; see [`LUT_CACHE`].
@@ -2295,6 +2351,8 @@ impl WgpuCompositor {
             transition_layout,
             pictures_layouts: HashMap::new(),
             blank,
+            kept: HashMap::new(),
+            kept_seen: HashMap::new(),
             luts: HashMap::new(),
             luts_drawn: HashMap::new(),
             reveals: HashMap::new(),
@@ -2558,6 +2616,10 @@ impl WgpuCompositor {
         self.see_through = plan.see_through();
         self.used.values_mut().for_each(|used| *used = 0);
         self.composites += 1;
+        self.kept_seen.clear();
+        let now = self.composites;
+        self.kept
+            .retain(|_, kept| now.saturating_sub(kept.drawn) < KEPT_FOR);
         let (width, height) = (plan.width, plan.height);
         let seconds = plan.seconds();
         let mut treatments: Vec<&PlannedTreatment> = plan.treatments.iter().collect();
@@ -4427,6 +4489,55 @@ impl WgpuCompositor {
                 (size, index)
             })
             .collect();
+        // The frame before, for the pass that is kept; and where this one's
+        // goes, drawn last so that everything else reads the old one.
+        let mut gap = 0.0;
+        let mut looked: HashMap<usize, (Option<wgpu::TextureView>, wgpu::TextureView)> =
+            HashMap::new();
+        for (at, stage) in pass
+            .stages
+            .iter()
+            .enumerate()
+            .filter(|(_, stage)| stage.kept)
+        {
+            let size = stage.size(width, height);
+            let mut key: KeptKey = (
+                format!("{}#{at}", pass.key),
+                (time - clip_time).to_bits(),
+                size,
+                0,
+            );
+            let seen = self.kept_seen.entry(key.clone()).or_insert(0);
+            key.3 = *seen;
+            *seen += 1;
+            let (device, format) = (&self.device, self.work);
+            let kept = self.kept.entry(key).or_default();
+            kept.drawn = self.composites;
+            let before = kept.neighbour(time);
+            if let Some((since, _)) = &before {
+                gap = *since;
+            }
+            let into = kept.slot(time, || {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some("concat kept picture"),
+                        size: wgpu::Extent3d {
+                            width: size.0,
+                            height: size.1,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        view_formats: &[],
+                    })
+                    .create_view(&wgpu::TextureViewDescriptor::default())
+            });
+            looked.insert(at, (before.map(|(_, view)| view), into));
+        }
         let shader = &self.shaders[&pass.key];
         // Every pass of the package reads the same frame block: the layer's
         // size - what a knob in pixels is measured against - whatever the
@@ -4437,7 +4548,7 @@ impl WgpuCompositor {
             time,
             pass.intensity,
             clip_time,
-            0.0,
+            gap,
         ];
         let frame_bytes: Vec<u8> = frame_block.iter().flat_map(|v| v.to_le_bytes()).collect();
         self.queue.write_buffer(&shader.frame, 0, &frame_bytes);
@@ -4462,37 +4573,47 @@ impl WgpuCompositor {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("concat passes"),
             });
-        for stage in 0..=pictures.len() {
-            let entries: Vec<wgpu::BindGroupEntry> =
-                [
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&layer_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ]
-                .into_iter()
-                .chain(picture_views.iter().enumerate().map(|(picture, view)| {
-                    wgpu::BindGroupEntry {
-                        binding: 2 + picture as u32,
-                        resource: wgpu::BindingResource::TextureView(if picture < stage {
-                            view
-                        } else {
-                            &self.blank
-                        }),
-                    }
-                }))
-                .collect();
+        let last = pictures.len();
+        let order = (0..=last)
+            .filter(|stage| !looked.contains_key(stage))
+            .chain((0..last).filter(|stage| looked.contains_key(stage)));
+        for stage in order {
+            let entries: Vec<wgpu::BindGroupEntry> = [
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&layer_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ]
+            .into_iter()
+            .chain(picture_views.iter().enumerate().map(|(picture, view)| {
+                wgpu::BindGroupEntry {
+                    binding: 2 + picture as u32,
+                    resource: wgpu::BindingResource::TextureView(match looked.get(&picture) {
+                        // Never the one it is drawing into.
+                        _ if looked.contains_key(&stage) => &self.blank,
+                        Some((before, _)) => before.as_ref().unwrap_or(&self.blank),
+                        None if picture < stage => view,
+                        None => &self.blank,
+                    }),
+                }
+            }))
+            .collect();
             let inputs = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("concat pass pictures"),
                 layout,
                 entries: &entries,
             });
             let (pipeline, view) = match shader.stages.get(stage) {
-                Some(pipeline) => (pipeline, &picture_views[stage]),
+                Some(pipeline) => (
+                    pipeline,
+                    looked
+                        .get(&stage)
+                        .map_or(&picture_views[stage], |(_, into)| into),
+                ),
                 None => (&shader.pipeline, &into_view),
             };
             let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

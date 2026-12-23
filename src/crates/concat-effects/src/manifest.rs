@@ -471,6 +471,12 @@ pub struct Pass {
     /// of two from 1 to [`MAX_SHRINK`]. Absent is the layer's own size.
     #[serde(default)]
     pub shrink: Option<[String; 2]>,
+    /// The picture is kept for the clip's next frame: `<target>_at(uv)` is
+    /// what this pass drew the frame before, and `frame.gap` how many
+    /// seconds ago that was. The pass itself is drawn last and reads the
+    /// layer alone.
+    #[serde(default)]
+    pub kept: bool,
 }
 
 /// The most passes a package may draw before `effect`: each is a picture

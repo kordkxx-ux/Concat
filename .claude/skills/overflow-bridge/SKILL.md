@@ -24,3 +24,9 @@ description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape st
 - `mixtape.rs`. Its numbers are measured from thirteen reference edits: candidates 2 beats each, the answer 4, one shot a beat after the drop, white every 4 beats, the lead-in cuts landing at 80% of their length (`landing()`), white half gone in about 0.13 s.
 - One transition at a time, never the same twice running. A new transition that shows the next shot before its cut needs its share in `landing()`.
 - The references themselves stay out of the repository.
+
+## Motion blur and outlines
+
+- `motion_blur` puts `overflow.live-blur` last in a clip's chain, and `end_of` keeps it last when effects come after. It reads the frame before (`kept = true` on a package's pass): the engine keeps that picture per effect, frames played or exported in order need nothing, a frame drawn alone gets the one before drawn first (`PreviewSources::after`).
+- It finds one move for the whole picture first (shift, turn, zoom), then what differs from it. A cut inside a file is told by how much is left unexplained and is not blurred. Known weak spot: repeating patterns under a hard shake.
+- Characters come in without an outline. `outline: true` only when the person asked.

@@ -72,6 +72,10 @@ struct Frame {
     /// stack, a synthesized ground - carry zero here always, which reads
     /// as "just started" forever; a look that only loops is unaffected.
     clip_time: f32,
+    /// Seconds between this frame and the one a kept pass's picture is of;
+    /// zero when there is none to look back at - the clip's first frame, or
+    /// the first after a jump. See `Pass::kept`.
+    gap: f32,
 }
 
 @group(0) @binding(0) var source: texture_2d<f32>;
@@ -1308,6 +1312,7 @@ fn calls(block: &naga::Block, into: &mut Vec<naga::Handle<naga::Function>>) {
 struct StageRule {
     entry: String,
     shrink: [Expr; 2],
+    kept: bool,
 }
 
 impl StageRule {
@@ -1346,6 +1351,7 @@ impl StageRule {
                 Ok(StageRule {
                     entry: format!("fs_{}", pass.target),
                     shrink: [parse(across)?, parse(down)?],
+                    kept: pass.kept,
                 })
             })
             .collect::<Result<Vec<StageRule>, String>>()?;
@@ -1384,6 +1390,7 @@ impl StageRule {
                 .shrink
                 .each_ref()
                 .map(|expr| shrink_of(expr, values).unwrap_or(1)),
+            kept: self.kept,
         }
     }
 }

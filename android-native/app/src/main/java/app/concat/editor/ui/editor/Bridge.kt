@@ -29,6 +29,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Motion blur that follows what moved: `overflow.live-blur`. */
+const val LIVE_BLUR = "overflow.live-blur"
+
 /** The effect that nods a head: `overflow.head-bump`. */
 const val HEAD_BUMP = "overflow.head-bump"
 
@@ -194,6 +197,14 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
         val failed = errorsOf(editor.bridge(JSONArray().put(action))).firstOrNull()
         if (failed != null) throw IOException(if ("nobody to come in over" in failed) t(R.string.phoneCutout_needsBefore) else failed)
         t(R.string.phoneCutout_inDone)
+    }
+
+    /** Motion blur on [clips], [amount] of it; none for nothing. */
+    fun motionBlur(editor: EditorViewModel, clips: List<Clip>, amount: Double) = run {
+        if (clips.isEmpty()) throw IOException(t(R.string.phoneCatalogue_selectToApply))
+        val action = JSONObject().put("do", "motion_blur").put("clips", JSONArray(clips.map { it.id })).put("amount", amount)
+        errorsOf(editor.bridge(JSONArray().put(action))).firstOrNull()?.let { throw IOException(it) }
+        null
     }
 
     /** Into the last clip's face and out of this one's. */

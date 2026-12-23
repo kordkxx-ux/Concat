@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ApiError;
 use crate::beats::{self, Roll, Slot, known_song, source_of, tick};
-use crate::bridge::{ComesFrom, FACE, Run, TextLook, effect_of};
+use crate::bridge::{BLUR, ComesFrom, FACE, Run, TextLook, effect_of};
 use crate::heads::{BUMP, BumpPreset};
 use crate::message::{BeatPlan, BumpAsk};
 use crate::wire;
@@ -110,6 +110,8 @@ pub struct Mixtape {
     pub cutouts: bool,
     /// The dark, cold, washed look over what is after the drop.
     pub dark_look: bool,
+    /// Motion blur after the drop, 0 to 200; 55 when left out, 0 for none.
+    pub motion_blur: Option<f64>,
     /// Another number, another choice of moments and cuts.
     pub shuffle: u32,
 }
@@ -261,6 +263,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
     };
     range("length", ask.length, 4.0, 600.0)?;
     range("intensity", ask.intensity, 0.0, 100.0)?;
+    range("motion_blur", ask.motion_blur, 0.0, 200.0)?;
     let every = ask.flash_every.unwrap_or(4) as usize;
     if every == 1 || every > 16 {
         return Err(ApiError::invalid("flash_every is 0, or 2 to 16"));
@@ -520,7 +523,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             .cloned()
             .ok_or_else(|| ApiError::failed("a piece is gone"))?;
         run.chain(id, |effects| {
-            effects.retain(|effect| ![BUMP, HIT, OLD_HIT].contains(&effect.package.as_str()));
+            effects.retain(|effect| ![BUMP, HIT, OLD_HIT, BLUR].contains(&effect.package.as_str()));
             Ok(())
         })?;
         if beats::untouched(&item) {
@@ -569,6 +572,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             }
             Ok(())
         })?;
+        run.blur(id, ask.motion_blur.unwrap_or(55.0))?;
         let white = start == falls || (every > 0 && count.is_multiple_of(every));
         // Now and then somebody walks into it before it is there.
         if ask.cutouts && !white && index > 0 && count % 4 == 2 {
@@ -585,7 +589,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
                 && lead >= 0.15
                 // Somebody has to be there, and large enough to be seen.
                 && crate::heads::on_frame(run.dirs, &run.document, &item, time * 0.2).is_some_and(|head| head.2 > 0.2)
-                && let Ok(copy) = run.cutout_in(id, lead, from, 80.0, true, wire::Subject::Person)
+                && let Ok(copy) = run.cutout_in(id, lead, from, 80.0, false, wire::Subject::Person)
             {
                 named(run, copy)?;
                 count += 1;

@@ -64,11 +64,11 @@ fun CutoutPanel(editor: EditorViewModel, bridge: BridgeViewModel, onClose: () ->
     val library = Library.of(LocalContext.current)
     val clip = ui.view?.clip(ui.selected)
     var subject by rememberSaveable { mutableStateOf("person") }
-    var look by rememberSaveable { mutableStateOf<String?>("cutout-white-outline") }
+    var look by rememberSaveable { mutableStateOf<String?>(null) }
     var behind by rememberSaveable { mutableStateOf("none") }
     var everywhere by rememberSaveable { mutableStateOf(false) }
     var side by rememberSaveable { mutableStateOf("below") }
-    var outline by rememberSaveable { mutableStateOf(true) }
+    var outline by rememberSaveable { mutableStateOf(false) }
     val bridging by bridge.ui.collectAsStateWithLifecycle()
     val cutting = ui.cutting
     ReelClock()

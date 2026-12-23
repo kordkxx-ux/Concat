@@ -3434,9 +3434,39 @@ pub struct PreviewSources {
     treatments: Vec<Treatment>,
     transitions: Vec<TransitionSpan>,
     exact: bool,
+    /// The frame before, for one drawn on its own whose effects look back;
+    /// see [`PreviewSources::looks_back`].
+    before: Option<Box<PreviewSources>>,
 }
 
 impl PreviewSources {
+    /// Whether an effect in the frame reads the frame before it. Played
+    /// and exported frames follow one another; one drawn alone needs
+    /// [`PreviewSources::after`].
+    pub fn looks_back(&self) -> bool {
+        self.plan
+            .layers
+            .iter()
+            .flat_map(|layer| &layer.effects)
+            .chain(self.plan.treatments.iter().flat_map(|one| &one.effects))
+            .any(ShaderPass::looks_back)
+            || live_treatments(&self.treatments, self.plan.time)
+                .iter()
+                .flat_map(|one| &one.effects)
+                .any(ShaderPass::looks_back)
+    }
+
+    /// The same frame, `before` drawn first wherever it is drawn.
+    pub fn after(mut self, before: PreviewSources) -> PreviewSources {
+        self.before = Some(Box::new(before));
+        self
+    }
+
+    /// The frame to draw first, if one was given.
+    pub fn before(&self) -> Option<&PreviewSources> {
+        self.before.as_deref()
+    }
+
     /// Whether every picture in the frame is the one at its instant, and
     /// not the nearest one at hand a scrub was shown instead; see
     /// [`preview_sources_of`].
@@ -3469,6 +3499,9 @@ impl PreviewSources {
 
     /// The frame, treatments and transitions included, drawn with `compositor`.
     pub fn composite(&self, compositor: &mut dyn Compositor) -> Frame {
+        if let Some(before) = &self.before {
+            let _ = before.composite(compositor);
+        }
         composite_treated(compositor, &self.plan, &self.treatments, &self.transitions)
     }
 
@@ -3683,6 +3716,7 @@ pub fn preview_sources_of(
         treatments: treatments.clone(),
         transitions: transitions.clone(),
         exact,
+        before: None,
     })
 }
 

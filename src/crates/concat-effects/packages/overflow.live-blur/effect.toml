@@ -1,0 +1,89 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.live-blur"
+name = "Live Motion Blur"
+kind = "effect"
+category = "Blur"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Real motion blur: it follows how each part of the picture moved since the last frame and smears that part alone, as far as it went. Put it last, after the shakes, and it blurs them too."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 200
+step = 1
+default = 60
+
+[[param]]
+key = "longest"
+label = "Longest Smear"
+unit = "%"
+min = 1
+max = 40
+step = 1
+default = 16
+
+[[param]]
+key = "sure"
+label = "Sensitivity"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "least"
+label = "Leave Still"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 15
+
+[wgsl]
+entry = "effect.wgsl"
+
+[[wgsl.pass]]
+target = "past"
+shrink = ["4", "4"]
+kept = true
+
+[[wgsl.pass]]
+target = "fine"
+shrink = ["4", "4"]
+
+[[wgsl.pass]]
+target = "mid"
+shrink = ["16", "16"]
+
+[[wgsl.pass]]
+target = "coarse"
+shrink = ["32", "32"]
+
+[[wgsl.pass]]
+target = "far_move"
+shrink = ["32", "32"]
+
+[[wgsl.pass]]
+target = "mid_move"
+shrink = ["16", "16"]
+
+[[wgsl.pass]]
+target = "near_move"
+shrink = ["8", "8"]
+
+[[wgsl.pass]]
+target = "most"
+shrink = ["32", "32"]
+
+[card]
+moment = 0.4
