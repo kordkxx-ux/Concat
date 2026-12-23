@@ -705,6 +705,14 @@ impl TextLook {
     }
 }
 
+/// Who is in a stretch of a file, and its shots, as the store has them.
+struct Looked {
+    file: String,
+    span: (f64, f64),
+    people: People,
+    shots: Shots,
+}
+
 /// The edit as it goes: the document so far and the commands that made it.
 pub(crate) struct Run<'a> {
     pub(crate) dirs: &'a AppDirs,
@@ -1214,7 +1222,7 @@ impl<'a> Run<'a> {
             ));
         }
         // An edit's pieces are mostly of a few files: each is read once.
-        let mut known: Vec<(String, (f64, f64), (People, Shots))> = Vec::new();
+        let mut known: Vec<Looked> = Vec::new();
         let mut framed = Vec::new();
         for id in upright {
             let Some((file, _, span)) = self
@@ -1227,21 +1235,30 @@ impl<'a> Run<'a> {
             };
             let at = match known
                 .iter()
-                .position(|(path, seen, _)| *path == file && *seen == span)
+                .position(|looked| looked.file == file && looked.span == span)
             {
                 Some(at) => at,
                 None => {
-                    let found = People::known_with_shots(self.dirs, Path::new(&file), span)
-                        .ok_or_else(|| {
-                            ApiError::invalid(format!(
-                                "nobody has looked for people in {id} yet: clips.heads on it first"
-                            ))
-                        })?;
-                    known.push((file, span, found));
+                    let (people, shots) = People::known_with_shots(
+                        self.dirs,
+                        Path::new(&file),
+                        span,
+                    )
+                    .ok_or_else(|| {
+                        ApiError::invalid(format!(
+                            "nobody has looked for people in {id} yet: clips.heads on it first"
+                        ))
+                    })?;
+                    known.push(Looked {
+                        file,
+                        span,
+                        people,
+                        shots,
+                    });
                     known.len() - 1
                 }
             };
-            let (people, shots) = &known[at].2;
+            let Looked { people, shots, .. } = &known[at];
             if let Some(command) = reframe::command(&self.document, id, shots, people) {
                 self.put(command)?;
                 framed.push(id);
