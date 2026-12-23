@@ -20,6 +20,7 @@ description: Add or fix an OverFlow effect, transition or filter package: effect
 ## Rules
 - Write it yourself. No code from other people's plug-ins.
 - Light past white has to survive, unless the look redraws the picture in inks of its own; those are listed by name in `every_look_carries_a_highlight_past_white`.
+- One way out of anything with a loop, and out of any function called in one: set a value and return it at the end. An early `return` there has taken the device down on Windows' software renderer (Edit Shake, Live Motion Blur, Halation), and Linux never shows it.
 - Never clamp a result below zero into view: `max(1.0 - c, 0.0)`.
 
 ## Tests
