@@ -93,6 +93,7 @@ import app.concat.editor.ui.editor.STYLES
 import app.concat.editor.ui.editor.StyleStore
 import app.concat.editor.ui.editor.orderedTools
 import app.concat.editor.ui.projects.Aspect
+import app.concat.editor.ui.storage.StoragePage
 import app.concat.editor.ui.theme.COLOUR_THEMES
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -133,6 +134,7 @@ private enum class Page(val title: Int, val icon: ImageVector) {
     Tools(R.string.phoneSettings_tools, ConcatIcons.Rows),
     Export(R.string.common_export, ConcatIcons.Export),
     Models(R.string.phoneSettings_models, ConcatIcons.Mic),
+    Storage(R.string.phoneStorage_title, ConcatIcons.Folder),
     About(R.string.settings_about, ConcatIcons.Info),
 }
 
@@ -166,7 +168,7 @@ fun SettingsScreen(onBack: () -> Unit, start: String? = null, model: SettingsVie
                 Page.Root -> {
                     item {
                         Group {
-                            for ((i, one) in listOf(Page.Ai, Page.Look, Page.Editing, Page.Tools, Page.Export, Page.Models, Page.About).withIndex()) {
+                            for ((i, one) in listOf(Page.Ai, Page.Look, Page.Editing, Page.Tools, Page.Export, Page.Models, Page.Storage, Page.About).withIndex()) {
                                 if (i > 0) Rule()
                                 PageRow(one.icon, stringResource(one.title), summary(one, accounts)) { page = one }
                             }
@@ -196,6 +198,7 @@ fun SettingsScreen(onBack: () -> Unit, start: String? = null, model: SettingsVie
                     }
                     if (!models.loaded) item { Text(stringResource(R.string.phoneCommon_loading), color = Palette.muted, fontSize = 12.sp) }
                 }
+                Page.Storage -> item { StoragePage() }
                 Page.About -> item { AboutPage(model) }
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -232,6 +235,7 @@ private fun summary(page: Page, accounts: Accounts): String = when (page) {
     Page.Tools -> stringResource(R.string.phoneSettings_toolsNote)
     Page.Export -> LocalContext.current.concat.exports.lastChoice.let { choice -> "${EXPORT_SIDES.firstOrNull { it.first == choice.shortSide }?.second ?: choice.shortSide}, ${choice.fps?.let { "$it fps" } ?: stringResource(R.string.export_asTheTimeline)}" }
     Page.Models -> stringResource(R.string.phoneSettings_modelsNote)
+    Page.Storage -> stringResource(R.string.phoneStorage_note)
     else -> "OverFlow ${BuildConfig.VERSION_NAME}"
 }
 

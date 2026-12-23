@@ -64,7 +64,7 @@ val EXPORT_RATES = listOf(24, 25, 30, 50, 60)
 sealed interface ExportState {
     data object Idle : ExportState
     data class Running(val job: String, val title: String, val stage: String, val fraction: Float) : ExportState
-    data class Done(val title: String, val file: File, val published: Uri?, val note: String?) : ExportState
+    data class Done(val title: String, val file: File, val bytes: Long, val published: Uri?, val note: String?) : ExportState
     data class Failed(val title: String, val message: String, val cancelled: Boolean) : ExportState
 }
 
@@ -80,6 +80,9 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
 
     /** Events for a job whose `export.run` reply has not come back yet. */
     private val early = HashMap<String, ApiEvent>()
+
+    /** The file the running export writes. */
+    @Volatile private var rendering: File? = null
 
     init {
         scope.launch { api.events.collect { handle(it) } }
@@ -101,8 +104,11 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
             )
             is ApiEvent.Analysing -> _state.value = running.copy(stage = event.what, fraction = event.fraction.toFloat())
             is ApiEvent.Done -> finish(running.title, File(event.output))
-            is ApiEvent.Failed -> _state.value =
-                ExportState.Failed(running.title, event.message, cancelled = event.code == "cancelled")
+            is ApiEvent.Failed -> {
+                // What was written of it is no video.
+                rendering?.delete()
+                _state.value = ExportState.Failed(running.title, event.message, cancelled = event.code == "cancelled")
+            }
         }
     }
 
@@ -125,12 +131,13 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         if (_state.value is ExportState.Running) return Result.failure(IllegalStateException(context.getString(R.string.phoneExport_alreadyRunning)))
         val (w, h) = sized(width, height, choice.shortSide)
         lastChoice = choice
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val dir = folder.apply { mkdirs() }
         val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "OverFlow" }
         val output = File(dir, "$safe-${System.currentTimeMillis()}.mp4")
         return try {
             val job = api.exportRun(path, output.absolutePath, w, h, choice.quality.crf, choice.quality.preset, choice.fps)
             val caught = synchronized(this) {
+                rendering = output
                 _state.value = ExportState.Running(job, title, "starting", 0f)
                 early.remove(job)
             }
@@ -160,15 +167,17 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
 
     private fun finish(title: String, file: File) {
         scope.launch {
+            val bytes = file.length()
             val (uri, note) = withContext(Dispatchers.IO) {
                 try {
-                    publish(file, title) to null
+                    // The gallery has it whole: the app's own copy would only take the room twice.
+                    publish(file, title).also { file.delete() } to null
                 } catch (error: Exception) {
                     Log.w(TAG, "could not publish ${file.name}", error)
                     null to context.getString(R.string.phoneExport_savedInAppOnly, error.message)
                 }
             }
-            _state.value = ExportState.Done(title, file, uri, note)
+            _state.value = ExportState.Done(title, file, bytes, uri, note)
         }
     }
 
@@ -198,8 +207,9 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         }
         val uri = resolver.insert(collection, values) ?: error("the media store made no entry")
         try {
-            resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }
+            val copied = resolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }
                 ?: error("the media store would not open the entry")
+            check(copied > 0 && copied == file.length()) { "only $copied of ${file.length()} bytes were copied" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
             }
@@ -208,6 +218,20 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
             throw error
         }
         return uri
+    }
+
+    private val folder get() = File(context.cacheDir, "exports")
+
+    /**
+     * Finished videos still in the app: the ones that would not go to the
+     * gallery, and the copies builds before this one left behind.
+     */
+    fun kept(): List<File> = if (_state.value is ExportState.Running) emptyList() else folder.listFiles().orEmpty().filter { it.isFile }
+
+    /** Deletes those of [files] that are [kept], but not one the export sheet is still showing. */
+    fun forget(files: Collection<File>) = synchronized(this) {
+        val shown = (_state.value as? ExportState.Done)?.takeIf { it.published == null }?.file
+        kept().filter { it in files && it != shown }.forEach { it.delete() }
     }
 
     /** The share sheet for a finished export: its gallery entry, or the app's own copy. */
