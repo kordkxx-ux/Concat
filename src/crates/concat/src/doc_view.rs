@@ -1437,6 +1437,16 @@ pub fn engine_blend(blend: &Blend) -> concat_core::Blend {
         Blend::Add => Engine::Add,
         Blend::Lighten => Engine::Lighten,
         Blend::Darken => Engine::Darken,
+        Blend::Overlay => Engine::Overlay,
+        Blend::SoftLight => Engine::SoftLight,
+        Blend::HardLight => Engine::HardLight,
+        Blend::ColorDodge => Engine::ColorDodge,
+        Blend::ColorBurn => Engine::ColorBurn,
+        Blend::Difference => Engine::Difference,
+        Blend::Exclusion => Engine::Exclusion,
+        Blend::Subtract => Engine::Subtract,
+        Blend::Color => Engine::Color,
+        Blend::Luminosity => Engine::Luminosity,
     }
 }
 
@@ -1450,6 +1460,16 @@ pub fn doc_blend(blend: concat_core::Blend) -> Blend {
         Engine::Add => Blend::Add,
         Engine::Lighten => Blend::Lighten,
         Engine::Darken => Blend::Darken,
+        Engine::Overlay => Blend::Overlay,
+        Engine::SoftLight => Blend::SoftLight,
+        Engine::HardLight => Blend::HardLight,
+        Engine::ColorDodge => Blend::ColorDodge,
+        Engine::ColorBurn => Blend::ColorBurn,
+        Engine::Difference => Blend::Difference,
+        Engine::Exclusion => Blend::Exclusion,
+        Engine::Subtract => Blend::Subtract,
+        Engine::Color => Blend::Color,
+        Engine::Luminosity => Blend::Luminosity,
     }
 }
 
