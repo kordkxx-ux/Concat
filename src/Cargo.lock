@@ -1301,6 +1301,7 @@ dependencies = [
  "concat-speech",
  "concat-vision",
  "log",
+ "realfft",
  "serde",
  "serde_json",
 ]

@@ -342,6 +342,35 @@ pub enum Request {
         #[serde(default)]
         watch: bool,
     },
+    /// Hears where the kick and the snare are in a clip's sound and how loud
+    /// its low end, middle and top are, as a job, ending in
+    /// [`Event::HitsDone`] or [`Event::HitsFailed`]. Nothing is changed, and
+    /// what was heard is kept with the file: [`Request::EffectsReact`] ties
+    /// an effect to it.
+    #[serde(rename = "hits.find")]
+    HitsFind {
+        /// The project folder.
+        path: String,
+        /// The clip whose sound is heard: a song, or a video with one.
+        clip_id: String,
+    },
+    /// Makes one knob of a clip's effect follow the sound over it, by keys
+    /// that can then be moved by hand; those there before go. The sound has
+    /// to have been heard with [`Request::HitsFind`]. `edit.apply` with
+    /// `clearEffectKeys` takes them off.
+    #[serde(rename = "effects.react")]
+    EffectsReact {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// The effect's place in the clip's chain, 0 the first.
+        entry: usize,
+        /// The knob.
+        key: String,
+        /// To what, and how.
+        react: ReactAsk,
+    },
     /// Makes a filter of a grading tool's `.cube` table, kept with the
     /// person's own and there from now on; one of the same name is
     /// replaced. The filters come back, the new one among them.
@@ -1031,7 +1060,8 @@ pub enum LookTool {
     GetClipProperties,
     /// One clip's keyframes, by property, in the timeline's seconds.
     GetClipKeyframes,
-    /// A song clip's beats, tempo and drop, in the timeline's seconds.
+    /// A song clip's beats, tempo and drop, in the timeline's seconds; and
+    /// its kicks and snares, once `hits.find` has heard them.
     GetAudioBeatMap,
     /// Where the footage of a clip already changes shot.
     GetSceneAnalysis,
@@ -1151,6 +1181,77 @@ pub struct BumpAsk {
     pub free: bool,
     /// The effect's knobs over the preset's.
     pub params: std::collections::BTreeMap<String, f64>,
+}
+
+/// What in a sound a knob follows.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundPart {
+    /// Every kick, a jump each.
+    #[default]
+    Kick,
+    /// Every snare or clap, a jump each.
+    Snare,
+    /// How loud the low end is: the bass and the kick.
+    Low,
+    /// How loud the middle is: voices and most instruments.
+    Mid,
+    /// How loud the top is: cymbals and hiss.
+    High,
+}
+
+/// How a knob follows a sound.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReactAsk {
+    /// What it follows; the kick when left out.
+    pub part: SoundPart,
+    /// How far it goes from `from` to `to`, 0 to 100; 70 when left out.
+    pub strength: Option<f64>,
+    /// Hits and loudness under this do nothing, 0 to 100 of the sound's own
+    /// hardest; 15 when left out.
+    pub threshold: Option<f64>,
+    /// Seconds it takes to get there, 0 to 5; 0, when left out, is there as
+    /// the hit is heard.
+    pub attack: Option<f64>,
+    /// Seconds it takes to come back, 0 to 10; 0.3 when left out.
+    pub release: Option<f64>,
+    /// The knob's value while nothing sounds; its own when left out.
+    pub from: Option<f64>,
+    /// The knob's value at full strength; the further end of its range when
+    /// left out.
+    pub to: Option<f64>,
+    /// The clip whose sound is followed; the one heard over this clip when
+    /// left out, a song before a video.
+    pub song: Option<String>,
+}
+
+/// One hit of a drum in a file.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HitInfo {
+    /// Seconds into the file.
+    pub time: f64,
+    /// How hard, 0 to 1 against the sound's own hardest.
+    pub force: f64,
+}
+
+/// How loud the parts of a sound are, to draw.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundLevels {
+    /// Levels a second.
+    pub rate: f64,
+    /// The low end, 0 to 255 against its own loudest, from the file's start.
+    pub low: Vec<u8>,
+    /// The middle, the same.
+    pub mid: Vec<u8>,
+    /// The top, the same.
+    pub high: Vec<u8>,
 }
 
 /// How [`Request::BridgeRun`] went.
@@ -1844,6 +1945,22 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         drop: Option<f64>,
     },
+    /// A sound's drums and bands were heard. The job is over.
+    #[serde(rename = "hits.done")]
+    HitsDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip that was heard.
+        clip_id: String,
+        /// Every kick of its file, in order.
+        kicks: Vec<HitInfo>,
+        /// Every snare or clap, in order.
+        snares: Vec<HitInfo>,
+        /// How loud each part is, moment by moment.
+        levels: SoundLevels,
+    },
     /// Every mask the timeline's cutouts need is found. The job is over.
     #[serde(rename = "cutout.done")]
     CutoutDone {
@@ -1981,6 +2098,26 @@ pub enum Event {
     /// A sound's beats could not be heard. The job is over.
     #[serde(rename = "beats.failed")]
     BeatsFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
+    /// The listening for drums moved on.
+    #[serde(rename = "hits.progress")]
+    HitsProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How far along, `0..=1`.
+        fraction: f32,
+    },
+    /// A sound's drums could not be heard. The job is over.
+    #[serde(rename = "hits.failed")]
+    HitsFailed {
         /// The job.
         job: String,
         /// The project folder.
@@ -2128,6 +2265,9 @@ impl Event {
             | Event::CaptionsFailed { job, .. }
             | Event::BeatsDone { job, .. }
             | Event::BeatsProgress { job, .. }
+            | Event::HitsDone { job, .. }
+            | Event::HitsProgress { job, .. }
+            | Event::HitsFailed { job, .. }
             | Event::SmoothProgress { job, .. }
             | Event::SmoothDone { job, .. }
             | Event::SmoothFailed { job, .. }

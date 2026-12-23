@@ -494,6 +494,21 @@ pub enum Action {
         /// The keys.
         keys: Vec<KeyAt>,
     },
+    /// Makes a knob of an effect follow the sound over the clip: a jump on
+    /// every kick or snare, or up and down with how loud the low end, the
+    /// middle or the top is. Leaves plain keys; those there before go. The
+    /// sound has to have been heard with `hits.find` first.
+    React {
+        /// The clip.
+        clip: String,
+        /// The effect's place in the chain.
+        index: usize,
+        /// The knob.
+        param: String,
+        /// To what, and how.
+        #[serde(flatten)]
+        ask: crate::message::ReactAsk,
+    },
     /// A shake by name, in place of one already on the clip.
     Shake {
         /// The clip.
@@ -739,7 +754,7 @@ impl<'a> Run<'a> {
         })
     }
 
-    fn item(&self, clip: &str) -> Result<(ItemId, &dm::Item), ApiError> {
+    pub(crate) fn item(&self, clip: &str) -> Result<(ItemId, &dm::Item), ApiError> {
         let no = || ApiError::invalid(format!("no clip {clip} on the timeline"));
         let id: ItemId = clip.parse().map_err(|_| no())?;
         Ok((id, self.document.items.get(id).ok_or_else(no)?))
@@ -1486,6 +1501,16 @@ impl<'a> Run<'a> {
                 })?;
                 none
             }
+            Action::React {
+                clip,
+                index,
+                param,
+                ask,
+            } => {
+                let (id, _) = self.item(clip)?;
+                self.react(id, *index, param, ask)?;
+                none
+            }
             Action::Shake {
                 clip,
                 preset,
@@ -1709,7 +1734,7 @@ fn inside(time: f64, (from, to): (f64, f64)) -> Result<(), ApiError> {
     }
 }
 
-fn finite(name: &str, value: f64, low: f64, high: f64) -> Result<(), ApiError> {
+pub(crate) fn finite(name: &str, value: f64, low: f64, high: f64) -> Result<(), ApiError> {
     if value.is_finite() && value >= low && value <= high {
         Ok(())
     } else {
@@ -1737,7 +1762,7 @@ fn checked(
     Ok(())
 }
 
-fn nth(effects: &mut [dm::Effect], index: usize) -> Result<&mut dm::Effect, ApiError> {
+pub(crate) fn nth(effects: &mut [dm::Effect], index: usize) -> Result<&mut dm::Effect, ApiError> {
     let count = effects.len();
     effects.get_mut(index).ok_or_else(|| {
         ApiError::invalid(format!(

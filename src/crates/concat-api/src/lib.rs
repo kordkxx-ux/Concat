@@ -42,6 +42,7 @@ mod mixtape;
 #[cfg(test)]
 mod project_close_tests;
 mod ramps;
+mod react;
 pub mod rpc;
 pub mod summary;
 pub mod wire;
@@ -575,6 +576,16 @@ impl Api {
                 clip_id,
                 watch,
             } => Ok(Reply::Started(self.find_beats(&path, &clip_id, watch)?)),
+            Request::HitsFind { path, clip_id } => {
+                Ok(Reply::Started(self.find_hits(&path, &clip_id)?))
+            }
+            Request::EffectsReact {
+                path,
+                clip_id,
+                entry,
+                key,
+                react,
+            } => view(self.react(&path, &clip_id, entry, &key, &react)?),
             Request::ClipsBoomerang {
                 path,
                 clip_id,
@@ -5077,5 +5088,260 @@ mod tests {
             &after.content,
             dm::Content::Media(cut) if cut.enhanced.as_ref().is_some_and(|copy| copy.on)
         ));
+    }
+
+    /// A song's drums, heard, and an effect tied to them: a jump on each
+    /// kick that is heard over the clip, wherever the song was cut, seen in
+    /// the preview, changed by hand and taken back in one step.
+    #[test]
+    fn an_effect_follows_the_kick_the_snare_and_the_bass() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Tied");
+        let file = |name: &str| scratch.path().join(name).to_string_lossy().into_owned();
+        let (picture, song) = (file("grey.png"), file("song.wav"));
+        write_png(
+            Path::new(&picture),
+            32,
+            18,
+            &[60, 60, 60, 255].repeat(32 * 18),
+        )
+        .expect("drawn");
+        // Eight seconds: a kick on every whole one, a snare on every half.
+        let rate = 24_000_u32;
+        let mut noise = 1_u32;
+        let sound: Vec<u8> = (0..8 * rate)
+            .flat_map(|n| {
+                let t = f64::from(n % rate) / f64::from(rate);
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let hiss = f64::from(noise >> 8) / f64::from(1 << 23) - 1.0;
+                let turn = std::f64::consts::TAU;
+                let kick = 0.7
+                    * (turn * (50.0 * t - 130.0 / 35.0 * (-t * 35.0).exp())).sin()
+                    * (-t * 12.0).exp();
+                let since = t - 0.5;
+                let snare = if since < 0.0 {
+                    0.0
+                } else {
+                    0.35 * hiss * (-since * 18.0).exp()
+                        + 0.3 * (turn * 190.0 * since).sin() * (-since * 25.0).exp()
+                };
+                (((kick + snare) * 32_000.0) as i16).to_le_bytes()
+            })
+            .collect();
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + sound.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(rate.to_le_bytes());
+        wav.extend((rate * 2).to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend((sound.len() as u32).to_le_bytes());
+        wav.extend(sound);
+        std::fs::write(&song, wav).expect("written");
+
+        for file in [&picture, &song] {
+            let item = media::probe(file).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+        }
+        let media_of = |api: &Api, file: &str| {
+            doc(api, &path)
+                .media
+                .iter()
+                .find(|(_, media)| media.path == file)
+                .map(|(id, _)| id.to_string())
+                .expect("in the bin")
+        };
+        let of = |api: &Api, file: &str| -> Vec<(String, dm::Item)> {
+            let media = media_of(api, file);
+            let mut found: Vec<(String, dm::Item)> = clips(api, &path)
+                .into_iter()
+                .filter(|(_, item)| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media))
+                .map(|(id, item)| (id.to_string(), item))
+                .collect();
+            found.sort_by_key(|(_, item)| item.start);
+            found
+        };
+        let edit = |api: &mut Api, command: serde_json::Value| {
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+            }));
+        };
+        for (file, start) in [(&picture, 1.2), (&song, 0.0)] {
+            let media = media_of(&api, file);
+            edit(
+                &mut api,
+                json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": start }),
+            );
+        }
+        let clip = of(&api, &picture)[0].0.clone();
+        let run =
+            |api: &mut Api, actions: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: actions.as_array().expect("a list").clone(),
+                dry_run: false,
+            })) {
+                Reply::Bridge(report) => report,
+                _ => panic!("not a report"),
+            };
+        let added = run(
+            &mut api,
+            json!([{ "do": "add_effect", "clip": clip, "effect": "concat.exposure" }]),
+        );
+        assert!(added.actions[0].ok, "{:?}", added.actions);
+        let react = |key: &str, react: serde_json::Value| Request::EffectsReact {
+            path: path.clone(),
+            clip_id: clip.clone(),
+            entry: 0,
+            key: key.to_owned(),
+            react: serde_json::from_value(react).expect("an ask"),
+        };
+        let early = err(api.dispatch(react("stops", json!({}))));
+        assert!(early.message.contains("hits.find"), "{}", early.message);
+
+        let song_id = of(&api, &song)[0].0.clone();
+        ok(api.dispatch(Request::HitsFind {
+            path: path.clone(),
+            clip_id: song_id.clone(),
+        }));
+        api.finish();
+        let (kicks, snares, levels) = events
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|event| match event {
+                Event::HitsDone {
+                    kicks,
+                    snares,
+                    levels,
+                    ..
+                } => Some((kicks.clone(), snares.clone(), levels.clone())),
+                Event::HitsFailed { error, .. } => panic!("{error}"),
+                _ => None,
+            })
+            .expect("heard");
+        assert_eq!((kicks.len(), snares.len()), (8, 8), "{kicks:?} {snares:?}");
+        assert_eq!(levels.low.len(), 200);
+
+        // The song is cut in two and its second half moved half a second on.
+        edit(
+            &mut api,
+            json!({ "op": "splitClips", "clipIds": [song_id], "time": 3.7 }),
+        );
+        let second = of(&api, &song)[1].0.clone();
+        let moved = run(
+            &mut api,
+            json!([{ "do": "move_clip", "clip": second, "start": 4.2 }]),
+        );
+        assert!(moved.actions[0].ok, "{:?}", moved.actions);
+
+        // The timeline's seconds at which the knob is highest.
+        let tops = |api: &Api| -> Vec<f64> {
+            let (_, item) = &of(api, &picture)[0];
+            let effect = item.effects.iter().find_map(dm::Entry::known).expect("on");
+            let keys = &effect.params["stops"].keys;
+            keys.iter()
+                .filter(|key| key.value > 0.5)
+                .map(|key| secs(item.start) + (key.at - item.offset).display_seconds())
+                .collect()
+        };
+        let near = |tops: Vec<f64>, wanted: &[f64]| {
+            assert_eq!(tops.len(), wanted.len(), "{tops:?} for {wanted:?}");
+            for (top, wanted) in tops.iter().zip(wanted) {
+                assert!((top - wanted).abs() < 0.02, "{top} for {wanted}");
+            }
+        };
+        ok(api.dispatch(react("stops", json!({ "strength": 50.0, "release": 0.3 }))));
+        let end = {
+            let (_, item) = &of(&api, &picture)[0];
+            secs(item.start) + long(item.len)
+        };
+        let inside = |all: &[f64]| -> Vec<f64> {
+            all.iter()
+                .copied()
+                .filter(|at| *at > 1.2 && *at < end)
+                .collect()
+        };
+        near(tops(&api), &inside(&[2.0, 3.0, 4.5, 5.5, 6.5, 7.5]));
+
+        // As bright on the kick as asked, as it was between.
+        let light = |api: &mut Api, time: f64| -> u8 {
+            let (_, _, pixels) = api.pixels(&path, time, Some((32, 18))).expect("drawn");
+            pixels[(9 * 32 + 16) * 4]
+        };
+        let (rest, kick) = (light(&mut api, 1.8), light(&mut api, 2.0));
+        assert!(rest.abs_diff(60) <= 2, "{rest}");
+        assert!(kick > 85, "{kick}");
+
+        // And the export has the same.
+        let output = file("out.mp4");
+        ok(api.dispatch(Request::ExportRun {
+            path: path.clone(),
+            spec: ExportSpec {
+                output: output.clone(),
+                width: Some(64),
+                height: Some(36),
+                ..ExportSpec::default()
+            },
+        }));
+        api.finish();
+        let shown = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-i", &output, "-vf", "scale=1:1:flags=area"])
+            .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output();
+        // No ffmpeg on this machine leaves the preview's word for it.
+        if let Ok(shown) = shown {
+            let rate = 30.0;
+            for time in [1.8, 2.0, 2.1, 3.0, 5.5] {
+                let there = shown.stdout[(time * rate + 0.5) as usize * 3];
+                let here = light(&mut api, time);
+                assert!(there.abs_diff(here) <= 6, "{time}: {there} for {here}");
+            }
+        }
+
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        let (_, item) = &of(&api, &picture)[0];
+        let effect = item.effects.iter().find_map(dm::Entry::known).expect("on");
+        assert!(
+            effect
+                .params
+                .get("stops")
+                .is_none_or(|knob| knob.keys.is_empty())
+        );
+
+        // By name, on the snare; again on it goes from the same rest, and a
+        // sound that is not over the clip is said so.
+        let report = run(
+            &mut api,
+            json!([
+                { "do": "react", "clip": clip, "index": 0, "param": "stops", "part": "snare", "strength": 50.0 },
+                { "do": "react", "clip": clip, "index": 0, "param": "stops", "part": "snare", "strength": 40.0 },
+                { "do": "react", "clip": clip, "index": 0, "param": "nothing" },
+                { "do": "react", "clip": clip, "index": 3, "param": "stops" },
+                { "do": "react", "clip": clip, "index": 0, "param": "stops", "to": 90.0 },
+                { "do": "react", "clip": clip, "index": 0, "param": "stops", "song": clip }
+            ]),
+        );
+        let went: Vec<bool> = report.actions.iter().map(|one| one.ok).collect();
+        assert_eq!(
+            went,
+            [true, true, false, false, false, false],
+            "{:?}",
+            report.actions
+        );
+        near(tops(&api), &inside(&[1.5, 2.5, 3.5, 5.0, 6.0, 7.0, 8.0]));
+
+        // The low end, from one value to another and back.
+        ok(api.dispatch(react(
+            "stops",
+            json!({ "part": "low", "from": 1.0, "to": -1.0, "strength": 100.0, "threshold": 20.0 }),
+        )));
+        let (_, item) = &of(&api, &picture)[0];
+        let effect = item.effects.iter().find_map(dm::Entry::known).expect("on");
+        let knob = &effect.params["stops"];
+        assert_eq!(knob.value, Some(1.0));
+        let values = || knob.keys.iter().map(|key| key.value);
+        assert!(values().all(|value| (-1.0..=1.0).contains(&value)));
+        assert!(values().fold(1.0, f64::min) < -0.8 && values().fold(-1.0, f64::max) > 0.95);
     }
 }
