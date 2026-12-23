@@ -5,6 +5,7 @@ package app.concat.editor.api
 
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
@@ -48,6 +49,12 @@ data class KeyEase(val x1: Double, val y1: Double, val x2: Double, val y2: Doubl
         return 3 * u * u * p1 + 6 * u * t * (p2 - p1) + 3 * t * t * (1 - p2)
     }
 
+    /** One of the two points somewhere else: 0 leaves the keyframe before, 1 arrives at this one. The other stays. */
+    fun with(point: Int, x: Double, y: Double): KeyEase = if (point == 0) copy(x1 = x, y1 = y) else copy(x2 = x, y2 = y)
+
+    fun x(point: Int): Double = if (point == 0) x1 else x2
+    fun y(point: Int): Double = if (point == 0) y1 else y2
+
     companion object {
         val LINEAR = KeyEase(0.0, 0.0, 1.0, 1.0)
         val IN = KeyEase(0.42, 0.0, 1.0, 1.0)
@@ -59,6 +66,44 @@ data class KeyEase(val x1: Double, val y1: Double, val x2: Double, val y2: Doubl
 
         /** Past the mark and back. */
         val OVERSHOOT = KeyEase(0.34, 1.56, 0.64, 1.0)
+    }
+}
+
+/**
+ * Where a [KeyEase] is on a drawing [width] by [height], [pad] in from its
+ * sides, and what a finger there makes of it. Time goes across, the share
+ * of the way up, with room under 0 and over 1 for a curve that goes past.
+ */
+class CurveBoard(width: Float, height: Float, private val pad: Float) {
+    private val wide = (width - 2 * pad).coerceAtLeast(1f)
+    private val high = (height - 2 * pad).coerceAtLeast(1f)
+
+    fun x(share: Double): Float = pad + (share * wide).toFloat()
+    fun y(share: Double): Float = pad + ((MOST - share.coerceIn(LEAST, MOST)) / (MOST - LEAST) * high).toFloat()
+
+    /** The point of [ease] a finger at ([atX], [atY]) takes hold of: the nearer one, within [reach]; null for neither. */
+    fun near(ease: KeyEase, atX: Float, atY: Float, reach: Float): Int? =
+        (0..1).map { it to hypot(x(ease.x(it)) - atX, y(ease.y(it)) - atY) }.filter { it.second <= reach }.minByOrNull { it.second }?.first
+
+    /**
+     * [from] with its [point] moved as far as the finger has gone since it
+     * came down, so the point does not jump under it. Time stays between
+     * the two keyframes, or it would run backwards; the start and the end
+     * are easy to come back to.
+     */
+    fun pulled(from: KeyEase, point: Int, goneX: Float, goneY: Float): KeyEase {
+        val x = (from.x(point) + goneX / wide).coerceIn(0.0, 1.0)
+        val y = (from.y(point).coerceIn(LEAST, MOST) - goneY / high * (MOST - LEAST)).coerceIn(LEAST, MOST)
+        val held = listOf(0.0, 1.0).firstOrNull { abs(y - it) < CATCH } ?: y
+        return from.with(point, thousandth(x), thousandth(held))
+    }
+
+    private fun thousandth(value: Double) = Math.round(value * 1000) / 1000.0
+
+    companion object {
+        const val LEAST = -0.6
+        const val MOST = 1.6
+        private const val CATCH = 0.03
     }
 }
 

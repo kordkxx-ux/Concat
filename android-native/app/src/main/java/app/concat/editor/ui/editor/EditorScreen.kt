@@ -311,7 +311,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             "remap" -> Panel.Remap
             "hits" -> Panel.Hits
             "speed" -> Panel.Speed
-            "transform" -> Panel.Transform
+            "transform", "curve" -> Panel.Transform
             else -> null
         }
         if (library != null) model.selectAtPlayhead(mainTrackId)
@@ -450,7 +450,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         Box(Modifier.fillMaxWidth().heightIn(max = room)) {
                             val close = { panel = null }
                             when (shownPanel) {
-                                Panel.Transform -> selected?.let { TransformPanel(it, ui.position, model, anchoring, { on -> anchoring = on }, close) }
+                                Panel.Transform -> selected?.let { TransformPanel(it, ui.position, model, anchoring, { on -> anchoring = on }, close, curving = startTool == "curve") }
                                 Panel.Speed -> selected?.let { SpeedPanel(it, model::setSpeed, model::setSpeedCurve, close) }
                                 Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
                                 Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, { name -> model.setLook(R.string.clipInspector_blend, org.json.JSONObject().put("blend", name)) }, close) }
