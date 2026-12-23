@@ -37,7 +37,9 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     let low = 1.0 - (1.0 - line) * e;
     let left = (1.0 - e) * pct(params.slide);
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < 8; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(8, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let s = (f32(k) / 7.0 - 0.5) * 0.35 * left * pct(params.blur);
         if (q.y < top) {
             sum += to_at(stretch(turned(vec2<f32>(q.x - left * 0.9 + s, q.y + (line - top) * 0.6))));
@@ -47,7 +49,7 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
             sum += from_at(stretch(turned(vec2<f32>(q.x + left * 0.25 + s * 0.4, q.y))));
         }
     }
-    let c = sum / 8.0;
+    let c = sum / f32(taps);
     let near = min(abs(q.y - top), abs(q.y - low));
     let dark = pct(params.shade) * (1.0 - smoothstep(0.0, 0.03, near)) * smoothstep(0.0, 0.1, p) * (1.0 - smoothstep(0.86, 1.0, p));
     return vec4<f32>(c.rgb * (1.0 - dark), c.a);

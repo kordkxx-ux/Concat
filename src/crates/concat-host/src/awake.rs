@@ -61,6 +61,12 @@ impl Drop for Awake {
     }
 }
 
+/// Whether a job somebody waits for is running: any that holds the machine
+/// awake.
+pub fn held() -> bool {
+    *HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) > 0
+}
+
 fn stay_awake(on: bool) {
     match HOOK.get() {
         Some(hook) => hook(on),

@@ -1002,6 +1002,8 @@
   "phoneStickers.none": "Los stickers están en camino.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",
   "phoneStorage.askSpare": "Delete {0} files ({1})? No project uses them. The originals in the gallery stay, but voiceovers recorded in the app have no other copy.",
+  "phoneStorage.copies": "Light copies for the preview",
+  "phoneStorage.copiesNote": "Small copies of large videos, so the preview does not stutter. An export always takes the videos themselves. They go with their project, and ones freed here are made again when you open it.",
   "phoneStorage.copying": "Copying {0} of {1}",
   "phoneStorage.deleteFrees": "Deleting frees {0}",
   "phoneStorage.exports": "Finished videos in the app",

@@ -26,7 +26,9 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     let way = i32(params.way + 0.5);
     let axis = select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), way < 2) * select(1.0, -1.0, way == 1 || way == 3);
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < 12; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(12, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let p = progress + (f32(k) / 11.0 - 0.5) * 0.12 * pct(params.blur) * step(0.001, progress) * step(progress, 0.999);
         let at = uv + axis * (place(p) - 1.0);
         let along = dot(at, abs(axis)) * 1.0;
@@ -37,5 +39,5 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
             sum += to_at(fold(at));
         }
     }
-    return sum / 12.0;
+    return sum / f32(taps);
 }

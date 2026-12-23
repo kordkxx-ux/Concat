@@ -79,8 +79,10 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     }
     let open = pct(params.blur) / 30.0;
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < TAPS; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(TAPS, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         sum += sample(seen(uv, max(frame.clip_time + (f32(k) / f32(TAPS - 1) - 0.5) * open, 0.0)));
     }
-    return sum / f32(TAPS);
+    return sum / f32(taps);
 }

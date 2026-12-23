@@ -112,9 +112,11 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     }
     let open = pct(params.blur) / 40.0;
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < TAPS; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(TAPS, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let q = bent(p, pose(beats((f32(k) / f32(TAPS - 1) - 0.5) * open)), head, neck, tall);
         sum += sample(clamp(q / wide(), vec2<f32>(0.0), vec2<f32>(1.0)));
     }
-    return sum / f32(TAPS);
+    return sum / f32(taps);
 }

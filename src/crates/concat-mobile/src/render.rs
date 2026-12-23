@@ -12,19 +12,24 @@
 //! CPU, platform.rs). The CPU path (`Monitor::frame` into a locked
 //! ANativeWindow buffer) is kept beside it for comparison.
 //!
-//! Paused, it sleeps until a seek arrives and draws only the newest one.
-//! Playing, it draws at the timeline's rate from the audio clock, skipping a
-//! frame it is late for rather than queueing it.
+//! Paused, it sleeps until a seek arrives and draws only the newest one: at
+//! once from what is quickest to read - the video's light copy, the nearest
+//! keyframe - and, when no other seek follows, the exact frame of the video
+//! itself. Playing, it draws at the timeline's rate from the audio clock,
+//! skipping a frame it is late for rather than queueing it.
 // Off Android there is no Surface, so the drawing half is never reached.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use concat_doc::model::Frame;
 use concat_export::ExportClip;
+use concat_host::copies::Copies;
 use concat_host::playback::Playback;
+use concat_host::showing::Showing;
 
 use crate::Stats;
 
@@ -51,12 +56,16 @@ enum Msg {
         on: bool,
         duration: f64,
     },
+    Showing(Showing),
     ResetStats,
 }
 
 /// The edit as the monitor draws it.
 struct Doc {
+    /// The clips as they are drawn now; see [`Showing`].
     clips: Arc<Vec<ExportClip>>,
+    /// The clips as the edit has them.
+    whole: Arc<Vec<ExportClip>>,
     /// The frame of the sequence showing.
     frame: Frame,
 }
@@ -75,14 +84,14 @@ pub struct Handle {
 }
 
 impl Handle {
-    /// Starts the thread.
-    pub fn start(playback: Arc<Playback>) -> Handle {
+    /// Starts the thread. `copies` are told when the preview plays.
+    pub fn start(playback: Arc<Playback>, copies: Option<Arc<Copies>>) -> Handle {
         let (tx, rx) = mpsc::channel();
         let stats = Arc::new(Mutex::new(Stats::default()));
         let shared = Arc::clone(&stats);
         std::thread::Builder::new()
             .name("spike-render".into())
-            .spawn(move || run(rx, playback, shared))
+            .spawn(move || run(rx, playback, copies, shared))
             .expect("could not start the render thread");
         Handle {
             tx: Mutex::new(tx),
@@ -144,6 +153,11 @@ impl Handle {
         self.send(Msg::Playing { on, duration });
     }
 
+    /// What of the edit is drawn, from the next frame on.
+    pub fn show(&self, showing: Showing) {
+        self.send(Msg::Showing(showing));
+    }
+
     /// The numbers so far.
     pub fn stats(&self) -> Stats {
         self.stats
@@ -164,12 +178,58 @@ fn ms(duration: Duration) -> f64 {
 
 /// What the preview is divided by each way: 1 full, 2 half, 3 a third, 4 a
 /// quarter. The whole process's, as the setting is the app's.
-static SHARE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+static SHARE: AtomicU32 = AtomicU32::new(1);
 
 /// Sets [`SHARE`]; the next frame drawn is at it.
 pub(crate) fn set_share(share: u32) {
-    SHARE.store(share.clamp(1, 8), std::sync::atomic::Ordering::Relaxed);
+    SHARE.store(share.clamp(1, 8), Ordering::Relaxed);
 }
+
+/// Whether the videos' light copies are read where they are there. The whole
+/// process's, as [`SHARE`] is.
+static COPIES: AtomicBool = AtomicBool::new(true);
+
+/// Sets [`COPIES`]; the next frame drawn goes by it.
+pub(crate) fn use_copies(on: bool) {
+    COPIES.store(on, Ordering::Relaxed);
+}
+
+/// The longest side a playing frame may have and still be drawn from the
+/// copies when the person asked for full quality: half as long again as a
+/// copy. Larger - the preview over the whole screen - and a copy looks soft,
+/// so the videos themselves play there until the phone falls behind.
+const COPIES_REACH: u32 = 1440;
+
+/// How a frame's pictures are read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Reading {
+    /// Playing; `behind` once the phone did not keep up.
+    Moving { behind: bool },
+    /// Under a finger: whatever is quickest, the exact frame to follow.
+    Scrub,
+    /// At rest: the exact frame of the videos themselves.
+    Exact,
+}
+
+impl Reading {
+    /// Whether a frame of `size` is read from the copies.
+    fn copies(self, size: (u32, u32)) -> bool {
+        let wanted = match self {
+            Reading::Moving { behind } => {
+                behind || SHARE.load(Ordering::Relaxed) > 1 || size.0.max(size.1) <= COPIES_REACH
+            }
+            Reading::Scrub => true,
+            Reading::Exact => false,
+        };
+        wanted && COPIES.load(Ordering::Relaxed)
+    }
+}
+
+/// How long after the last seek the exact frame is drawn.
+const SETTLE: Duration = Duration::from_millis(120);
+
+/// The share of the timeline's rate under which the phone is behind.
+const KEEPS_UP: f64 = 0.85;
 
 /// The frame size for a surface: the timeline's frame fitted inside it,
 /// never larger than the frame itself, even in both directions, and
@@ -177,13 +237,18 @@ pub(crate) fn set_share(share: u32) {
 pub(crate) fn fit(video: (u32, u32), surface: (u32, u32)) -> (u32, u32) {
     let (vw, vh) = (video.0.max(2) as f64, video.1.max(2) as f64);
     let (sw, sh) = (surface.0.max(2) as f64, surface.1.max(2) as f64);
-    let share = SHARE.load(std::sync::atomic::Ordering::Relaxed).max(1);
+    let share = SHARE.load(Ordering::Relaxed).max(1);
     let scale = (sw / vw).min(sh / vh).min(1.0) / f64::from(share);
     let even = |value: f64| ((value.round() as u32) & !1).max(2);
     (even(vw * scale), even(vh * scale))
 }
 
-fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>>) {
+fn run(
+    rx: mpsc::Receiver<Msg>,
+    playback: Arc<Playback>,
+    copies: Option<Arc<Copies>>,
+    stats: Arc<Mutex<Stats>>,
+) {
     let mut target: Option<target::Target> = None;
     let mut doc: Option<Doc> = None;
     let mut playing = false;
@@ -193,6 +258,14 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
     let mut window_start = Instant::now();
     let mut window_frames = 0u32;
     let mut scrub_total = 0.0f64;
+    let mut showing = Showing::default();
+    // The instant last drawn on this surface, and when and where the exact
+    // frame of a scrub is due.
+    let mut shown: Option<f64> = None;
+    let mut settle: Option<(Instant, f64)> = None;
+    let mut behind = false;
+    let mut told = false;
+    let mut times: Vec<f64> = Vec::new();
     let stat = |with: &dyn Fn(&mut Stats)| {
         with(
             &mut stats
@@ -202,9 +275,19 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
     };
 
     loop {
-        let message = if playing && target.is_some() {
-            let wait = next_frame.saturating_duration_since(Instant::now());
-            match rx.recv_timeout(wait) {
+        if told != playing {
+            told = playing;
+            if let Some(copies) = copies.as_ref() {
+                copies.playing(playing);
+            }
+        }
+        let due = if playing {
+            Some(next_frame)
+        } else {
+            settle.map(|(due, _)| due)
+        };
+        let message = if let Some(due) = due.filter(|_| target.is_some()) {
+            match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
                 Ok(message) => Some(message),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
@@ -244,6 +327,7 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                             }
                         });
                         scrub_total = 0.0;
+                        (shown, settle, behind) = (None, None, false);
                         target = Some(made);
                     } else if let Err(error) = &answer {
                         log::error!("could not attach the surface: {error}");
@@ -268,7 +352,14 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                         .iter()
                         .map(|clip| clip.start + clip.duration)
                         .fold(0.0, f64::max);
-                    doc = Some(Doc { clips, frame });
+                    doc = Some(Doc {
+                        clips: showing.of(&clips),
+                        whole: clips,
+                        frame,
+                    });
+                    // What was drawn is of the edit before: the frame under
+                    // the playhead is drawn again as it is, not as a scrub.
+                    shown = shown.and(Some(playback.position_now()));
                     if pending.is_none() {
                         pending = Some((playback.position_now(), Instant::now()));
                     }
@@ -283,9 +374,22 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                         next_frame = Instant::now();
                         window_start = Instant::now();
                         window_frames = 0;
+                        settle = None;
+                        times.clear();
                         stat(&|stats| stats.late_frames = 0);
                     } else if let Some(target) = target.as_ref() {
                         target.monitor().shrink();
+                    }
+                }
+                Msg::Showing(now) => {
+                    showing = now;
+                    if let Some(doc) = doc.as_mut() {
+                        doc.clips = showing.of(&doc.whole);
+                        if pending.is_none() {
+                            let at = playback.position_now();
+                            shown = shown.and(Some(at));
+                            pending = Some((at, Instant::now()));
+                        }
                     }
                 }
                 Msg::ResetStats => {
@@ -330,8 +434,12 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 pending = Some((duration, Instant::now()));
                 continue;
             }
-            let drawn = drawing.draw(doc, at, true);
-            drawing.prefetch(doc, at);
+            let reading = Reading::Moving { behind };
+            let begun = Instant::now();
+            let drawn = drawing.draw(doc, at, reading);
+            times.push(ms(begun.elapsed()));
+            shown = Some(at);
+            drawing.prefetch(doc, at, reading);
             let (left, right) = playback.take_levels();
             let peak = f64::from(left.max(right));
             stat(&|stats| stats.audio_peak = stats.audio_peak.max(peak));
@@ -351,15 +459,31 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 window_frames = 0;
                 rate
             });
+            let spread = window_fps.map(|_| spread(&mut times));
+            if window_fps.is_some_and(|rate| rate < fps * KEEPS_UP) {
+                behind = true;
+            }
             stat(&|stats| {
                 stats.late_frames += late;
                 if let Some(rate) = window_fps {
                     stats.play_fps = rate;
                 }
+                if let Some((typical, slow)) = spread {
+                    stats.typical_frame_ms = typical;
+                    stats.slow_frame_ms = slow;
+                }
                 note(stats, &drawn);
             });
         } else if let Some((at, since)) = pending.take() {
-            let drawn = drawing.draw(doc, at, false);
+            let scrub = shown.is_some_and(|shown| (shown - at).abs() > 1e-4);
+            let reading = if scrub {
+                Reading::Scrub
+            } else {
+                Reading::Exact
+            };
+            let drawn = drawing.draw(doc, at, reading);
+            shown = Some(at);
+            settle = scrub.then(|| (Instant::now() + SETTLE, at));
             let waited = ms(since.elapsed());
             if drawn.is_ok() {
                 scrub_total += waited;
@@ -374,8 +498,27 @@ fn run(rx: mpsc::Receiver<Msg>, playback: Arc<Playback>, stats: Arc<Mutex<Stats>
                 }
                 note(stats, &drawn);
             });
+        } else if let Some((_, at)) = settle.take_if(|(due, _)| *due <= Instant::now()) {
+            let drawn = drawing.draw(doc, at, Reading::Exact);
+            stat(&|stats| note(stats, &drawn));
         }
     }
+}
+
+/// The middle and the slowest twentieth of these frames' times, which are
+/// forgotten.
+fn spread(times: &mut Vec<f64>) -> (f64, f64) {
+    times.sort_by(f64::total_cmp);
+    let at = |share: f64| {
+        let last = times.len().saturating_sub(1);
+        times
+            .get((last as f64 * share).round() as usize)
+            .copied()
+            .unwrap_or(0.0)
+    };
+    let found = (at(0.5), at(0.95));
+    times.clear();
+    found
 }
 
 /// What one draw took, or why it did not happen.
@@ -397,17 +540,17 @@ fn note(stats: &mut Stats, drawn: &Drawn) {
     }
 }
 
-fn spec(doc: &Doc, at: f64, size: (u32, u32), moving: bool) -> concat_host::preview::FrameSpec {
+fn spec(doc: &Doc, at: f64, size: (u32, u32), reading: Reading) -> concat_host::preview::FrameSpec {
     let canvas = doc.frame.canvas;
     concat_host::preview::FrameSpec {
         time: at,
         width: size.0,
         height: size.1,
-        moving,
-        proxy: false,
+        moving: matches!(reading, Reading::Moving { .. }),
+        proxy: reading.copies(size),
         color_space: concat_export::ColorSpace::of(&doc.frame.color),
         canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
-        nearest: false,
+        nearest: reading == Reading::Scrub,
     }
 }
 
@@ -425,7 +568,7 @@ mod target {
     use ndk::hardware_buffer_format::HardwareBufferFormat;
     use ndk::native_window::NativeWindow;
 
-    use super::{Doc, Drawn, fit, spec};
+    use super::{Doc, Drawn, Reading, fit, spec};
 
     /// The device, kept across surfaces: a phone backgrounded and brought
     /// back gets a new Surface, not a new GPU.
@@ -608,7 +751,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             Some(())
         }
 
-        pub fn prefetch(&self, doc: &Doc, at: f64) {
+        pub fn prefetch(&self, doc: &Doc, at: f64, reading: Reading) {
             let size = match self {
                 Target::Gpu(gpu) => fit(doc.size(), (gpu.config.width, gpu.config.height)),
                 Target::Cpu(cpu) => fit(doc.size(), cpu.size),
@@ -616,15 +759,15 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             self.monitor().prefetch(
                 Arc::clone(&doc.clips),
                 &doc.frame,
-                spec(doc, at, size, true),
+                spec(doc, at, size, reading),
                 8,
             );
         }
 
-        pub fn draw(&mut self, doc: &Doc, at: f64, moving: bool) -> Drawn {
+        pub fn draw(&mut self, doc: &Doc, at: f64, reading: Reading) -> Drawn {
             match self {
-                Target::Gpu(gpu) => gpu.draw(doc, at, moving),
-                Target::Cpu(cpu) => cpu.draw(doc, at, moving),
+                Target::Gpu(gpu) => gpu.draw(doc, at, reading),
+                Target::Cpu(cpu) => cpu.draw(doc, at, reading),
             }
         }
     }
@@ -838,7 +981,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             self.gpu.lost.load(Ordering::Relaxed) || self.failures >= FAILURES
         }
 
-        fn draw(&mut self, doc: &Doc, at: f64, moving: bool) -> Drawn {
+        fn draw(&mut self, doc: &Doc, at: f64, reading: Reading) -> Drawn {
             lose_when_asked(&self.gpu.device);
             // The driver's word that the device is gone arrives when the
             // device is polled; without this a draw on a lost device fails
@@ -848,7 +991,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
                 return Err("the GPU device was lost".to_owned());
             }
             let size = fit(doc.size(), (self.config.width, self.config.height));
-            let spec = spec(doc, at, size, moving);
+            let spec = spec(doc, at, size, reading);
             let started = Instant::now();
             // A frame that cannot be read is the footage's failure, not
             // the device's, and does not count against it.
@@ -985,9 +1128,9 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
     }
 
     impl CpuTarget {
-        fn draw(&mut self, doc: &Doc, at: f64, moving: bool) -> Drawn {
+        fn draw(&mut self, doc: &Doc, at: f64, reading: Reading) -> Drawn {
             let size = fit(doc.size(), self.size);
-            let spec = spec(doc, at, size, moving);
+            let spec = spec(doc, at, size, reading);
             let started = Instant::now();
             let rgba = self
                 .monitor
@@ -1031,7 +1174,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
 mod target {
     use concat_host::preview::Monitor;
 
-    use super::{Doc, Drawn};
+    use super::{Doc, Drawn, Reading};
 
     pub enum Target {}
 
@@ -1048,10 +1191,10 @@ mod target {
         pub fn release_surface(self) -> Option<()> {
             match self {}
         }
-        pub fn prefetch(&self, _: &Doc, _: f64) {
+        pub fn prefetch(&self, _: &Doc, _: f64, _: Reading) {
             match *self {}
         }
-        pub fn draw(&mut self, _: &Doc, _: f64, _: bool) -> Drawn {
+        pub fn draw(&mut self, _: &Doc, _: f64, _: Reading) -> Drawn {
             match *self {}
         }
     }
@@ -1072,5 +1215,26 @@ mod tests {
         assert_eq!(super::fit((1920, 1080), (1080, 2000)), (1080, 608));
         assert_eq!(super::fit((1080, 1920), (1080, 1200)), (674, 1200));
         assert_eq!(super::fit((640, 360), (1080, 2000)), (640, 360));
+    }
+
+    #[test]
+    fn the_copies_are_read_only_while_the_picture_moves() {
+        use super::Reading;
+        let (small, whole_screen) = ((608, 1080), (1920, 1080));
+        let playing = Reading::Moving { behind: false };
+        assert!(playing.copies(small) && !playing.copies(whole_screen));
+        assert!(Reading::Moving { behind: true }.copies(whole_screen));
+        assert!(Reading::Scrub.copies(whole_screen));
+        assert!(
+            !Reading::Exact.copies(small),
+            "at rest it is the video itself"
+        );
+    }
+
+    #[test]
+    fn a_spread_is_the_middle_and_the_slow_end() {
+        let mut times: Vec<f64> = (0..=100).rev().map(f64::from).collect();
+        assert_eq!(super::spread(&mut times), (50.0, 95.0));
+        assert_eq!(super::spread(&mut times), (0.0, 0.0));
     }
 }

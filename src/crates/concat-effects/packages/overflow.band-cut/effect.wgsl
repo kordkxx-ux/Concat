@@ -32,7 +32,9 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     let from_middle = q.y - 0.5;
     var sum = vec4<f32>(0.0);
     let gone = half_band * pct(params.part);
-    for (var k = 0; k < 8; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(8, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let s = (f32(k) / 7.0 - 0.5) * 0.12 * pct(params.blur) * (1.0 - out(p / 0.3) + open * (1.0 - open) * 3.0);
         var at = q;
         if (abs(from_middle) < half_band) {
@@ -44,5 +46,5 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
             sum += from_at(clamp(select(at, at.yx, upright), vec2<f32>(0.0), vec2<f32>(1.0)));
         }
     }
-    return sum / 8.0;
+    return sum / f32(taps);
 }
