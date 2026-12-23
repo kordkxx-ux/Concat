@@ -33,7 +33,7 @@
 use std::collections::HashMap;
 
 use concat_doc::Tick;
-use concat_doc::commands::{Command, HAIR, KeyProperty};
+use concat_doc::commands::{Command, HAIR, ItemPatch, KeyProperty};
 use concat_doc::model::{
     Animated, Crop, Ease, ItemId, MediaKind, Model, SequenceId, Take, TimeMap,
 };
@@ -777,21 +777,31 @@ pub fn overflowing(model: &Model, sequence: SequenceId) -> Vec<Overflow> {
     out
 }
 
+/// Whether `clip` is a video shown upright: one [`command`] can frame.
+pub fn upright(model: &Model, clip: ItemId) -> bool {
+    model.items.get(clip).is_some_and(|item| {
+        cut_of(item).is_some_and(|cut| {
+            cut.take == Take::Whole
+                && model
+                    .media
+                    .get(cut.media)
+                    .is_some_and(|media| media.kind == MediaKind::Video)
+        }) && item.picture.rotation.value.abs() <= 1e-9
+            && !item.picture.rotation.is_keyed()
+    })
+}
+
 /// The edit that keeps the people of `clip` in its timeline's frame: its
 /// picture scaled to cover the frame and moved as [`plan`] says, by keys
-/// on its offset. `None` when it is not a video shown upright, or its
-/// timeline's frame is the picture's own shape.
+/// on its offset. In a frame of the picture's own shape there is nothing to
+/// follow, and it is put back whole. `None` when it is not a video shown
+/// upright ([`upright`]), or is whole in such a frame already.
 pub fn command(model: &Model, clip: ItemId, shots: &Shots, people: &People) -> Option<Command> {
-    let item = model.items.get(clip)?;
-    let cut = cut_of(item)?;
-    let media = model.media.get(cut.media)?;
-    if media.kind != MediaKind::Video
-        || cut.take != Take::Whole
-        || item.picture.rotation.value.abs() > 1e-9
-        || item.picture.rotation.is_keyed()
-    {
+    if !upright(model, clip) {
         return None;
     }
+    let item = model.items.get(clip)?;
+    let media = model.media.get(cut_of(item)?.media)?;
     let size = media.size?;
     let sequence = model
         .lanes
@@ -824,7 +834,17 @@ pub fn command(model: &Model, clip: ItemId, shots: &Shots, people: &People) -> O
         item.picture.flip_v,
     );
     let plan = plan(shots, &seen, w / h, fw / fh, from, to);
-    if plan.along == Along::Neither {
+    let is = |number: &Animated<f64>, value: f64| {
+        !number.is_keyed() && (number.value - value).abs() < 1e-9
+    };
+    let picture = &item.picture;
+    if plan.along == Along::Neither
+        && is(&picture.scale, 1.0)
+        && is(&picture.offset_x, 0.0)
+        && is(&picture.offset_y, 0.0)
+        && is(&picture.stretch_x, 1.0)
+        && is(&picture.stretch_y, 1.0)
+    {
         return None;
     }
 
@@ -852,6 +872,16 @@ pub fn command(model: &Model, clip: ItemId, shots: &Shots, people: &People) -> O
         property,
     })
     .collect();
+    if picture.anchor_x != 0.0 || picture.anchor_y != 0.0 {
+        // Grown about its middle, which is where the offsets are from.
+        commands.push(Command::UpdateClip {
+            item: clip,
+            patch: ItemPatch {
+                anchor: Some((0.0, 0.0)),
+                ..ItemPatch::default()
+            },
+        });
+    }
     let across = property == KeyProperty::OffsetX;
     commands.push(Command::SetClipTransform {
         item: clip,
@@ -1560,6 +1590,46 @@ mod tests {
         );
         let people = seen(12.0, &|_| vec![(0, 0.3, 0.06)]);
         assert!(command(doc.tables(), clip, &shots(12.0, &[]), &people).is_none());
+    }
+
+    #[test]
+    fn a_reframed_clip_is_whole_again_in_a_frame_of_its_own_shape() {
+        let (mut doc, clip) = tall_timeline(1.0);
+        let anchored = Command::UpdateClip {
+            item: clip,
+            patch: ItemPatch {
+                anchor: Some((0.5, -0.5)),
+                ..ItemPatch::default()
+            },
+        };
+        apply(&mut doc, &anchored);
+        let people = seen(12.0, &|at| {
+            vec![(0, if at < 6.0 { 0.2 } else { 0.8 }, 0.06)]
+        });
+        let shots = shots(12.0, &[]);
+        let framed = command(doc.tables(), clip, &shots, &people).unwrap();
+        apply(&mut doc, &framed);
+        let picture = doc.tables().items.get(clip).unwrap().picture.clone();
+        assert!(picture.offset_x.is_keyed() && picture.scale.value > 3.0);
+        assert_eq!((picture.anchor_x, picture.anchor_y), (0.0, 0.0));
+
+        let (timeline, sequence) = doc.tables().sequences.iter().next().unwrap();
+        let mut frame = sequence.frame.clone();
+        frame.width = 1920.try_into().unwrap();
+        frame.height = 1080.try_into().unwrap();
+        apply(
+            &mut doc,
+            &Command::SetTimelineVideo {
+                sequence: timeline,
+                frame,
+            },
+        );
+        let whole = command(doc.tables(), clip, &shots, &people).unwrap();
+        apply(&mut doc, &whole);
+        let picture = doc.tables().items.get(clip).unwrap().picture.clone();
+        assert!(!picture.offset_x.is_keyed() && picture.offset_x.value == 0.0);
+        assert!((picture.scale.value - 1.0).abs() < 1e-9);
+        assert!(command(doc.tables(), clip, &shots, &people).is_none());
     }
 
     #[test]

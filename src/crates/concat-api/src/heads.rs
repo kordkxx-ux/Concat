@@ -159,7 +159,7 @@ fn long(item: &dm::Item) -> f64 {
 /// the clip shows.
 /// A video no longer than [`WHOLE`] seconds counts as shown whole: it is
 /// looked through once, and every piece an edit cuts of it is known.
-fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool, (f64, f64))> {
+pub(crate) fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool, (f64, f64))> {
     let dm::Content::Media(cut) = &item.content else {
         return None;
     };

@@ -4237,6 +4237,229 @@ mod tests {
         );
     }
 
+    /// Smart Reframe as the phone does it: the clip looked through as a job,
+    /// which can be stopped, then the frame and the crop in one step.
+    #[test]
+    fn a_reframe_follows_who_is_there_and_is_one_step_to_undo() {
+        use concat_footage::people::{Area, Onlooker, People, RATE, Sample, Seen};
+        use concat_footage::shots::Shots;
+        use concat_footage::store::{Key, Store};
+
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Reframed");
+        let file = scratch.path().join("walk.mp4");
+        let ran = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .args(["testsrc=size=320x180:rate=30:duration=8", "-pix_fmt"])
+            .args(["yuv420p", &file.to_string_lossy()])
+            .status();
+        if !ran.is_ok_and(|status| status.success()) {
+            return; // no ffmpeg on this machine
+        }
+        let item = media::probe(&file.to_string_lossy())
+            .expect("probes")
+            .to_new_media();
+        api.apply_doc(&path, DocCommand::AddMedia { media: item })
+            .expect("added");
+        let media_id = doc(&api, &path)
+            .media
+            .iter()
+            .next()
+            .map(|(id, _)| id.to_string())
+            .expect("in the bin");
+        for start in [0.0, 8.0] {
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id: media_id.clone(),
+                    start,
+                }),
+            }));
+        }
+        let start = |api: &mut Api, width: u32, height: u32| {
+            ok(api.dispatch(Request::ProjectSetVideo {
+                path: path.clone(),
+                video: VideoSettings {
+                    width,
+                    height,
+                    ..VideoSettings::default()
+                },
+            }));
+        };
+        start(&mut api, 1920, 1080);
+        let on: Vec<String> = clips(&api, &path)
+            .iter()
+            .map(|(id, _)| id.to_string())
+            .collect();
+        let run =
+            |api: &mut Api, action: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: vec![action],
+                dry_run: false,
+            })) {
+                Reply::Bridge(mut report) => (report.changed, report.actions.remove(0)),
+                _ => panic!("not a report"),
+            };
+        let before = doc(&api, &path);
+        let frame = |document: &Document<Model>| {
+            let showing = document.view.showing.expect("a timeline");
+            let frame = &document.sequences.get(showing).expect("it").frame;
+            (frame.width.get(), frame.height.get())
+        };
+
+        // Not looked through yet: nothing changes, the frame neither.
+        let tall = json!({ "do": "reframe", "width": 1080, "height": 1920 });
+        let (changed, said) = run(&mut api, tall.clone());
+        assert!(!changed && !said.ok);
+        assert!(said.error.expect("why").contains("clips.heads"));
+        assert!(frame(&doc(&api, &path)) == (1920, 1080));
+
+        // Stopped, the look ends as cancelled and keeps nothing.
+        let look = |api: &mut Api, stop: bool| {
+            let Reply::Started(started) = ok(api.dispatch(Request::ClipsHeads {
+                path: path.clone(),
+                clip_id: on[0].clone(),
+            })) else {
+                panic!("not a job")
+            };
+            if stop {
+                ok(api.dispatch(Request::HeadsCancel {
+                    job: started.job.clone(),
+                }));
+            }
+            for _ in 0..1200 {
+                let ended = events
+                    .lock()
+                    .expect("events")
+                    .iter()
+                    .find_map(|event| match event {
+                        Event::HeadsDone { job, .. } if *job == started.job => Some(Ok(())),
+                        Event::HeadsFailed { job, error, .. } if *job == started.job => {
+                            Some(Err(error.clone()))
+                        }
+                        _ => None,
+                    });
+                if let Some(ended) = ended {
+                    return ended;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("the look never ended")
+        };
+        let stopped = look(&mut api, true).expect_err("stopped");
+        assert_eq!(stopped.code, ErrorCode::Cancelled);
+        assert!(!run(&mut api, tall.clone()).1.ok);
+
+        // Looked through, both clips are known: they are of one file.
+        look(&mut api, false).expect("looked through");
+        let (changed, said) = run(&mut api, tall.clone());
+        assert!(changed && said.ok, "{said:?}");
+        assert_eq!(said.clips.len(), 2);
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert!(doc(&api, &path).items == before.items, "one step back");
+
+        // Somebody who walks from the left to the right.
+        let key = Key::of(&file).expect("a key");
+        let store = Store::open(&api.dirs);
+        let samples = (0..(8.0 * RATE) as usize)
+            .map(|index| {
+                let at = index as f64 / RATE;
+                let x = 0.2 + 0.6 * ((at - 3.0) / 2.0).clamp(0.0, 1.0) as f32;
+                let head = Area {
+                    left: x - 0.03,
+                    top: 0.2,
+                    right: x + 0.03,
+                    bottom: 0.35,
+                };
+                let body = Area {
+                    bottom: 1.0,
+                    ..head
+                };
+                Sample {
+                    at,
+                    people: vec![Seen {
+                        who: 0,
+                        body,
+                        head,
+                        sure: 0.9,
+                    }],
+                    interest: None,
+                }
+            })
+            .collect();
+        let people = People {
+            seconds: 8.0,
+            samples,
+        };
+        store.put(&key, Onlooker::NAME, &people);
+        store.put(
+            &key,
+            "0",
+            &Shots {
+                seconds: 8.0,
+                ..Shots::default()
+            },
+        );
+        let (changed, said) = run(
+            &mut api,
+            json!({ "do": "reframe", "clips": [on[0]], "width": 1080, "height": 1920 }),
+        );
+        assert!(changed && said.ok, "{said:?}");
+        assert_eq!(said.clips, on[..1]);
+        let after = doc(&api, &path);
+        assert_eq!(frame(&after), (1080, 1920));
+        let picture = |document: &Document<Model>, clip: &str| {
+            let id: ItemId = clip.parse().expect("an id");
+            document.items.get(id).expect("the clip").picture.clone()
+        };
+        let framed = picture(&after, &on[0]);
+        let keys = &framed.offset_x.keys;
+        let (first, last) = (keys.first().expect("keys"), keys.last().expect("keys"));
+        assert!((framed.scale.value - (16.0_f64 / 9.0).powi(2)).abs() < 0.01);
+        // To the left of the picture first, which is the picture to the right.
+        assert!(first.value > 0.5 && last.value < -0.5, "{keys:?}");
+        assert!(
+            !picture(&after, &on[1]).offset_x.is_keyed(),
+            "not asked for"
+        );
+
+        // A smaller one laid over is left where it is, unless it is named.
+        ok(api.dispatch(Request::BridgeRun {
+            path: path.clone(),
+            actions: vec![json!({ "do": "set_transform", "clip": on[1], "scale": 0.4 })],
+            dry_run: false,
+        }));
+        let (_, said) = run(&mut api, json!({ "do": "reframe" }));
+        assert_eq!(said.clips, on[..1]);
+
+        // Back in the footage's own shape it is whole again.
+        let (_, said) = run(
+            &mut api,
+            json!({ "do": "reframe", "clips": [on[0]], "width": 1920, "height": 1080 }),
+        );
+        assert!(said.ok, "{said:?}");
+        let whole = picture(&doc(&api, &path), &on[0]);
+        assert!(!whole.offset_x.is_keyed() && (whole.scale.value - 1.0).abs() < 1e-9);
+
+        // What cannot be done says so, and changes nothing.
+        for refused in [
+            json!({ "do": "reframe", "width": 1080 }),
+            json!({ "do": "reframe", "width": 0, "height": 1920 }),
+            json!({ "do": "reframe", "clips": ["nobody"] }),
+            json!({ "do": "reframe", "clips": [] }),
+        ] {
+            let (changed, said) = run(&mut api, refused);
+            assert!(!changed && said.error.is_some(), "{said:?}");
+        }
+        ok(api.dispatch(Request::BridgeRun {
+            path: path.clone(),
+            actions: vec![json!({ "do": "set_transform", "clip": on[0], "rotation": 10.0 })],
+            dry_run: false,
+        }));
+        let (changed, said) = run(&mut api, json!({ "do": "reframe", "clips": [on[0]] }));
+        assert!(!changed && said.error.expect("why").contains("turned"));
+    }
+
     /// The bridge: each action on its own, a bad one named and left out,
     /// everything in one step, and the whole mixtape out of one of them.
     #[test]

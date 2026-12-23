@@ -123,7 +123,7 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur }
+private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
@@ -194,6 +194,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "headbump" -> Panel.HeadBump
                 "mixtape" -> Panel.Mixtape
                 "motionblur" -> Panel.MotionBlur
+                "reframe" -> Panel.Reframe
                 else -> null
             },
         )
@@ -500,6 +501,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 )
                                 Panel.HeadBump -> HeadBumpPanel(bridge, model, headAsk, { headAsk = it }, { ringing = it }, close)
                                 Panel.MotionBlur -> MotionBlurPanel(bridge, model, close)
+                                Panel.Reframe -> ReframePanel(bridge, model, close)
                                 Panel.Mixtape -> MixtapePanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.Hits -> HitsPanel(model, close)
                                 Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
@@ -836,6 +838,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     "stickers" -> (panel == Panel.Stickers) to open(Panel.Stickers)
                     "filters" -> false to onClip { a.library(LibraryTab.Filters) }
                     "hits" -> (panel == Panel.Hits) to onClip(open(Panel.Hits))
+                    "reframe" -> (panel == Panel.Reframe) to open(Panel.Reframe)
                     "aspect" -> (panel == Panel.Aspect) to open(Panel.Aspect)
                     "background" -> (panel == Panel.Background) to open(Panel.Background)
                     else -> false to a.selectMain
@@ -886,6 +889,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val cutout = Tool(ConcatIcons.Razor, stringResource(R.string.phoneCutout_title), active = panel == Panel.Cutout, onClick = open(Panel.Cutout))
     val headBump = Tool(ConcatIcons.MirrorRotate, stringResource(R.string.phoneHead_title), active = panel == Panel.HeadBump, onClick = open(Panel.HeadBump))
     val motionBlur = Tool(ConcatIcons.Waveform, stringResource(R.string.phoneBlur_title), active = panel == Panel.MotionBlur, onClick = open(Panel.MotionBlur))
+    val reframe = Tool(ConcatIcons.Frame, stringResource(R.string.phoneReframe_title), active = panel == Panel.Reframe, onClick = open(Panel.Reframe))
     val hits = Tool(ConcatIcons.Curves, stringResource(R.string.phoneHits_title), active = panel == Panel.Hits, onClick = open(Panel.Hits))
     val remap = Tool(ConcatIcons.SpeedCurve, "Time Remap", active = panel == Panel.Remap, onClick = open(Panel.Remap))
     val speed = Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed))
@@ -918,7 +922,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         val mute = Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute)
         return when (group) {
             Group.Main -> listOfNotNull(split, over, overCut, effects, onLayer, presets, transform, remap.takeIf { video }, headBump, motionBlur, colour, cutout, delete)
-            Group.Edit -> listOfNotNull(split, shots.takeIf { video }, delete, duplicate, over, overCut, transform, crop, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
+            Group.Edit -> listOfNotNull(split, shots.takeIf { video }, delete, duplicate, over, overCut, transform, crop, reframe.takeIf { video }, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
             Group.Look -> listOfNotNull(effects, presets, hits, motionBlur, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
             Group.Move -> listOfNotNull(headBump, transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
             Group.Sound -> if (video) listOf(volume, fade, mute, captions) else listOf(captions)

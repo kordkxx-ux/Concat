@@ -30,3 +30,8 @@ description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape st
 - `motion_blur` puts `overflow.live-blur` last in a clip's chain, and `end_of` keeps it last when effects come after. It reads the frame before (`kept = true` on a package's pass): the engine keeps that picture per effect, frames played or exported in order need nothing, a frame drawn alone gets the one before drawn first (`PreviewSources::after`).
 - It finds one move for the whole picture first (shift, turn, zoom), then what differs from it. A cut inside a file is told by how much is left unexplained and is not blurred. Known weak spot: repeating patterns under a hard shake.
 - Characters come in without an outline. `outline: true` only when the person asked.
+
+## Reframe
+
+- `reframe` gives the timeline a frame and keeps the people of its videos in it, over `concat_footage::reframe::command`. It needs `clips.heads` on each video first, which keeps the shots too. Turned clips are left alone; a clip whose shape is the frame's is put back whole.
+- The phone's panel is `ReframePanel.kt`; which clips it is for is `api/Reframe.kt`.
