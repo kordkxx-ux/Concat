@@ -29,10 +29,12 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
     let on = step(0.001, progress) * step(progress, 0.999);
     let s = 0.09 * pct(params.split) * on;
-    for (var k = 0; k < 9; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(9, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let p = progress + (f32(k) / 8.0 - 0.5) * 0.12 * pct(params.blur) * on;
         let g = punch(uv, p);
         sum += vec4<f32>(punch(uv, p + s).r, g.g, punch(uv, p - s).b, g.a);
     }
-    return sum / 9.0;
+    return sum / f32(taps);
 }

@@ -41,7 +41,9 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     }
     var sum = vec4<f32>(0.0);
     let shade = 1.0 - pct(params.dim) * smoothstep(0.0, 0.5, p);
-    for (var k = 0; k < 10; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(10, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let c = card(p + (f32(k) / 9.0 - 0.5) * 0.09 * pct(params.blur));
         let at = (uv - vec2<f32>(0.5) - c.xy) / c.z + vec2<f32>(0.5);
         let inside = all(at >= vec2<f32>(0.0)) && all(at <= vec2<f32>(1.0));
@@ -52,5 +54,5 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
             sum += vec4<f32>(old.rgb * shade, old.a);
         }
     }
-    return sum / 10.0;
+    return sum / f32(taps);
 }

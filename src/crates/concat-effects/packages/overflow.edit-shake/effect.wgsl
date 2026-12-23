@@ -60,7 +60,9 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     let open = pct(params.blur) / 22.0;
     let lag = pct(params.split) * 0.02;
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < TAPS; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(TAPS, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let when = (f32(k) / f32(TAPS - 1) - 0.5) * open;
         let g = sample(move_at(uv, when, 0.0));
         if (lag > 0.0005) {
@@ -69,5 +71,5 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
             sum += g;
         }
     }
-    return sum / f32(TAPS);
+    return sum / f32(taps);
 }

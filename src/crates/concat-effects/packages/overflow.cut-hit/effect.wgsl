@@ -54,13 +54,15 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     let reach = 0.25 * d * pct(params.blur);
     let split = 0.035 * d * pct(params.split);
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < TAPS; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(TAPS, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let z = zoom * (1.0 + reach * f32(k) / f32(TAPS));
         let at = through(uv, off, turn, z);
         let g = sample(at);
         sum += vec4<f32>(sample(through(uv, off, turn, z * (1.0 + split))).r, g.g, sample(through(uv, off, turn, z * (1.0 - split * 0.7))).b, g.a);
     }
-    let c = sum / f32(TAPS);
+    let c = sum / f32(taps);
     let burst = pct(params.flash) * d * d;
     return vec4<f32>(c.rgb * (1.0 + 1.2 * burst) + vec3<f32>(0.75 * burst) * c.a, c.a);
 }

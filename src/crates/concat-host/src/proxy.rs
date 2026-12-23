@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use concat_core::frame::Signal;
+use concat_core::time::FrameRate;
 use concat_media::decode::{DecodeOptions, Decoder, FrameSource};
 use concat_media::{ColorRange, EncodeOptions, Encoder, FrameSink, Priority, RateMode, VideoCodec};
 
@@ -39,9 +40,10 @@ const SHORTEST_LONG_SIDE: u32 = 960;
 
 /// What a proxy is written as, in its name: a copy written to another
 /// recipe is another copy. Bumped when the recipe changes, so the copies
-/// an earlier build wrote - a keyframe every two seconds, before this -
-/// are written again and the old ones swept.
-const RECIPE: &str = "intra-1";
+/// an earlier build wrote - a keyframe every two seconds, then a
+/// variable-rate file's frames squeezed onto its average rate - are
+/// written again and the old ones swept.
+const RECIPE: &str = "intra-2";
 
 /// Whether a `width` by `height` file is worth a proxy: every video with
 /// a picture. The seek a proxy saves costs as much on an HD file as on a
@@ -148,7 +150,17 @@ pub fn ensure(
     let size = size_for(width, height);
     set_progress(&source, Some(0.0));
     crate::scheduler().submit(Priority::Proxy, move || {
-        let written = write(&source, &target, size, range);
+        // A percent at a time: the lock is shared with the window, which
+        // reads it on every publish of the bin.
+        let mut said = 0.0;
+        let mut step = |done: f32| {
+            if done - said >= 0.01 {
+                said = done;
+                set_progress(&source, Some(done));
+            }
+            true
+        };
+        let written = write(&source, &target, size, range, &Recipe::default(), &mut step);
         set_progress(&source, None);
         match written {
             Ok(()) => {
@@ -218,7 +230,8 @@ fn set_progress(media: &str, done: Option<f32>) {
 /// Removes the proxies under `project` that `keep` does not name: the
 /// copies of media no longer in the project, or read as a range they no
 /// longer are. Nothing else sweeps this folder, and there is a proxy of
-/// every video the project ever held (audit 2026-09-23, #15). One being written is left for its writer.
+/// every video the project ever held (audit 2026-09-23, #15). One being
+/// written is left for its writer, the partial file it writes into too.
 /// Returns how many files went.
 pub fn sweep(project: &Path, keep: &HashSet<PathBuf>) -> usize {
     let dir = project.join("cache").join("proxy");
@@ -234,6 +247,7 @@ pub fn sweep(project: &Path, keep: &HashSet<PathBuf>) -> usize {
         if path.extension().is_some_and(|extension| extension == "mp4")
             && !keep.contains(&path)
             && !writing.contains(&path)
+            && !writing.iter().any(|target| partial_of(target) == path)
             && std::fs::remove_file(&path).is_ok()
         {
             removed += 1;
@@ -242,26 +256,79 @@ pub fn sweep(project: &Path, keep: &HashSet<PathBuf>) -> usize {
     removed
 }
 
+/// `rate` as MPEG-4 can state it, which counts no more than 65,535 ticks a
+/// second: an odd average of 119.881 is 119.88 to it.
+fn countable(rate: FrameRate) -> FrameRate {
+    if rate.fps().numerator() <= 65_535 {
+        return rate;
+    }
+    let hundredths = (rate.fps().as_f64() * 100.0).round() as i64;
+    FrameRate::checked(hundredths, 100).unwrap_or(FrameRate::THIRTY)
+}
+
+/// What [`write`] says when its `step` stopped it.
+pub const STOPPED: &str = "stopped";
+
+/// How a copy is written, where a desktop and a phone differ.
+#[derive(Clone, Copy, Debug)]
+pub struct Recipe {
+    /// Decode the original wherever the preference says, a phone's chip
+    /// included, rather than on the CPU: a phone's cores are no match for
+    /// 4K HEVC.
+    pub chip: bool,
+    /// Keep an HDR original's signal. Without it the copy is tone-mapped to
+    /// SDR, as an SDR timeline shows the original anyway: a phone has no
+    /// encoder for ten bits it can be sure of, and none that makes every
+    /// frame a keyframe.
+    pub hdr: bool,
+    /// The quality, as an x264 CRF.
+    pub crf: u8,
+}
+
+impl Default for Recipe {
+    fn default() -> Self {
+        Recipe {
+            chip: false,
+            hdr: true,
+            crf: 23,
+        }
+    }
+}
+
+/// The name a copy is written under until it is whole: beside `target`,
+/// and still one the muxer knows the format of.
+fn partial_of(target: &Path) -> PathBuf {
+    target.with_extension("part.mp4")
+}
+
 /// Writes the proxy of `source`, read as `range`, at `size` to `target`:
-/// the working codec (see [`VideoCodec::WORKING`]), two threads, in
-/// software, into a temporary name
-/// that is moved into place only when whole, so a copy that is there is a
-/// copy that is complete. The copy is tagged video range and converted to
-/// match, so it is read as it is and needs no correction of its own. An
-/// HDR source's copy keeps its signal - HEVC in ten bits, HLG or PQ as the
-/// source is, on the hardware encoder where there is one - so an HDR
-/// timeline plays it as the original draws when paused.
+/// MPEG-4 with every frame a keyframe, on two threads, into a temporary
+/// name that is moved into place only when whole, so a copy that is there
+/// is a copy that is complete. The copy is tagged video range and converted
+/// to match, so it is read as it is and needs no correction of its own. An
+/// HDR source's copy keeps its signal, where the recipe asks for that -
+/// HEVC in ten bits, HLG or PQ as the source is, on the hardware encoder
+/// where there is one - so an HDR timeline plays it as the original draws
+/// when paused.
+///
+/// `step` hears how far it is, 0 to 1, before every frame, and stops it by
+/// answering false: nothing is left on the disk then.
 pub fn write(
     source: &str,
     target: &Path,
     (width, height): (u32, u32),
     range: Option<ColorRange>,
+    recipe: &Recipe,
+    step: &mut dyn FnMut(f32) -> bool,
 ) -> Result<(), String> {
     let info = concat_media::probe(source).map_err(|error| error.to_string())?;
+    // At the cadence, one frame an instant, as the pool reads the original:
+    // a phone films at a variable rate, and its frames laid end to end at
+    // their average showed the copy up to seconds away from the original.
     let (rate, signal) = info
         .video
         .as_ref()
-        .map(|video| (video.frame_rate, video.signal))
+        .map(|video| (countable(video.cadence), video.signal))
         .ok_or_else(|| "no video stream".to_owned())?;
     // A proxy has no alpha channel, so a see-through file's copy would
     // play with its clear parts black, over everything below it. Such a
@@ -269,29 +336,30 @@ pub fn write(
     if info.video.as_ref().is_some_and(|video| video.alpha) {
         return Err("its picture has an alpha channel, which a proxy would lose".to_owned());
     }
-    let hdr = matches!(signal, Signal::Hlg | Signal::Pq);
+    let hdr = recipe.hdr && matches!(signal, Signal::Hlg | Signal::Pq);
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder)
             .map_err(|error| format!("{}: {error}", folder.display()))?;
     }
-    // Written beside the target under a name the muxer still knows the
-    // format of, and moved into place only when whole.
-    let partial = target.with_extension("part.mp4");
-    let options = DecodeOptions::default()
+    let partial = partial_of(target);
+    let mut options = DecodeOptions::default()
         .scaled_to(width, height)
-        .in_software()
+        .at_rate(rate)
         .threaded(2)
         .in_range(range)
         .deep(hdr);
+    if !recipe.chip {
+        options = options.in_software();
+    }
     let mut decoder = Decoder::open(source, &options).map_err(|error| error.to_string())?;
     let encoding = EncodeOptions {
         codec: if hdr {
             VideoCodec::Hevc
         } else {
-            VideoCodec::WORKING
+            VideoCodec::Mpeg4
         },
         preset: "veryfast".to_owned(),
-        crf: 23,
+        crf: recipe.crf,
         // A proxy is a working copy: the CRF says how good, and no
         // bitrate target ever applies to it.
         rate_mode: RateMode::Vbr,
@@ -318,18 +386,18 @@ pub fn write(
         .filter(|frames| *frames >= 1.0);
     let result = (|| {
         let mut written = 0u64;
-        while let Some(frame) = decoder.next_frame().map_err(|error| error.to_string())? {
+        loop {
+            let done = expected.map_or(0.0, |expected| written as f64 / expected);
+            if !step((done as f32).min(1.0)) {
+                return Err(STOPPED.to_owned());
+            }
+            let Some(frame) = decoder.next_frame().map_err(|error| error.to_string())? else {
+                break;
+            };
             encoder
                 .write_frame(&frame)
                 .map_err(|error| error.to_string())?;
             written += 1;
-            // A percent at a time: the lock is shared with the window,
-            // which reads it on every publish of the bin.
-            if let Some(expected) = expected
-                && written.is_multiple_of((expected / 100.0).ceil().max(1.0) as u64)
-            {
-                set_progress(source, Some((written as f64 / expected) as f32));
-            }
         }
         encoder.finish().map_err(|error| error.to_string())
     })();
@@ -407,7 +475,7 @@ mod tests {
             Some(&target),
             path_for(&project, &source, None, false).as_ref()
         );
-        write(&source, &target, (320, 180), None).expect("writes the proxy");
+        write(&source, &target, (320, 180), None, &Recipe::default(), &mut |_| true).expect("writes the proxy");
         let info = concat_media::probe(&target).expect("probes");
         let video = info.video.expect("has pictures");
         assert_eq!((video.codec.as_str(), video.signal), ("hevc", Signal::Hlg));
@@ -444,7 +512,7 @@ mod tests {
         );
         let dir = std::env::temp_dir().join(format!("concat-proxy-alpha-{}", std::process::id()));
         let target = dir.join("proxy.mp4");
-        assert!(write(source, &target, (64, 64), None).is_err());
+        assert!(write(source, &target, (64, 64), None, &Recipe::default(), &mut |_| true).is_err());
         assert!(!target.exists(), "nothing written");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -482,7 +550,7 @@ mod tests {
         }
         let source = media.to_string_lossy().into_owned();
         let target = dir.join("proxy.mp4");
-        write(&source, &target, size_for(320, 576), None).expect("writes the proxy");
+        write(&source, &target, size_for(320, 576), None, &Recipe::default(), &mut |_| true).expect("writes the proxy");
         let info = concat_media::probe(&target).expect("probes");
         let video = info.video.expect("has pictures");
         assert_eq!(
@@ -491,6 +559,57 @@ mod tests {
             "every one of the 90 frames is a keyframe"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A variable-rate file's copy shows, at every instant, the frame the
+    /// file itself shows there, and an odd rate is one MPEG-4 can state.
+    #[test]
+    fn the_copy_of_a_variable_rate_file_keeps_its_time() {
+        let source = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../concat-media/fixtures/vfr-still-screen.mp4"
+        );
+        let dir = tempfile::tempdir().expect("a folder");
+        let target = dir.path().join("proxy.mp4");
+        let video = concat_media::probe(source)
+            .expect("probes")
+            .video
+            .expect("has pictures");
+        write(
+            source,
+            &target,
+            (video.width & !1, video.height & !1),
+            None,
+            &Recipe::default(),
+            &mut |_| true,
+        )
+        .expect("writes the proxy");
+        let length = |path: &Path| {
+            let info = concat_media::probe(path).expect("probes");
+            info.duration.expect("a length").as_f64()
+        };
+        let (was, is) = (length(Path::new(source)), length(&target));
+        assert!((was - is).abs() < 0.1, "{was} s became {is} s");
+        let pool = concat_media::ReaderPool::new(64 << 20, 4);
+        for tenth in 0..(was * 10.0) as i64 {
+            let time = concat_core::time::Rational::new(tenth, 10);
+            let read = |path: &Path| {
+                pool.frame(&concat_media::FrameRequest::new(path, time, 64, 36))
+                    .expect("reads")
+            };
+            let (own, copy) = (read(Path::new(source)), read(&target));
+            let apart = own
+                .pixels()
+                .iter()
+                .zip(copy.pixels())
+                .map(|(a, b)| f64::from(a.abs_diff(*b)))
+                .sum::<f64>()
+                / own.pixels().len() as f64;
+            assert!(apart < 6.0, "at {time:?} they are {apart:.1} apart");
+        }
+        let odd = FrameRate::checked(119_881, 1_000).expect("a rate");
+        assert_eq!(FrameRate::checked(11_988, 100), Some(countable(odd)));
+        assert_eq!(countable(FrameRate::THIRTY), FrameRate::THIRTY);
     }
 
     #[test]
@@ -612,8 +731,9 @@ mod tests {
         let kept = dir.join("1111111111111111.mp4");
         let stale = dir.join("2222222222222222.mp4");
         let busy = dir.join("3333333333333333.mp4");
-        let partial = dir.join("4444444444444444.mp4.part");
-        for file in [&kept, &stale, &busy, &partial] {
+        let partial = partial_of(&busy);
+        let abandoned = partial_of(&stale);
+        for file in [&kept, &stale, &busy, &partial, &abandoned] {
             std::fs::write(file, b"x").expect("writes");
         }
         writing()
@@ -621,9 +741,9 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(busy.clone());
         let keep: HashSet<PathBuf> = [kept.clone()].into_iter().collect();
-        assert_eq!(sweep(&scratch, &keep), 1);
+        assert_eq!(sweep(&scratch, &keep), 2);
         assert!(kept.is_file() && busy.is_file() && partial.is_file());
-        assert!(!stale.is_file());
+        assert!(!stale.is_file() && !abandoned.is_file());
         writing()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

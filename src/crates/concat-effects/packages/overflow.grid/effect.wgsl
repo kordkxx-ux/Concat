@@ -20,7 +20,9 @@ fn wall(uv: vec2<f32>, n: f32) -> vec4<f32> {
 
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < 6; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(6, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let t = max(frame.clip_time + f32(k) / 5.0 * pct(params.blur) / 30.0, 0.0);
         var x = 1.0;
         if (params.length > 0.5) {
@@ -36,5 +38,5 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
         }
         sum += wall(uv, many);
     }
-    return mix(sample(uv), sum / 6.0, pct(params.amount));
+    return mix(sample(uv), sum / f32(taps), pct(params.amount));
 }

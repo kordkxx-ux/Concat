@@ -11,13 +11,52 @@
 //! Surface, draws the monitor's texture straight to it, and paces playback
 //! from the audio device's clock.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use concat_api::Api;
+use concat_host::copies::{self, Copies};
 use concat_host::playback::Playback;
+use concat_host::showing::Showing;
 
 use crate::{Clock, MobileError, Stats, audio_specs, render};
+
+/// How far the light copies of a project's videos are.
+#[derive(Clone, Copy, Debug, uniffi::Record)]
+pub struct CopiesProgress {
+    /// The videos that have one.
+    pub ready: u32,
+    /// The videos still to get one.
+    pub waiting: u32,
+    /// How far the one being written is, 0 to 1.
+    pub fraction: f32,
+}
+
+/// The light copies a project keeps.
+#[derive(Clone, Copy, Debug, uniffi::Record)]
+pub struct CopiesKept {
+    /// How many.
+    pub files: u32,
+    /// Their bytes on the disk.
+    pub bytes: u64,
+}
+
+/// The light copies kept by the project whose folder is `path`, open or not.
+#[uniffi::export]
+pub fn copies_kept(path: String) -> CopiesKept {
+    let (files, bytes) = copies::kept(std::path::Path::new(&path));
+    CopiesKept {
+        files: u32::try_from(files).unwrap_or(u32::MAX),
+        bytes,
+    }
+}
+
+/// Deletes them, and says how many bytes that freed. Nothing of the edit is
+/// lost: they are written again when the project is next opened with them on.
+#[uniffi::export]
+pub fn clear_copies(path: String) -> u64 {
+    copies::clear(std::path::Path::new(&path))
+}
 
 /// The picture and sound of one open project.
 #[derive(uniffi::Object)]
@@ -26,6 +65,9 @@ pub struct Preview {
     path: String,
     playback: Arc<Playback>,
     renderer: render::Handle,
+    copies: Arc<Copies>,
+    /// Whether copies are to be written; off until the app says so.
+    copying: AtomicBool,
     /// Where the last clip ends, in seconds, as of the last refresh: read
     /// on every frame of the transport, so never by locking the API.
     duration_bits: AtomicU64,
@@ -34,23 +76,28 @@ pub struct Preview {
 impl Preview {
     /// A preview of `path`, which `api` must have open.
     pub(crate) fn open(api: Arc<Mutex<Api>>, path: String) -> Result<Arc<Preview>, MobileError> {
-        {
+        let copies = {
             let api = lock(&api);
-            api.open_session(&path)
+            let session = api
+                .open_session(&path)
                 .map_err(|error| MobileError::Failed {
                     reason: error.message,
                 })?;
-        }
+            let folder = std::path::Path::new(session.path());
+            Arc::new(Copies::open(folder, &session.document()))
+        };
         let clock = Arc::new(Clock {
             position_bits: AtomicU64::new(0f64.to_bits()),
         });
         let playback = Playback::start(clock)?;
-        let renderer = render::Handle::start(Arc::clone(&playback));
+        let renderer = render::Handle::start(Arc::clone(&playback), Some(Arc::clone(&copies)));
         let preview = Arc::new(Preview {
             api,
             path,
             playback,
             renderer,
+            copies,
+            copying: AtomicBool::new(false),
             duration_bits: AtomicU64::new(0f64.to_bits()),
         });
         preview.refresh()?;
@@ -66,6 +113,43 @@ impl Preview {
     pub fn set_quality(&self, share: u32) {
         render::set_share(share);
         self.renderer.seek(self.playback.position_now());
+    }
+
+    /// What of the edit the preview draws, from the next frame on: "all",
+    /// "no-blur" or "no-effects" - lighter to play, and what a held "before
+    /// and after" shows as before. Exports and the edit are untouched.
+    pub fn set_showing(&self, showing: String) -> Result<(), MobileError> {
+        let showing = Showing::named(&showing).ok_or_else(|| MobileError::Failed {
+            reason: format!("a preview cannot show \"{showing}\""),
+        })?;
+        self.renderer.show(showing);
+        Ok(())
+    }
+
+    /// Whether the videos get light copies, which the preview reads while it
+    /// plays and under a finger; at rest it shows the videos themselves, as
+    /// an export always does. On, they are written while nothing else needs
+    /// the phone. Off, none is written or read, and those there stay.
+    pub fn set_copies(&self, on: bool) {
+        render::use_copies(on);
+        self.copying.store(on, Ordering::Relaxed);
+        self.copies.wanted(on);
+        if on {
+            let api = lock(&self.api);
+            if let Ok(session) = api.open_session(&self.path) {
+                self.copies.tend(&session.document());
+            }
+        }
+    }
+
+    /// How far the light copies are.
+    pub fn copies(&self) -> CopiesProgress {
+        let progress = self.copies.progress();
+        CopiesProgress {
+            ready: u32::try_from(progress.ready).unwrap_or(u32::MAX),
+            waiting: u32::try_from(progress.waiting).unwrap_or(u32::MAX),
+            fraction: progress.fraction,
+        }
     }
 
     /// Reads the edit again from the API and hands it to playback and the
@@ -91,7 +175,11 @@ impl Preview {
         self.playback
             .set_clips(std::path::PathBuf::from(session.path()), specs);
         self.renderer.edit(clips, session.frame());
-        let duration = session.document().showing_end().display_seconds();
+        let document = session.document();
+        if self.copying.load(Ordering::Relaxed) {
+            self.copies.tend(&document);
+        }
+        let duration = document.showing_end().display_seconds();
         self.duration_bits
             .store(duration.to_bits(), Ordering::Relaxed);
         drop(api);
@@ -165,6 +253,13 @@ impl Preview {
     /// What the render thread measured.
     pub fn stats(&self) -> Stats {
         self.renderer.stats()
+    }
+}
+
+impl Drop for Preview {
+    /// Nothing more goes into the project's folder: it may be deleted next.
+    fn drop(&mut self) {
+        self.copies.close();
     }
 }
 

@@ -32,7 +32,9 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     let before = p < LAND;
     let power = mix(2.0, 5.5, pct(params.sharp));
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < 14; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(14, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         var t = p + (f32(k) / 13.0 - 0.5) * 0.09 * pct(params.blur);
         t = select(clamp(t, LAND, 1.0), clamp(t, 0.0, LAND - 0.001), before);
         if (before) {
@@ -46,5 +48,5 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
             sum += to_at(fold((uv - b) / scale + b));
         }
     }
-    return sum / 14.0;
+    return sum / f32(taps);
 }
