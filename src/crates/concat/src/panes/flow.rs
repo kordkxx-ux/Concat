@@ -796,11 +796,11 @@ impl FlowPane {
                 }
                 studio.flow_put(&[link], all);
             }
-            "add_transition" => {
-                if is(text("id"), concat_effects::manifest::Kind::Transition).is_some() {
-                    let long = number("seconds").unwrap_or(0.36).clamp(0.1, 2.0);
-                    studio.flow_transitions(text("id"), long, all);
-                }
+            "add_transition"
+                if is(text("id"), concat_effects::manifest::Kind::Transition).is_some() =>
+            {
+                let long = number("seconds").unwrap_or(0.36).clamp(0.1, 2.0);
+                studio.flow_transitions(text("id"), long, all);
             }
             "add_preset" => {
                 if let Some(preset) = self.preset(text("id")).cloned() {

@@ -391,6 +391,10 @@ fn ride(item: &dm::Item, path: &Track, of: impl Fn(&HeadAt) -> f64) -> dm::Param
     param
 }
 
+/// The beats a clip plays under, and the tempo felt there; see
+/// [`beats_under`].
+type Pulse = (Vec<(f64, f64, f64)>, f64);
+
 /// The beats a clip plays under: seconds into the clip, counted from the
 /// song's first bar, and how hard each hits. Also the tempo felt there.
 fn beats_under(
@@ -398,7 +402,7 @@ fn beats_under(
     document: &Model,
     id: ItemId,
     item: &dm::Item,
-) -> Option<(Vec<(f64, f64, f64)>, f64)> {
+) -> Option<Pulse> {
     let sequence = document.lanes.get(item.lane)?.sequence;
     let (from, to) = (item.start, item.start + item.len);
     let mut songs: Vec<(bool, &dm::Item)> = document
