@@ -555,6 +555,20 @@ pub fn catalogue() -> Vec<Tool> {
             Summary,
         ),
         method(
+            "hits_find",
+            "Find a song's kicks and snares",
+            "Listens to a clip's sound for its kicks and snares and for how loud its low end, middle and top are, as a job: returns a `job` id; follow it with `export_status`. It is kept, so it is done once. Then `effect_react`, or `bridge_run`'s `react` (clip, index, param and the same settings), ties a knob of an effect to them.",
+            "hits.find",
+            Raw,
+        ),
+        method(
+            "effect_react",
+            "Tie an effect to the sound",
+            "Makes one knob (`key`) of the effect at `entry` on a clip follow the sound over it: `react.part` is `kick`, `snare`, `low`, `mid` or `high`, with `strength` and `threshold` 0 to 100, and `attack` and `release` in seconds. Needs `hits_find` on the song first. It lays ordinary keys in place of those there, so they can be changed one by one, and takes one undo.",
+            "effects.react",
+            Raw,
+        ),
+        method(
             "clips_heads",
             "Find the heads in a clip",
             "Looks through a video or a picture (`clipId`) for whose head is where, as a job: returns a `job` id; follow it with `export_status`. It is kept with the file. A video needs it before `bridge_run`'s `head_bump`; a picture does not. Real faces are found surely; drawn and covered ones only by their outline, or not at all - then give `head_bump` a `place`.",
@@ -1281,6 +1295,11 @@ mod tests {
             (
                 "duck_lay",
                 json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "level": 0.2, "fade": 0.4 }),
+            ),
+            ("hits_find", json!({ "path": "/tmp/Cut", "clipId": "c1" })),
+            (
+                "effect_react",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "entry": 0, "key": "amount", "react": { "part": "snare", "strength": 80.0, "release": 0.25 } }),
             ),
             ("clips_heads", json!({ "path": "/tmp/Cut", "clipId": "c1" })),
             ("heads_cancel", json!({ "job": "j1" })),

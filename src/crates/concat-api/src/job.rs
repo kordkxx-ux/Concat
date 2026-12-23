@@ -113,6 +113,7 @@ impl Book {
             Event::ExportFailed { error, .. }
             | Event::CaptionsFailed { error, .. }
             | Event::BeatsFailed { error, .. }
+            | Event::HitsFailed { error, .. }
             | Event::ModelsFailed { error, .. }
             | Event::SpeechFailed { error, .. }
             | Event::SmoothFailed { error, .. }
@@ -144,6 +145,7 @@ impl Book {
             | Event::ScenesDone { .. }
             | Event::HeadsDone { .. }
             | Event::BeatsDone { .. }
+            | Event::HitsDone { .. }
             | Event::ModelsDone { .. } => {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
@@ -166,6 +168,10 @@ impl Book {
                 stage, fraction, ..
             } => {
                 status.stage = Some(stage.clone());
+                status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
+            }
+            Event::HitsProgress { fraction, .. } => {
+                status.stage = Some("listening".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
             Event::ScenesProgress { fraction, .. } | Event::HeadsProgress { fraction, .. } => {
