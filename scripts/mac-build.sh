@@ -69,6 +69,9 @@ export RUSTUP_TOOLCHAIN=$channel
 
 export MACOSX_DEPLOYMENT_TARGET=12.0 GGML_NATIVE=OFF CARGO_TERM_COLOR=never
 export CARGO_PROFILE_APP_LTO=thin CARGO_PROFILE_APP_CODEGEN_UNITS=16
+# macOS 27 does not load a stripped macro library (rust-lang/rust#157750);
+# they are not in the app, so nothing is lost by leaving them whole.
+export CARGO_PROFILE_APP_BUILD_OVERRIDE_STRIP=none
 target=aarch64-apple-darwin
 
 step "FFmpeg"
