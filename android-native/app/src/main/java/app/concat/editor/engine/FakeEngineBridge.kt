@@ -52,6 +52,9 @@ class FakeEngineBridge(context: Context) : EngineBridge {
     internal class Session(val path: String, var view: JSONObject) {
         val undo = ArrayDeque<String>()
         val redo = ArrayDeque<String>()
+
+        /** The gesture the last step was a move of; empty for a step of its own. */
+        var gesture = ""
         val project get() = view.getJSONObject("project")
         val timeline get() = project.getJSONArray("timelines").getJSONObject(0)
         val tracks get() = timeline.getJSONArray("tracks")
@@ -102,7 +105,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
             sessions.remove(session.path)
             JSONObject()
         }
-        "edit.apply" -> session(request).let { session -> edit(session) { applyCommand(session, request.getJSONObject("command")) } }
+        "edit.apply" -> session(request).let { session -> edit(session, request.optString("gesture")) { applyCommand(session, request.getJSONObject("command")) } }
         "edit.undo" -> session(request).let { step(it, it.undo, it.redo) }
         "edit.redo" -> session(request).let { step(it, it.redo, it.undo) }
         "media.import" -> session(request).let { session -> edit(session) { import(session, request.getString("file")) } }
@@ -562,7 +565,12 @@ class FakeEngineBridge(context: Context) : EngineBridge {
     // -- edits --------------------------------------------------------------
 
     /** Runs one undoable edit on a copy, committing it only if it worked. */
-    private fun edit(session: Session, body: () -> String?): JSONObject {
+    private fun edit(session: Session, gesture: String = "", body: () -> String?): JSONObject {
+        // A move of the gesture the last step was: made in its place.
+        if (gesture.isNotEmpty() && gesture == session.gesture && session.redo.isEmpty()) {
+            session.undo.removeLastOrNull()?.let { session.view = JSONObject(it) }
+        }
+        session.gesture = ""
         val before = session.view.toString()
         val created = try {
             body()
@@ -573,6 +581,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         if (session.view.toString() != before) {
             session.undo.addLast(before)
             session.redo.clear()
+            session.gesture = gesture
         }
         return session.viewOut(created)
     }
@@ -580,6 +589,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
     private fun step(session: Session, from: ArrayDeque<String>, to: ArrayDeque<String>): JSONObject {
         val state = from.removeLastOrNull() ?: return session.viewOut()
         to.addLast(session.view.toString())
+        session.gesture = ""
         session.view = JSONObject(state)
         return session.viewOut()
     }

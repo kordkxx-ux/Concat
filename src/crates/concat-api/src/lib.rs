@@ -519,7 +519,11 @@ impl Api {
                 })?;
                 view(self.apply_doc(&path, DocCommand::SetTimelineVideo { sequence, frame })?)
             }
-            Request::EditApply { path, command } => view(self.apply(&path, *command)?),
+            Request::EditApply {
+                path,
+                command,
+                gesture,
+            } => view(self.apply_within(&path, gesture.as_deref(), *command)?),
             Request::EditUndo { path } => {
                 let session = self.session_mut(&path)?;
                 session.undo();
@@ -898,8 +902,18 @@ impl Api {
         self.session_mut(path)?.save(name).map_err(ApiError::failed)
     }
 
-    /// [`Request::EditApply`].
+    /// [`Request::EditApply`], as a step of its own.
     pub fn apply(&mut self, path: &str, command: Command) -> Result<EditorView, ApiError> {
+        self.apply_within(path, None, command)
+    }
+
+    /// [`Request::EditApply`]: one move of `gesture`, when it names one.
+    pub fn apply_within(
+        &mut self,
+        path: &str,
+        gesture: Option<&str>,
+        command: Command,
+    ) -> Result<EditorView, ApiError> {
         // A cover of a picture is a still of the bin: added first, when it
         // is not there, then named.
         if let Command::SetCover {
@@ -919,7 +933,9 @@ impl Api {
         }
         let document = self.session(path)?.document();
         let command = wire::to_doc(&document, &command).map_err(ApiError::invalid)?;
-        self.apply_doc(path, command)
+        let session = self.session_mut(path)?;
+        let change = session.apply_within(gesture, &command).map_err(refused)?;
+        Ok(view_of(session, change.applied.created))
     }
 
     /// Applies one of the document's own commands.
@@ -3011,6 +3027,7 @@ mod tests {
             request,
             Request::EditApply {
                 path: "/p".to_owned(),
+                gesture: None,
                 command: Box::new(Command::AddTextClip {
                     above: false,
                     track_id: None,
@@ -3054,6 +3071,7 @@ mod tests {
         let mut run = |api: &mut Api, command: serde_json::Value| {
             view(ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(serde_json::from_value(command).expect("a command")),
             })))
         };
@@ -3113,6 +3131,7 @@ mod tests {
         // One batch, one step.
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(
                 serde_json::from_value(serde_json::json!({
                     "op": "batch", "commands": [
@@ -3126,6 +3145,69 @@ mod tests {
         assert_eq!(clips(&api, &path)[0].1.picture.anchor_x, 0.0);
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         check(&api);
+    }
+
+    /// A curve pulled about under a finger: every move shows, and one undo
+    /// puts back what was there before the finger came down. The next drag
+    /// is a step of its own.
+    #[test]
+    fn the_moves_of_one_gesture_are_one_step() {
+        let (mut api, scratch, _) = api();
+        let location = scratch.path().join("projects");
+        std::fs::create_dir_all(&location).expect("location");
+        let location = location.to_string_lossy().into_owned();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: location.clone(),
+            name: "Dragged".to_owned(),
+            video: None,
+        }));
+        let path = format!("{location}/Dragged");
+        let run = |api: &mut Api, gesture: Option<&str>, command: serde_json::Value| {
+            let request = serde_json::json!({
+                "method": "edit.apply", "path": path, "gesture": gesture, "command": command
+            });
+            view(ok(api.dispatch(
+                serde_json::from_value(request).expect("a request"),
+            )))
+        };
+        let media = run(
+            &mut api,
+            None,
+            serde_json::json!({"op": "addMedia", "item": still("/nowhere/still.png")}),
+        )
+        .created_id
+        .expect("minted");
+        let clip = run(
+            &mut api,
+            None,
+            serde_json::json!({"op": "addClipAtFirstFree", "mediaId": media, "start": 0.0}),
+        )
+        .created_id
+        .expect("minted");
+        let key = |at: f64, ease: [f64; 4]| {
+            serde_json::json!({"op": "setClipKey", "clipId": clip, "property": "scale",
+                "at": at, "value": 1.0 + at, "ease": ease})
+        };
+        let straight = [0.0, 0.0, 1.0, 1.0];
+        let keys = serde_json::json!({"op": "batch", "commands": [key(0.0, straight), key(1.0, straight)]});
+        run(&mut api, None, keys);
+        let ease = |api: &Api| match clips(api, &path)[0].1.picture.scale.keys[1].ease {
+            concat_doc::model::Ease::Bezier { x1, y1, x2, y2 } => [x1, y1, x2, y2],
+            ref other => panic!("not a curve: {other:?}"),
+        };
+        for x1 in [0.1, 0.2, 0.3] {
+            run(&mut api, Some("first"), key(1.0, [x1, 0.0, 1.0, 1.0]));
+            assert_eq!(ease(&api)[0], x1, "each move shows");
+        }
+        run(&mut api, Some("second"), key(1.0, [0.3, 0.0, 0.5, 1.4]));
+        run(&mut api, Some("second"), key(1.0, [0.3, 0.0, 0.6, 1.5]));
+        let undo = |api: &mut Api| ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        undo(&mut api);
+        assert_eq!(ease(&api), [0.3, 0.0, 1.0, 1.0], "the second drag, whole");
+        undo(&mut api);
+        assert_eq!(ease(&api), straight, "the first drag, whole");
+        ok(api.dispatch(Request::EditRedo { path: path.clone() }));
+        assert_eq!(ease(&api), [0.3, 0.0, 1.0, 1.0]);
     }
 
     #[test]
@@ -3155,6 +3237,7 @@ mod tests {
 
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
@@ -3162,6 +3245,7 @@ mod tests {
         let media_id = added.created_id.expect("minted");
         let placed = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id,
                 start: 2.0,
@@ -3202,12 +3286,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Masked");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         let placed = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -3303,12 +3389,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Captioned");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         let placed = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 2.0,
@@ -3386,12 +3474,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Listed");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 2.0,
@@ -3519,12 +3609,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Worded");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 2.0,
@@ -3703,12 +3795,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Held");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         let placed = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -3777,6 +3871,7 @@ mod tests {
             .to_string();
         let refused = err(api.dispatch(Request::EditApply {
             path,
+            gesture: None,
             command: Box::new(Command::AddClip {
                 media_id: "m999".to_owned(),
                 track_id,
@@ -3834,6 +3929,7 @@ mod tests {
         let path = project(&mut api, &scratch, "History");
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddTextClip {
                 above: false,
                 track_id: None,
@@ -3901,12 +3997,14 @@ mod tests {
         // has a clip, and fails in the render, which is an event.
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -3969,12 +4067,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Word");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/cancelled/still.png"),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -4019,12 +4119,14 @@ mod tests {
         write_png(&grey, 640, 360, &[0x60, 0x60, 0x60, 0xff].repeat(640 * 360)).expect("grey");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still(&grey.to_string_lossy()),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -4538,6 +4640,7 @@ mod tests {
             let media_id = media_of(&api, file);
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(Command::AddClipAtFirstFree {
                     media_id,
                     start: if file.ends_with("wav") { 0.0 } else { at },
@@ -4896,6 +4999,7 @@ mod tests {
         for (file, start) in [(&video, 0.0), (&video, 8.0), (&song, 0.0)] {
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(Command::AddClipAtFirstFree {
                     media_id: of(file),
                     start,
@@ -5043,6 +5147,7 @@ mod tests {
                 .to_string();
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(Command::AddClipAtFirstFree {
                     media_id: id,
                     start: 20.0,
@@ -5075,6 +5180,7 @@ mod tests {
             let split = |at: f64| json!({ "op": "splitClips", "clipIds": [clip], "time": at });
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(
                     serde_json::from_value(
                         json!({ "op": "batch", "commands": [split(cuts[0]), split(21.0)] }),
@@ -5100,6 +5206,7 @@ mod tests {
             edits += 1;
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(serde_json::from_value(command).expect("a command")),
             }))
         };

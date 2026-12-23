@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,13 +71,16 @@ private val EASES = listOf(
 /**
  * Where the clip is on the frame, number by number, with a keyframe for
  * each: the same numbers a finger on the preview moves. While it is open
- * [onAnchoring] can hand the finger to the anchor.
+ * [onAnchoring] can hand the finger to the anchor. [curving] opens it on
+ * the curve between two keyframes.
  */
 @Composable
-fun TransformPanel(clip: Clip, position: Double, editor: EditorViewModel, anchoring: Boolean, onAnchoring: (Boolean) -> Unit, onClose: () -> Unit) {
+fun TransformPanel(clip: Clip, position: Double, editor: EditorViewModel, anchoring: Boolean, onAnchoring: (Boolean) -> Unit, onClose: () -> Unit, curving: Boolean = false) {
     DisposableEffect(clip.id) { onDispose { onAnchoring(false) } }
     val at = clip.shareAt(position)
     val keyed = clip.tracks.isNotEmpty()
+    var curved by rememberSaveable { mutableStateOf(curving) }
+    val way = Way.at(clip, editor)
     ToolPanel(
         stringResource(R.string.phoneMove_title),
         onClose = onClose,
@@ -89,13 +93,21 @@ fun TransformPanel(clip: Clip, position: Double, editor: EditorViewModel, anchor
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconAction(ConcatIcons.ChevronLeft, stringResource(R.string.keyframesPane_previousKey), { editor.seekKey(false) }, box = 36.dp)
                 IconAction(ConcatIcons.ChevronRight, stringResource(R.string.keyframesPane_nextKey), { editor.seekKey(true) }, box = 36.dp)
-                val next = clip.tracks.keys.firstNotNullOfOrNull { editor.easedKey(clip, it) }
-                if (next != null) {
+                if (way != null) {
+                    IconAction(
+                        ConcatIcons.Curves, stringResource(R.string.speedRamp_curve), { curved = !curved },
+                        tint = if (curved) ConcatColors.accent else ConcatColors.fg, box = 36.dp,
+                    )
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        for ((label, ease) in EASES) ChoiceChip(stringResource(label), next.ease == ease, { editor.setEase(ease) })
+                        for ((label, ease) in EASES) ChoiceChip(stringResource(label), way.key.ease == ease, { editor.setEase(ease) })
                     }
                 }
             }
+        }
+        // The curve has the panel to itself: the numbers would push it out of reach.
+        if (curved && way != null) {
+            CurveEditor(clip, way, position, editor)
+            return@ToolPanel
         }
         for (dial in DIALS) {
             if (!clip.anchored() && (dial.what == Placed.Wide || dial.what == Placed.Tall)) continue
