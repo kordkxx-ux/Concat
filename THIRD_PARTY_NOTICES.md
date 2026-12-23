@@ -349,3 +349,10 @@ https://unsplash.com/photos/2v921tlqdXE), used under the Unsplash License. The s
 and is embedded in the app; each card is the effect's own shader run over
 it on the GPU when the app first needs the card (`concat-host`'s
 `cards.rs`).
+
+The pictures of the phone's library
+(`android-native/app/src/main/assets/cards`) are drawn from the scenes in
+`src/crates/concat-host/tests/scenes`. The person in them is cut out of the
+same photograph by Sou Jest. The cat, the second shot of a transition, is
+"Chelsea" by Stefan van der Walt, released under CC0 and taken from
+scikit-image. The backgrounds were drawn for this project.

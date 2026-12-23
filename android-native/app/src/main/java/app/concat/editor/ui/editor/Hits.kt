@@ -89,7 +89,10 @@ val HITS: List<Hit> = listOf(
 
 /** The effects' pictures, bundled under assets/cards: one square, or the frames of a moving one side by side. */
 private object Cards {
-    private val held = LruCache<String, ImageBitmap>(140)
+    // Counted in kilobytes: a moving picture is as large as five that stand still.
+    private val held = object : LruCache<String, ImageBitmap>(32 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 2 / 1024
+    }
     private var names: Set<String>? = null
 
     fun load(context: Context, id: String): ImageBitmap? {
