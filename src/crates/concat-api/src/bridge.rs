@@ -1819,6 +1819,48 @@ pub(crate) fn check(
     Ok(())
 }
 
+/// Does the actions on a copy of the document: everything that worked as one
+/// command, none when nothing did, and how each went.
+pub(crate) fn ran(
+    dirs: &AppDirs,
+    document: &Document<Model>,
+    actions: &[Value],
+) -> Result<(Option<Doc>, Vec<BridgeResult>), ApiError> {
+    if actions.is_empty() || actions.len() > MOST {
+        return Err(ApiError::invalid(format!(
+            "give between 1 and {MOST} actions"
+        )));
+    }
+    let mut run = Run::new(dirs, document.clone());
+    let mut out = Vec::new();
+    for given in actions {
+        let name = given["do"].as_str().unwrap_or_default().to_owned();
+        let mut result = BridgeResult {
+            action: name,
+            ..BridgeResult::default()
+        };
+        let before = (run.document.clone(), run.commands.len());
+        let went = serde_json::from_value::<Action>(given.clone())
+            .map_err(|error| ApiError::invalid(error.to_string()))
+            .and_then(|action| run.act(&action));
+        match went {
+            Ok((clips, note)) => {
+                result.ok = true;
+                result.clips = clips.iter().map(ToString::to_string).collect();
+                result.note = note;
+            }
+            Err(error) => {
+                // Half of one is none of it.
+                run.document = before.0;
+                run.commands.truncate(before.1);
+                result.error = Some(error.message);
+            }
+        }
+        out.push(result);
+    }
+    Ok((run.whole(), out))
+}
+
 impl Api {
     /// [`crate::Request::BridgeRun`].
     pub(crate) fn bridge(
@@ -1827,41 +1869,11 @@ impl Api {
         actions: &[Value],
         dry_run: bool,
     ) -> Result<BridgeReport, ApiError> {
-        if actions.is_empty() || actions.len() > MOST {
-            return Err(ApiError::invalid(format!(
-                "give between 1 and {MOST} actions"
-            )));
-        }
         let dirs = self.dirs.clone();
-        let mut run = Run::new(&dirs, Document::clone(&self.session(path)?.document()));
-        let mut out = Vec::new();
-        for given in actions {
-            let name = given["do"].as_str().unwrap_or_default().to_owned();
-            let mut result = BridgeResult {
-                action: name,
-                ..BridgeResult::default()
-            };
-            let before = (run.document.clone(), run.commands.len());
-            let went = serde_json::from_value::<Action>(given.clone())
-                .map_err(|error| ApiError::invalid(error.to_string()))
-                .and_then(|action| run.act(&action));
-            match went {
-                Ok((clips, note)) => {
-                    result.ok = true;
-                    result.clips = clips.iter().map(ToString::to_string).collect();
-                    result.note = note;
-                }
-                Err(error) => {
-                    // Half of one is none of it.
-                    run.document = before.0;
-                    run.commands.truncate(before.1);
-                    result.error = Some(error.message);
-                }
-            }
-            out.push(result);
-        }
+        let document = Document::clone(&self.session(path)?.document());
+        let (command, out) = ran(&dirs, &document, actions)?;
         let mut changed = false;
-        if !dry_run && let Some(command) = run.whole() {
+        if !dry_run && let Some(command) = command {
             self.apply_doc(path, command)?;
             changed = true;
         }

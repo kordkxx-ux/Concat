@@ -768,6 +768,7 @@
   "phoneFlow.ask": "Do it",
   "phoneFlow.beat": "To the beat",
   "phoneFlow.clearEffects": "Take effects off",
+  "phoneFlow.headRing": "On the preview: drag the middle of the ring onto the head and the point onto the neck. The ring's side changes its size.",
   "phoneFlow.keyNote": "The key is kept in the protected store of this computer and is sent only to its own service. Requests are paid from your account there.",
   "phoneFlow.keyOf": "Key for {0}",
   "phoneFlow.model": "Model",

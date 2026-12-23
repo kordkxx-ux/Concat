@@ -4446,6 +4446,17 @@ mod tests {
         }
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
 
+        // A window that holds its document itself has one edit for all of
+        // them, and none for what could not be done.
+        let bumps =
+            [&one, &two].map(|clip| json!({ "do": "head_bump", "clip": clip, "place": place }));
+        let held = doc(&api, &path);
+        let (edit, went) = hands::run(api.dirs(), &held, &bumps).expect("ran");
+        assert!(went.iter().all(|one| one.ok) && edit.is_some());
+        let (edit, went) =
+            hands::run(api.dirs(), &held, &[json!({ "do": "mixtape" })]).expect("ran");
+        assert!(went[0].error.is_some() && edit.is_none());
+
         // Not before the song was heard.
         let early = run(&mut api, json!([{ "do": "mixtape" }]));
         assert!(
@@ -4918,6 +4929,15 @@ mod tests {
         );
         assert!(one(&found, "noSound").is_some(), "{found:?}");
         assert_eq!(found, check(&mut api), "it says the same thing twice");
+        // A window that holds its document itself is told the same, and has
+        // the same edit from a fix.
+        let held = doc(&api, &path);
+        assert_eq!(found, hands::check(api.dirs(), &held));
+        let fix = hole.fix.as_ref().expect("a fix");
+        api.apply_doc(&path, hands::fix(&held, fix).expect("an edit"))
+            .expect("applied");
+        assert!(one(&hands::check(api.dirs(), &doc(&api, &path)), "gap").is_none());
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         for kind in ["offBeat", "gap"] {
             let fix = one(&check(&mut api), kind)
                 .expect("there")
