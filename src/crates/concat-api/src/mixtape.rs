@@ -9,6 +9,9 @@
 //! for four, the answer; then the drop, white, and from there a new shot on
 //! every beat, each cut its own way and never the same way twice running,
 //! with a white one every few beats; and the last second goes to black.
+//! A longer one comes in two waves: some way after the drop the screen says
+//! that a new foe has appeared, there is a silhouette, whose it is nods as
+//! the answer did, and it drops again.
 //! What differs from edit to edit is asked for in [`Mixtape`].
 
 use std::collections::BTreeMap;
@@ -29,6 +32,9 @@ use crate::wire;
 
 /// What a clip this made is called, so the next one takes it away again.
 const NAME: &str = "Mixtape";
+/// What a piece that carries on the picture before it, mirrored or back
+/// again, is called: the next one makes the picture whole again.
+const CARRIED: &str = "Mixtape mirror";
 /// The hit under a cut.
 const HIT: &str = "overflow.mixtape-shake";
 /// What it was before.
@@ -49,6 +55,13 @@ const CUTS: [&str; 8] = [
 /// Beats a candidate is shown for, and the answer.
 const EACH: usize = 2;
 const ANSWER: usize = 4;
+/// Beats the foe is on the screen for, given the room; [`ANSWER`] otherwise.
+const FOE: usize = 8;
+/// The fewest beats of shots a wave is, before the foe and after.
+const WAVE: usize = 4;
+/// What the screen before the second wave says.
+const APPEARED: &str = "A new foe has appeared!";
+const SILHOUETTE: &str = "overflow.silhouette";
 /// Beats closer than this are felt two at a time.
 const QUICK: f64 = 0.42;
 
@@ -112,6 +125,16 @@ pub struct Mixtape {
     pub dark_look: bool,
     /// Motion blur after the drop, 0 to 200; 55 when left out, 0 for none.
     pub motion_blur: Option<f64>,
+    /// A second wave after the drop: a black screen with `foe_words`, the
+    /// silhouette of whoever comes next, their picture with its head bump,
+    /// and another drop. Left out, and said so, when the song is too short
+    /// for it after the drop.
+    pub second_wave: bool,
+    /// The words of that screen; "A new foe has appeared!" when left out.
+    pub foe_words: Option<String>,
+    /// The pictures before a drop are mirrored on every beat, so the heads
+    /// change sides.
+    pub mirror: bool,
     /// Another number, another choice of moments and cuts.
     pub shuffle: u32,
 }
@@ -224,33 +247,176 @@ fn song(run: &Run<'_>, ask: &Mixtape) -> Result<Song, ApiError> {
     })
 }
 
-/// Takes away what an earlier one put on: its words and its cuts.
+/// The second wave, as places among the song's beats.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Wave {
+    /// Where the screen with the words starts.
+    screen: usize,
+    /// Where the silhouette does.
+    shade: usize,
+    /// Where whose it is does.
+    foe: usize,
+    /// The second drop.
+    drop: usize,
+}
+
+/// Where the second wave goes between the drop and `end`, the beat the edit
+/// is over by: its own drop where the song grows the most, a bar's start
+/// before any other beat. `most` is the beats the foe's picture lasts for.
+fn second(beats: &[(f64, f64, bool)], drop: usize, end: usize, most: usize) -> Option<Wave> {
+    let mean = |from: usize, to: usize| {
+        beats[from..to].iter().map(|beat| beat.1).sum::<f64>() / (to - from) as f64
+    };
+    [FOE, ANSWER]
+        .into_iter()
+        .filter(|held| *held <= most.max(ANSWER))
+        .find_map(|held| {
+            let pause = 2 * EACH + held;
+            // Twice the least of a wave on each side of a long one.
+            let wave = if held > ANSWER { 2 * WAVE } else { WAVE };
+            let worth = |at: usize| {
+                let grows = mean(at, at + WAVE) - mean(at - pause, at);
+                // Of two as good, the one that leaves the waves alike.
+                let (before, after) = (at - pause - drop, end - at);
+                grows + if beats[at].2 { 1.0 } else { 0.0 } - 0.01 * before.abs_diff(after) as f64
+            };
+            (drop + wave + pause..=end.min(beats.len()).checked_sub(wave)?)
+                .max_by(|a, b| worth(*a).total_cmp(&worth(*b)))
+                .map(|at| Wave {
+                    screen: at - pause,
+                    shade: at - pause + EACH,
+                    foe: at - held,
+                    drop: at,
+                })
+        })
+}
+
+/// Takes away what an earlier one put on: its words and its cuts, and a
+/// picture it mirrored on the beat is in one piece again.
 fn clear(run: &mut Run<'_>) -> Result<(), ApiError> {
-    let old: Vec<ItemId> = run
-        .document
-        .items
-        .iter()
-        .filter(|(_, item)| item.name == NAME)
-        .map(|(id, _)| id)
-        .collect();
-    if !old.is_empty() {
-        run.put(Doc::RemoveClips {
-            items: old,
-            ripple: false,
-        })?;
+    let end = |item: &dm::Item| item.start + item.len;
+    let mut old: Vec<ItemId> = Vec::new();
+    let mut carried: Vec<(concat_doc::model::LaneId, Tick, Tick)> = Vec::new();
+    for (id, item) in run.document.items.iter() {
+        if item.name == CARRIED {
+            carried.push((item.lane, item.start, end(item)));
+        }
+        if item.name == NAME || item.name == CARRIED {
+            old.push(id);
+        }
+    }
+    if old.is_empty() {
+        return Ok(());
+    }
+    carried.sort_by_key(|(_, start, _)| *start);
+    let mut grown: Vec<(ItemId, f64)> = Vec::new();
+    for (id, item) in run.document.items.iter() {
+        if old.contains(&id) {
+            continue;
+        }
+        let mut to = end(item);
+        for (lane, start, end) in &carried {
+            if *lane == item.lane && *start == to {
+                to = *end;
+            }
+        }
+        if to > end(item) {
+            grown.push((id, (to - end(item)).display_seconds()));
+        }
+    }
+    run.put(Doc::RemoveClips {
+        items: old,
+        ripple: false,
+    })?;
+    for (id, more) in grown {
+        run.trim(id, wire::TrimEdge::End, more)?;
     }
     Ok(())
 }
 
 fn named(run: &mut Run<'_>, id: ItemId) -> Result<(), ApiError> {
+    called(run, id, NAME)
+}
+
+fn called(run: &mut Run<'_>, id: ItemId, name: &str) -> Result<(), ApiError> {
     run.put(Doc::UpdateClip {
         item: id,
         patch: ItemPatch {
-            name: Some(NAME.to_owned()),
+            name: Some(name.to_owned()),
             ..ItemPatch::default()
         },
     })?;
     Ok(())
+}
+
+/// What is before the foe: the screen the words are on, black, or with
+/// `shade` their silhouette, black on a red light. Both are the foe's own
+/// picture filled in, so there is no hole in the lane, and both are named,
+/// so the next mixtape takes them away.
+fn curtain(run: &mut Run<'_>, id: ItemId, shade: bool, time: f64) -> Result<(), ApiError> {
+    let item = run
+        .document
+        .items
+        .get(id)
+        .cloned()
+        .ok_or_else(|| ApiError::failed("a piece is gone"))?;
+    if beats::untouched(&item) {
+        run.put(Doc::FrameClip {
+            item: id,
+            framing: Framing::Fill,
+            at: item.offset,
+        })?;
+    }
+    run.put(Doc::UpdateClip {
+        item: id,
+        patch: ItemPatch {
+            name: Some(NAME.to_owned()),
+            muted: Some(true),
+            effects: Some(Vec::new()),
+            ..ItemPatch::default()
+        },
+    })?;
+    let fill = |run: &mut Run<'_>, id: ItemId, package: &str, knobs: &[(&str, f64)]| {
+        let knobs = knobs
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), *value))
+            .collect();
+        run.chain(id, |effects| {
+            *effects = vec![effect_of(package, &knobs)];
+            Ok(())
+        })
+    };
+    let item = run
+        .document
+        .items
+        .get(id)
+        .cloned()
+        .ok_or_else(|| ApiError::failed("a piece is gone"))?;
+    if !shade {
+        return fill(run, id, SILHOUETTE, &[]);
+    }
+    // Nobody to cut out: the picture itself, almost gone in the dark.
+    if crate::heads::on_frame(run.dirs, &run.document, &item, time * 0.2).is_none() {
+        return fill(
+            run,
+            id,
+            GRADE,
+            &[
+                ("exposure", -2.2),
+                ("contrast", 45.0),
+                ("saturation", -100.0),
+            ],
+        );
+    }
+    let figure = run.copy_over(id, None, Some(wire::Subject::Person))?;
+    fill(run, figure, SILHOUETTE, &[])?;
+    named(run, figure)?;
+    fill(
+        run,
+        id,
+        SILHOUETTE,
+        &[("light", 100.0), ("second", 0.0), ("blend", 100.0)],
+    )
 }
 
 /// Makes the edit; what is worth saying about it.
@@ -276,6 +442,15 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
     if letters.len() > 8 {
         return Err(ApiError::invalid("the answer has up to 8 letters"));
     }
+    let foe_words = ask
+        .foe_words
+        .as_deref()
+        .map(str::trim)
+        .filter(|words| !words.is_empty())
+        .unwrap_or(APPEARED);
+    if foe_words.chars().count() > 80 {
+        return Err(ApiError::invalid("the foe's words have up to 80 letters"));
+    }
     let power = ask.intensity.unwrap_or(60.0) / 100.0;
     clear(run)?;
     let song = song(run, ask)?;
@@ -294,6 +469,9 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         .filter(|(id, _)| !moves(run, *id))
         .collect();
     let films = clips.len() - stills.len();
+    // Somebody not seen yet is kept back for the second wave, when there
+    // are enough to ask about without them.
+    let kept = usize::from(ask.second_wave && stills.len() > 2);
     let mut cast: Vec<(ItemId, TickLen)> = if ask.no_intro {
         Vec::new()
     } else if stills.is_empty() {
@@ -307,7 +485,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             })
             .collect()
     } else {
-        stills
+        stills[..stills.len() - kept]
             .iter()
             .copied()
             .take(if films == 0 {
@@ -335,6 +513,17 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         shows * EACH + ANSWER
     };
     let first = song.drop - before;
+    // Who the second wave is about: the still kept back, or a clip nobody
+    // was asked about, or the first of those that were.
+    let foe = ask.second_wave.then(|| {
+        let known = |one: &&(ItemId, TickLen)| cast.iter().any(|(id, _)| *id == one.0);
+        let from = if stills.is_empty() { &clips } else { &stills };
+        if kept > 0 {
+            from[from.len() - 1]
+        } else {
+            *from.iter().find(|one| !known(one)).unwrap_or(&from[0])
+        }
+    });
 
     // From the first beat used to the end, on frames.
     let origin = run
@@ -349,7 +538,10 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
     let left = song.whole - skip;
     let wanted = ask.length.unwrap_or_else(|| {
         // Two or three shots of each clip, and no more than a short is.
-        let shots = (clips.len() * 3).clamp(16, 40) as f64;
+        let mut shots = (clips.len() * 3).clamp(16, 40) as f64;
+        if foe.is_some() {
+            shots += (2 * EACH + FOE) as f64;
+        }
         (drop_in + shots * song.gap + 0.8).min(40.0)
     });
     let whole = wanted.min(left);
@@ -373,10 +565,63 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         })
     };
 
+    let over = song.beats.partition_point(|beat| beat.0 - skip < whole);
+    let wave = foe.and_then(|(_, len)| {
+        let most = (long(len) / song.gap + 0.05) as usize;
+        second(&song.beats, song.drop, over, most)
+    });
+
     // -- where every picture goes --
     let mut pieces: Vec<Piece> = Vec::new();
     let mut intro: Vec<Tick> = Vec::new();
     let mut lacking = false;
+    // The starts of the pieces that are the other way round, and of those
+    // that carry on the one before.
+    let mut turned: Vec<Tick> = Vec::new();
+    let mut carried: Vec<Tick> = Vec::new();
+    // A picture from one beat to another, in one piece or mirrored on every
+    // beat; whether there was enough of it.
+    let mut hold = |pieces: &mut Vec<Piece>,
+                    (item, len): (ItemId, TickLen),
+                    part: i64,
+                    beats: std::ops::Range<usize>| {
+        let start = beat(beats.start);
+        let Some(whole) = (beat(beats.end) - start).to_len() else {
+            return true;
+        };
+        let films = moves(run, item);
+        // Back and forth over a clip shown twice: each its own part.
+        let spare = (len.dur() - whole.dur()).max(concat_doc::TickDur::ZERO);
+        let from = concat_doc::TickDur::new(spare.get() / 3 * if films { part % 3 } else { 0 });
+        let step = if ask.mirror { 1 } else { beats.len() };
+        let mut enough = true;
+        for (count, at) in beats.clone().step_by(step).enumerate() {
+            let (a, b) = (beat(at), beat((at + step).min(beats.end)));
+            // A still is the same all through; a film goes on.
+            let into = if films {
+                from + (a - start)
+            } else {
+                concat_doc::TickDur::ZERO
+            };
+            let wanted = b - a;
+            let held = wanted.min(len.dur() - into);
+            enough &= held >= wanted;
+            let Some(len) = held.to_len() else { continue };
+            pieces.push(Piece {
+                item,
+                from: into,
+                start: a,
+                len,
+            });
+            if count > 0 {
+                carried.push(a);
+            }
+            if count % 2 == 1 {
+                turned.push(a);
+            }
+        }
+        enough
+    };
     if before > 0 {
         let mut at = first;
         for show in 0..=shows {
@@ -386,29 +631,33 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             } else {
                 show % cast.len().saturating_sub(1).max(1)
             };
-            let (item, len) = cast[which];
-            let (from, to) = (beat(at), beat(at + beats));
-            if let Some(place) = slot(from, to, 1.0) {
-                if len < place.len {
-                    lacking = true;
-                }
-                // Back and forth over a clip shown twice: each its own part.
-                let spare = (len.dur() - place.len.dur()).max(concat_doc::TickDur::ZERO);
-                let part = if moves(run, item) { show as i64 % 3 } else { 0 };
-                pieces.push(Piece {
-                    item,
-                    from: concat_doc::TickDur::new(spare.get() / 3 * part),
-                    start: from,
-                    len: place.len.min(len),
-                });
-                intro.push(from);
-            }
+            lacking |= !hold(&mut pieces, cast[which], show as i64, at..at + beats);
+            intro.push(beat(at));
             at += beats;
+        }
+    }
+    if let (Some(foe), Some(wave)) = (foe, wave) {
+        // Their picture first: a clip's first piece is the clip itself, and
+        // the two before it are taken away by the next mixtape.
+        lacking |= !hold(&mut pieces, foe, 0, wave.foe..wave.drop);
+        for (from, to) in [(wave.screen, wave.shade), (wave.shade, wave.foe)] {
+            if let Some(len) = (beat(to) - beat(from)).to_len() {
+                lacking |= foe.1 < len;
+                pieces.push(Piece {
+                    item: foe.0,
+                    from: concat_doc::TickDur::ZERO,
+                    start: beat(from),
+                    len: len.min(foe.1),
+                });
+            }
         }
     }
     let mut slots: Vec<Slot> = Vec::new();
     let mut at = song.drop;
     while at < song.beats.len() && beat(at) < end {
+        if let Some(wave) = wave.filter(|wave| at == wave.screen) {
+            at = wave.drop;
+        }
         let to = if at + 1 < song.beats.len() {
             beat(at + 1).min(end)
         } else {
@@ -431,7 +680,10 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         let rest: Vec<_> = clips
             .iter()
             .copied()
-            .filter(|(id, _)| moves(run, *id) || !cast.iter().any(|(cast, _)| cast == id))
+            .filter(|(id, _)| {
+                let asked = || cast.iter().chain(foe.iter().filter(|_| wave.is_some()));
+                moves(run, *id) || !asked().any(|(cast, _)| cast == id)
+            })
             .collect();
         if rest.is_empty() { clips.clone() } else { rest }
     };
@@ -501,6 +753,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         .collect();
     shots.sort_by_key(|(_, start, _)| *start);
     let falls = beat(song.drop);
+    let again = wave.map(|wave| beat(wave.drop));
 
     // -- what every picture wears --
     let mut roll = Roll::new(ask.shuffle.wrapping_add(29));
@@ -526,6 +779,24 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             effects.retain(|effect| ![BUMP, HIT, OLD_HIT, BLUR].contains(&effect.package.as_str()));
             Ok(())
         })?;
+        if let Some(wave) = wave
+            && (beat(wave.screen)..beat(wave.foe)).contains(&start)
+        {
+            curtain(run, id, start >= beat(wave.shade), long(len))?;
+            continue;
+        }
+        if carried.contains(&start) {
+            called(run, id, CARRIED)?;
+        }
+        if turned.contains(&start) {
+            run.put(Doc::UpdateClip {
+                item: id,
+                patch: ItemPatch {
+                    flip_h: Some(!item.picture.flip_h),
+                    ..ItemPatch::default()
+                },
+            })?;
+        }
         if beats::untouched(&item) {
             run.put(Doc::FrameClip {
                 item: id,
@@ -533,15 +804,19 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
                 at: item.offset,
             })?;
         }
-        if start < falls {
+        let nods = wave.is_some_and(|wave| (beat(wave.foe)..beat(wave.drop)).contains(&start));
+        if start < falls || nods {
             if !ask.no_head_bump {
                 let bump = BumpAsk {
                     preset: Some(ask.head_bump.unwrap_or(BumpPreset::SideToSide)),
                     ..BumpAsk::default()
                 };
-                match run.bump(id, &bump) {
-                    Ok(_) => heads += 1,
-                    Err(_) => headless += 1,
+                let found = run.bump(id, &bump).is_ok();
+                // A picture in pieces is one picture.
+                match found {
+                    _ if carried.contains(&start) => {}
+                    true => heads += 1,
+                    false => headless += 1,
                 }
             }
             continue;
@@ -573,7 +848,8 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             Ok(())
         })?;
         run.blur(id, ask.motion_blur.unwrap_or(55.0))?;
-        let white = start == falls || (every > 0 && count.is_multiple_of(every));
+        let drops = start == falls || again == Some(start);
+        let white = drops || (every > 0 && count.is_multiple_of(every));
         // Now and then somebody walks into it before it is there.
         if ask.cutouts && !white && index > 0 && count % 4 == 2 {
             let lead = (long(shots[index - 1].2) * 0.8).min(0.42);
@@ -615,7 +891,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         }
         let gap = long(shots[index - 1].2).min(time);
         let mut span = length_of(package).min(gap * 0.95);
-        if start == falls {
+        if drops {
             span = 0.6_f64.min(time);
         }
         let mut from = start - (tick(span * landing(package)) - Tick::ZERO);
@@ -637,7 +913,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
                 roll.below(if package == "overflow.card-cut" { 2 } else { 4 }) as f64,
             );
         }
-        if start == falls {
+        if drops {
             params.insert("fade".to_owned(), 70.0);
         }
         let made = run.transition(package, from.display_seconds(), span, &params)?;
@@ -683,6 +959,12 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             named(run, made)?;
         }
     }
+    if let Some(wave) = wave {
+        let to = (beat(wave.screen), beat(wave.shade));
+        let screen = (to.0.display_seconds(), to.1.display_seconds());
+        let made = run.words(foe_words, screen, TextLook::Meme, Some(0.0))?;
+        named(run, made)?;
+    }
     if let Some(tag) = clean(&ask.tag) {
         if tag.chars().count() > 24 {
             return Err(ApiError::invalid("the tag has up to 24 letters"));
@@ -723,25 +1005,83 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         },
     })?;
 
+    // A picture mirrored on the beat is one shot, however many pieces.
+    let shown = shots
+        .iter()
+        .map(|(_, start, _)| *start)
+        .filter(|start| !carried.contains(start));
     let mut said = format!(
         "{} shots, {} of them before the drop at {:.2} s; {:.1} s in all, a beat every {:.2} s",
-        shots.len(),
-        shots.iter().filter(|(_, start, _)| *start < falls).count(),
+        shown.clone().count(),
+        shown.filter(|start| *start < falls).count(),
         drop_at,
         whole,
         song.gap
     );
     if headless > 0 {
         said.push_str(&format!(
-            "; no head was found in {headless} of the first {}: give each its place with head_bump, or look through a video with clips.heads first",
+            "; no head was found in {headless} of the {} pictures that should nod: give each its place with head_bump, or look through a video with clips.heads first",
             heads + headless
         ));
     }
     if before == 0 && !ask.no_intro {
         said.push_str("; the song drops too early for a question before it");
     }
+    if let Some(wave) = wave {
+        said.push_str(&format!(
+            "; a second wave from {:.2} s, its drop at {:.2} s",
+            beat(wave.screen).display_seconds(),
+            beat(wave.drop).display_seconds()
+        ));
+    } else if ask.second_wave {
+        said.push_str(&format!(
+            "; no room for a second wave: it needs {} beats after the drop, and there are {}",
+            2 * WAVE + 2 * EACH + ANSWER,
+            over - song.drop
+        ));
+    }
     if lacking {
         said.push_str("; a picture before the drop is shorter than its place: make it longer");
     }
     Ok(said)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Beats half a second apart, a bar every four, as hard as `force` says.
+    fn beats(count: usize, force: impl Fn(usize) -> f64) -> Vec<(f64, f64, bool)> {
+        (0..count)
+            .map(|at| (at as f64 * 0.5, force(at), at % 4 == 0))
+            .collect()
+    }
+
+    #[test]
+    fn the_second_drop_is_on_a_bar_where_the_song_grows() {
+        let song = beats(64, |at| if (28..40).contains(&at) { 0.1 } else { 0.8 });
+        assert_eq!(
+            second(&song, 12, 60, 10),
+            Some(Wave {
+                screen: 28,
+                shade: 30,
+                foe: 32,
+                drop: 40
+            })
+        );
+        // A picture too short to be held for eight beats is held for four.
+        let short = second(&song, 12, 60, 4).expect("there is room");
+        assert_eq!((short.drop - short.foe, short.drop % 4), (ANSWER, 0));
+    }
+
+    #[test]
+    fn there_is_no_second_wave_without_shots_on_both_sides_of_it() {
+        let song = beats(64, |_| 0.5);
+        let least = 2 * WAVE + 2 * EACH + ANSWER;
+        assert_eq!(second(&song, 8, 8 + least - 1, 10), None);
+        let wave = second(&song, 8, 8 + least, 10).expect("just enough");
+        assert_eq!((wave.screen, wave.drop), (8 + WAVE, 8 + least - WAVE));
+        // More beats asked for than the song has.
+        assert!(second(&song, 60, 200, 10).is_none());
+    }
 }

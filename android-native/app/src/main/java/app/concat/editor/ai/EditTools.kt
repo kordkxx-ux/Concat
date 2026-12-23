@@ -28,7 +28,7 @@ object EditTools {
     /** The engine's own actions by name (`bridge.run`). */
     val BRIDGE = listOf(
         "move_clip", "trim_clip", "split_clip", "remove_clips", "set_speed", "set_transform", "set_keys", "move_key", "remove_keys", "add_effect", "set_effect", "remove_effect",
-        "move_effect", "set_effect_keys", "shake", "head_bump", "remove_head_bump", "add_transition", "duplicate_over", "cutout_in", "face_zoom", "motion_blur", "add_text", "mixtape",
+        "move_effect", "set_effect_keys", "shake", "head_bump", "remove_head_bump", "add_transition", "duplicate_over", "cutout_in", "face_zoom", "motion_blur", "reframe", "add_text", "mixtape",
     )
     val HEAD_BUMPS = listOf("side_to_side", "aggressive_mixtape", "bass_impact", "hard_head_bump", "soft_head_bob", "smooth_bounce", "anime_head_bump")
     val SHAKES = listOf("mixtape_hard", "aggressive_shake", "smooth_ae", "phonk_impact", "velocity_shake", "anime_amv", "brainrot_chaos", "handheld_camera", "bass_hit", "micro_jitter")
@@ -58,7 +58,7 @@ object EditTools {
     /** What it may do to the edit while it is still at it: each says how it went, so it can put right what did not. */
     val HANDS: List<AiTool> = listOf(
         AiTool(LISTEN, "Listens to the song on the timeline and watches the videos: its tempo, drop and beats, and where something happens in the footage. Needed once before a head_bump or a mixtape; may take a minute.", null),
-        AiTool(HEADS, "Looks through a video or a picture for whose head is where. Needed once for a video before head_bump. None found is an answer: then a head_bump needs a place.", JSONObject().put("type", "object").put("required", JSONArray(listOf("clip"))).put("properties", JSONObject().put("clip", kind("string", "The clip's id.")))),
+        AiTool(HEADS, "Looks through a video or a picture for whose head is where. Needed once for a video before head_bump or reframe. None found is an answer: then a head_bump needs a place.", JSONObject().put("type", "object").put("required", JSONArray(listOf("clip"))).put("properties", JSONObject().put("clip", kind("string", "The clip's id.")))),
         AiTool(RUN, RUN_WORDS, run {
             fun number(about: String) = kind("number", about)
             val clip = kind("string", "The clip's id, from the timeline.")
@@ -76,7 +76,7 @@ object EditTools {
             val fields = JSONObject()
                 .put("do", one(BRIDGE, "The action."))
                 .put("clip", clip)
-                .put("clips", names("remove_clips, motion_blur: their ids; motion_blur takes every picture when left out."))
+                .put("clips", names("remove_clips, motion_blur, reframe: their ids; motion_blur takes every picture when left out, reframe every video."))
                 .put("start", number("move_clip, trim_clip, add_text: seconds.")).put("end", number("trim_clip, add_text: seconds."))
                 .put("track", kind("string", "move_clip: another lane's id."))
                 .put("times", JSONObject().put("type", "array").put("items", JSONObject().put("type", "number")).put("description", "split_clip, remove_keys: seconds."))
@@ -86,7 +86,8 @@ object EditTools {
                 .put("scale", number("set_transform: 1 is as fitted.")).put("scale_x", number("set_transform: width beyond the scale.")).put("scale_y", number("set_transform: height beyond the scale."))
                 .put("rotation", number("set_transform: clockwise degrees.")).put("opacity", number("set_transform: 0 to 1."))
                 .put("anchor_x", number("set_transform: the point it turns about, 0.5 its right edge.")).put("anchor_y", number("set_transform: the same, down."))
-                .put("mirror", kind("boolean", "set_transform.")).put("fill", kind("boolean", "set_transform: cover the frame."))
+                .put("fill", kind("boolean", "set_transform: cover the frame."))
+                .put("width", kind("integer", "reframe: the project's new frame in pixels, with height; left out, the frame stays.")).put("height", kind("integer", "reframe: 1080 by 1920 is 9:16."))
                 .put("property", one(listOf("x", "y", "scale", "scale_x", "scale_y", "rotation", "opacity", "volume"), "set_keys, move_key, remove_keys: which number."))
                 .put("keys", keys).put("replace", kind("boolean", "set_keys: the old keys go first."))
                 .put("from", number("move_key: where the key is.")).put("to", number("move_key: where it goes, in seconds. move_effect: its new place in the chain, counted from 0."))
@@ -102,6 +103,8 @@ object EditTools {
                 .put("outline", kind("boolean", "cutout_in: a white line around them. Only when the person asks for an outline.")).put("subject", one(listOf("person", "object", "auto"), "duplicate_over, cutout_in: who is cut out; object for a drawn character."))
                 .put("cutouts", kind("boolean", "mixtape: characters come in cut out before some of the cuts.")).put("amount", number("motion_blur: 0 to 200, 60 is usual, 0 takes it off.")).put("motion_blur", number("mixtape: the same, 55 when left out."))
                 .put("dark_look", kind("boolean", "mixtape: dark and cold after the drop."))
+                .put("second_wave", kind("boolean", "mixtape: after the drop a screen with foe_words, a silhouette, one more picture with a head bump, and a second drop.")).put("foe_words", kind("string", "mixtape: that screen's words, A new foe has appeared! when left out."))
+                .put("mirror", kind("boolean", "set_transform. mixtape: the pictures before a drop are mirrored on every beat."))
                 .put("transition", kind("string", "add_transition: its id.")).put("seconds", number("add_transition, cutout_in, face_zoom: how long."))
                 .put("text", kind("string", "add_text: the words.")).put("look", one(listOf("meme", "big", "tag"), "add_text: meme under the picture, big in the middle, tag in blackletter."))
                 .put("question", kind("string", "mixtape: the words under the first pictures, as WHO'S THE GOAT?")).put("answer", kind("string", "mixtape: a word put together a letter a beat, up to 8 letters."))

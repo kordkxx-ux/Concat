@@ -146,8 +146,9 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun redo(path: String) = view(method("edit.redo").put("path", path))
     suspend fun import(path: String, file: String) = view(method("media.import").put("path", path).put("file", file))
 
-    suspend fun apply(path: String, command: JSONObject) =
-        view(method("edit.apply").put("path", path).put("command", command))
+    /** One edit. Those in a row with the same [gesture] are the moves of one drag, and one undo step. */
+    suspend fun apply(path: String, command: JSONObject, gesture: String? = null) =
+        view(method("edit.apply").put("path", path).put("command", command).apply { if (gesture != null) put("gesture", gesture) })
 
     /** Starts an export; the job's name. */
     /** [fps] null renders at the timeline's own rate. */
@@ -470,6 +471,12 @@ object Commands {
     fun setClipKey(clipId: String, property: String, at: Double, value: Double, ease: KeyEase = KeyEase.LINEAR) =
         op("setClipKey").put("clipId", clipId).put("property", property).put("at", at).put("value", value)
             .put("ease", JSONArray().put(ease.x1).put(ease.y1).put(ease.x2).put(ease.y2))
+
+    /** [ease] as the way to each of [keys] (property, key), which stay where they are at the values they have. */
+    fun setEase(clipId: String, keys: List<Pair<String, ClipKey>>, ease: KeyEase): JSONObject {
+        val each = keys.map { (property, key) -> setClipKey(clipId, property, key.at, key.value, ease) }
+        return each.singleOrNull() ?: batch(each)
+    }
 
     /** Every key of one property taken off; the number it is set to is what is left. */
     fun clearClipKeys(clipId: String, property: String) =

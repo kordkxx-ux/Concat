@@ -635,6 +635,38 @@ mod tests {
         assert!((riding.at(0.25).shape.feather - 1.0).abs() < 1e-12);
     }
 
+    /// The phone draws the curve somebody is pulling with a solver of its
+    /// own (`Keys.kt`), which must say what this one does: `KeysTest.kt`
+    /// holds the same table, so a change to one fails here or there.
+    #[test]
+    fn the_curve_is_the_one_the_phone_draws() {
+        for (curve, at, value) in PHONE {
+            let [x1, y1, x2, y2] = curve;
+            let got = Ease::new(x1, y1, x2, y2).apply(at);
+            assert!((got - value).abs() < 1e-5, "{curve:?} at {at}: {got}");
+        }
+    }
+
+    /// A curve, how far through the time, how far through the value.
+    const PHONE: [([f64; 4], f64, f64); 16] = [
+        ([0.0, 0.0, 1.0, 1.0], 0.5, 0.5),
+        ([0.42, 0.0, 0.58, 1.0], 0.25, 0.12916193),
+        ([0.42, 0.0, 0.58, 1.0], 0.8, 0.91834014),
+        ([0.16, 1.0, 0.3, 1.0], 0.1, 0.49439062),
+        ([0.16, 1.0, 0.3, 1.0], 0.5, 0.97177911),
+        ([0.34, 1.56, 0.64, 1.0], 0.2, 0.70304000),
+        ([0.34, 1.56, 0.64, 1.0], 0.6, 1.09657485),
+        ([1.0, 0.0, 0.0, 1.0], 0.3, 0.04739528),
+        ([1.0, 0.0, 0.0, 1.0], 0.9, 0.99623833),
+        ([0.0, 1.6, 1.0, -0.6], 0.05, 0.45968174),
+        ([0.0, 1.6, 1.0, -0.6], 0.5, 0.50000000),
+        ([0.0, 1.6, 1.0, -0.6], 0.95, 0.54031826),
+        ([0.0, -0.6, 0.0, 1.6], 0.01, -0.05390478),
+        ([0.0, -0.6, 0.0, 1.6], 0.5, 1.06300746),
+        ([1.0, 0.2, 1.0, 0.4], 0.5, 0.12729168),
+        ([1.0, 0.2, 1.0, 0.4], 0.99, 0.66390082),
+    ];
+
     #[test]
     fn the_eases_bend_the_way_their_names_say() {
         // The endpoints are pinned whatever the control points are.

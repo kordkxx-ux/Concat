@@ -43,6 +43,7 @@ fn new_project(api: &mut Api, scratch: &tempfile::TempDir, name: &str) -> String
 fn add_track(api: &mut Api, path: &str) {
     answered(api.dispatch(Request::EditApply {
         path: path.to_owned(),
+        gesture: None,
         command: Box::new(Command::AddTrack { bottom: false }),
     }));
 }

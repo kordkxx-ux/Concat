@@ -23,6 +23,8 @@ description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape st
 
 - `mixtape.rs`. Its numbers are measured from thirteen reference edits: candidates 2 beats each, the answer 4, one shot a beat after the drop, white every 4 beats, the lead-in cuts landing at 80% of their length (`landing()`), white half gone in about 0.13 s.
 - One transition at a time, never the same twice running. A new transition that shows the next shot before its cut needs its share in `landing()`.
+- `second_wave` is measured from two of them: a black screen with the words for 2 beats, the silhouette for 2, whose it is for 8 (4 when there is no room), the second drop on a bar where the song grows. `second()` finds the place; no place is a note, not an error.
+- `mirror` cuts a picture before a drop into a piece a beat, every other one flipped. The pieces after the first are called `Mixtape mirror`, and `clear()` joins them up again, so a mixtape made over a mixtape starts from whole pictures. Anything new that is laid needs a name `clear()` knows.
 - The references themselves stay out of the repository.
 
 ## Motion blur and outlines
@@ -30,3 +32,8 @@ description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape st
 - `motion_blur` puts `overflow.live-blur` last in a clip's chain, and `end_of` keeps it last when effects come after. It reads the frame before (`kept = true` on a package's pass): the engine keeps that picture per effect, frames played or exported in order need nothing, a frame drawn alone gets the one before drawn first (`PreviewSources::after`).
 - It finds one move for the whole picture first (shift, turn, zoom), then what differs from it. A cut inside a file is told by how much is left unexplained and is not blurred. Known weak spot: repeating patterns under a hard shake.
 - Characters come in without an outline. `outline: true` only when the person asked.
+
+## Reframe
+
+- `reframe` gives the timeline a frame and keeps the people of its videos in it, over `concat_footage::reframe::command`. It needs `clips.heads` on each video first, which keeps the shots too. Turned clips are left alone; a clip whose shape is the frame's is put back whole.
+- The phone's panel is `ReframePanel.kt`; which clips it is for is `api/Reframe.kt`.
