@@ -534,7 +534,8 @@ impl Found {
     }
 }
 
-fn judged(dirs: &concat_host::AppDirs, document: &Model) -> Vec<Suggestion> {
+/// What could be better in the edit; see [`crate::Request::ProjectCheck`].
+pub(crate) fn judged(dirs: &concat_host::AppDirs, document: &Model) -> Vec<Suggestion> {
     let mut found = Found(Vec::new());
     let Some(sequence) = document.view.showing else {
         return found.0;

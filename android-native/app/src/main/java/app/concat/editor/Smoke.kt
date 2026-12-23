@@ -7,6 +7,8 @@ import android.util.Log
 import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.Clip
 import app.concat.editor.api.Commands
+import app.concat.editor.api.KeyEase
+import app.concat.editor.api.Reframe
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.export.ExportQuality
 import app.concat.editor.export.ExportState
@@ -97,6 +99,8 @@ object Smoke {
                 val event = ended.await()
                 Log.i(TAG, "smoke: note: heads ended in ${event?.optString("event")} after ${System.currentTimeMillis() - begun} ms: ${event?.optJSONArray("heads") ?: event?.optJSONObject("error")}")
             }
+            val framed = app.api.bridgeRun(path, JSONArray().put(Reframe.action(listOf(clipId), 1080, 1920)))
+            Log.i(TAG, "smoke: note: reframe: $framed")
             app.api.apply(path, Commands.setChain(clipId, "videoEffects", emptyList()))
             val place = JSONObject().put("x", 0.5).put("y", 0.4).put("size", 0.35)
             val report = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "head_bump").put("clip", clipId).put("preset", "aggressive_mixtape").put("place", place)).put(JSONObject().put("do", "motion_blur")))
@@ -108,6 +112,8 @@ object Smoke {
                 val layers = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "cutout_in").put("clip", second).put("seconds", 0.3)).put(JSONObject().put("do", "duplicate_over").put("clip", clipId).put("cutout", false)))
                 Log.i(TAG, "smoke: note: layers: $layers")
             }
+            // Two keyframes, for the curve between them to be shown.
+            app.api.apply(path, Commands.batch(listOf(0.0 to 1.0, 1.0 to 1.4).map { (at, scale) -> Commands.setClipKey(clipId, "scale", at, scale, KeyEase.OVERSHOOT) }))
             app.api.save(path)
         } catch (error: Exception) {
             Log.w(TAG, "smoke: note: the head bump did not work: ${error.message}")
@@ -119,7 +125,7 @@ object Smoke {
      * takes the app down with it. The script takes a picture at each line.
      */
     private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")

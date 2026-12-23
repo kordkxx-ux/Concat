@@ -519,7 +519,11 @@ impl Api {
                 })?;
                 view(self.apply_doc(&path, DocCommand::SetTimelineVideo { sequence, frame })?)
             }
-            Request::EditApply { path, command } => view(self.apply(&path, *command)?),
+            Request::EditApply {
+                path,
+                command,
+                gesture,
+            } => view(self.apply_within(&path, gesture.as_deref(), *command)?),
             Request::EditUndo { path } => {
                 let session = self.session_mut(&path)?;
                 session.undo();
@@ -898,8 +902,18 @@ impl Api {
         self.session_mut(path)?.save(name).map_err(ApiError::failed)
     }
 
-    /// [`Request::EditApply`].
+    /// [`Request::EditApply`], as a step of its own.
     pub fn apply(&mut self, path: &str, command: Command) -> Result<EditorView, ApiError> {
+        self.apply_within(path, None, command)
+    }
+
+    /// [`Request::EditApply`]: one move of `gesture`, when it names one.
+    pub fn apply_within(
+        &mut self,
+        path: &str,
+        gesture: Option<&str>,
+        command: Command,
+    ) -> Result<EditorView, ApiError> {
         // A cover of a picture is a still of the bin: added first, when it
         // is not there, then named.
         if let Command::SetCover {
@@ -919,7 +933,9 @@ impl Api {
         }
         let document = self.session(path)?.document();
         let command = wire::to_doc(&document, &command).map_err(ApiError::invalid)?;
-        self.apply_doc(path, command)
+        let session = self.session_mut(path)?;
+        let change = session.apply_within(gesture, &command).map_err(refused)?;
+        Ok(view_of(session, change.applied.created))
     }
 
     /// Applies one of the document's own commands.
@@ -3011,6 +3027,7 @@ mod tests {
             request,
             Request::EditApply {
                 path: "/p".to_owned(),
+                gesture: None,
                 command: Box::new(Command::AddTextClip {
                     above: false,
                     track_id: None,
@@ -3054,6 +3071,7 @@ mod tests {
         let mut run = |api: &mut Api, command: serde_json::Value| {
             view(ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(serde_json::from_value(command).expect("a command")),
             })))
         };
@@ -3113,6 +3131,7 @@ mod tests {
         // One batch, one step.
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(
                 serde_json::from_value(serde_json::json!({
                     "op": "batch", "commands": [
@@ -3126,6 +3145,69 @@ mod tests {
         assert_eq!(clips(&api, &path)[0].1.picture.anchor_x, 0.0);
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         check(&api);
+    }
+
+    /// A curve pulled about under a finger: every move shows, and one undo
+    /// puts back what was there before the finger came down. The next drag
+    /// is a step of its own.
+    #[test]
+    fn the_moves_of_one_gesture_are_one_step() {
+        let (mut api, scratch, _) = api();
+        let location = scratch.path().join("projects");
+        std::fs::create_dir_all(&location).expect("location");
+        let location = location.to_string_lossy().into_owned();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: location.clone(),
+            name: "Dragged".to_owned(),
+            video: None,
+        }));
+        let path = format!("{location}/Dragged");
+        let run = |api: &mut Api, gesture: Option<&str>, command: serde_json::Value| {
+            let request = serde_json::json!({
+                "method": "edit.apply", "path": path, "gesture": gesture, "command": command
+            });
+            view(ok(api.dispatch(
+                serde_json::from_value(request).expect("a request"),
+            )))
+        };
+        let media = run(
+            &mut api,
+            None,
+            serde_json::json!({"op": "addMedia", "item": still("/nowhere/still.png")}),
+        )
+        .created_id
+        .expect("minted");
+        let clip = run(
+            &mut api,
+            None,
+            serde_json::json!({"op": "addClipAtFirstFree", "mediaId": media, "start": 0.0}),
+        )
+        .created_id
+        .expect("minted");
+        let key = |at: f64, ease: [f64; 4]| {
+            serde_json::json!({"op": "setClipKey", "clipId": clip, "property": "scale",
+                "at": at, "value": 1.0 + at, "ease": ease})
+        };
+        let straight = [0.0, 0.0, 1.0, 1.0];
+        let keys = serde_json::json!({"op": "batch", "commands": [key(0.0, straight), key(1.0, straight)]});
+        run(&mut api, None, keys);
+        let ease = |api: &Api| match clips(api, &path)[0].1.picture.scale.keys[1].ease {
+            concat_doc::model::Ease::Bezier { x1, y1, x2, y2 } => [x1, y1, x2, y2],
+            ref other => panic!("not a curve: {other:?}"),
+        };
+        for x1 in [0.1, 0.2, 0.3] {
+            run(&mut api, Some("first"), key(1.0, [x1, 0.0, 1.0, 1.0]));
+            assert_eq!(ease(&api)[0], x1, "each move shows");
+        }
+        run(&mut api, Some("second"), key(1.0, [0.3, 0.0, 0.5, 1.4]));
+        run(&mut api, Some("second"), key(1.0, [0.3, 0.0, 0.6, 1.5]));
+        let undo = |api: &mut Api| ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        undo(&mut api);
+        assert_eq!(ease(&api), [0.3, 0.0, 1.0, 1.0], "the second drag, whole");
+        undo(&mut api);
+        assert_eq!(ease(&api), straight, "the first drag, whole");
+        ok(api.dispatch(Request::EditRedo { path: path.clone() }));
+        assert_eq!(ease(&api), [0.3, 0.0, 1.0, 1.0]);
     }
 
     #[test]
@@ -3155,6 +3237,7 @@ mod tests {
 
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
@@ -3162,6 +3245,7 @@ mod tests {
         let media_id = added.created_id.expect("minted");
         let placed = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id,
                 start: 2.0,
@@ -3202,12 +3286,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Masked");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         let placed = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -3303,12 +3389,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Captioned");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         let placed = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 2.0,
@@ -3386,12 +3474,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Listed");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 2.0,
@@ -3519,12 +3609,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Worded");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 2.0,
@@ -3703,12 +3795,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Held");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         let placed = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -3777,6 +3871,7 @@ mod tests {
             .to_string();
         let refused = err(api.dispatch(Request::EditApply {
             path,
+            gesture: None,
             command: Box::new(Command::AddClip {
                 media_id: "m999".to_owned(),
                 track_id,
@@ -3834,6 +3929,7 @@ mod tests {
         let path = project(&mut api, &scratch, "History");
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddTextClip {
                 above: false,
                 track_id: None,
@@ -3901,12 +3997,14 @@ mod tests {
         // has a clip, and fails in the render, which is an event.
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/still.png"),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -3969,12 +4067,14 @@ mod tests {
         let path = project(&mut api, &scratch, "Word");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still("/nowhere/cancelled/still.png"),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -4019,12 +4119,14 @@ mod tests {
         write_png(&grey, 640, 360, &[0x60, 0x60, 0x60, 0xff].repeat(640 * 360)).expect("grey");
         let added = view(ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddMedia {
                 item: still(&grey.to_string_lossy()),
             }),
         })));
         ok(api.dispatch(Request::EditApply {
             path: path.clone(),
+            gesture: None,
             command: Box::new(Command::AddClipAtFirstFree {
                 media_id: added.created_id.expect("minted"),
                 start: 0.0,
@@ -4237,6 +4339,230 @@ mod tests {
         );
     }
 
+    /// Smart Reframe as the phone does it: the clip looked through as a job,
+    /// which can be stopped, then the frame and the crop in one step.
+    #[test]
+    fn a_reframe_follows_who_is_there_and_is_one_step_to_undo() {
+        use concat_footage::people::{Area, Onlooker, People, RATE, Sample, Seen};
+        use concat_footage::shots::Shots;
+        use concat_footage::store::{Key, Store};
+
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Reframed");
+        let file = scratch.path().join("walk.mp4");
+        let ran = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .args(["testsrc=size=320x180:rate=30:duration=8", "-pix_fmt"])
+            .args(["yuv420p", &file.to_string_lossy()])
+            .status();
+        if !ran.is_ok_and(|status| status.success()) {
+            return; // no ffmpeg on this machine
+        }
+        let item = media::probe(&file.to_string_lossy())
+            .expect("probes")
+            .to_new_media();
+        api.apply_doc(&path, DocCommand::AddMedia { media: item })
+            .expect("added");
+        let media_id = doc(&api, &path)
+            .media
+            .iter()
+            .next()
+            .map(|(id, _)| id.to_string())
+            .expect("in the bin");
+        for start in [0.0, 8.0] {
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id: media_id.clone(),
+                    start,
+                }),
+                gesture: None,
+            }));
+        }
+        let start = |api: &mut Api, width: u32, height: u32| {
+            ok(api.dispatch(Request::ProjectSetVideo {
+                path: path.clone(),
+                video: VideoSettings {
+                    width,
+                    height,
+                    ..VideoSettings::default()
+                },
+            }));
+        };
+        start(&mut api, 1920, 1080);
+        let on: Vec<String> = clips(&api, &path)
+            .iter()
+            .map(|(id, _)| id.to_string())
+            .collect();
+        let run =
+            |api: &mut Api, action: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: vec![action],
+                dry_run: false,
+            })) {
+                Reply::Bridge(mut report) => (report.changed, report.actions.remove(0)),
+                _ => panic!("not a report"),
+            };
+        let before = doc(&api, &path);
+        let frame = |document: &Document<Model>| {
+            let showing = document.view.showing.expect("a timeline");
+            let frame = &document.sequences.get(showing).expect("it").frame;
+            (frame.width.get(), frame.height.get())
+        };
+
+        // Not looked through yet: nothing changes, the frame neither.
+        let tall = json!({ "do": "reframe", "width": 1080, "height": 1920 });
+        let (changed, said) = run(&mut api, tall.clone());
+        assert!(!changed && !said.ok);
+        assert!(said.error.expect("why").contains("clips.heads"));
+        assert!(frame(&doc(&api, &path)) == (1920, 1080));
+
+        // Stopped, the look ends as cancelled and keeps nothing.
+        let look = |api: &mut Api, stop: bool| {
+            let Reply::Started(started) = ok(api.dispatch(Request::ClipsHeads {
+                path: path.clone(),
+                clip_id: on[0].clone(),
+            })) else {
+                panic!("not a job")
+            };
+            if stop {
+                ok(api.dispatch(Request::HeadsCancel {
+                    job: started.job.clone(),
+                }));
+            }
+            for _ in 0..1200 {
+                let ended = events
+                    .lock()
+                    .expect("events")
+                    .iter()
+                    .find_map(|event| match event {
+                        Event::HeadsDone { job, .. } if *job == started.job => Some(Ok(())),
+                        Event::HeadsFailed { job, error, .. } if *job == started.job => {
+                            Some(Err(error.clone()))
+                        }
+                        _ => None,
+                    });
+                if let Some(ended) = ended {
+                    return ended;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            panic!("the look never ended")
+        };
+        let stopped = look(&mut api, true).expect_err("stopped");
+        assert_eq!(stopped.code, ErrorCode::Cancelled);
+        assert!(!run(&mut api, tall.clone()).1.ok);
+
+        // Looked through, both clips are known: they are of one file.
+        look(&mut api, false).expect("looked through");
+        let (changed, said) = run(&mut api, tall.clone());
+        assert!(changed && said.ok, "{said:?}");
+        assert_eq!(said.clips.len(), 2);
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert!(doc(&api, &path).items == before.items, "one step back");
+
+        // Somebody who walks from the left to the right.
+        let key = Key::of(&file).expect("a key");
+        let store = Store::open(&api.dirs);
+        let samples = (0..(8.0 * RATE) as usize)
+            .map(|index| {
+                let at = index as f64 / RATE;
+                let x = 0.2 + 0.6 * ((at - 3.0) / 2.0).clamp(0.0, 1.0) as f32;
+                let head = Area {
+                    left: x - 0.03,
+                    top: 0.2,
+                    right: x + 0.03,
+                    bottom: 0.35,
+                };
+                let body = Area {
+                    bottom: 1.0,
+                    ..head
+                };
+                Sample {
+                    at,
+                    people: vec![Seen {
+                        who: 0,
+                        body,
+                        head,
+                        sure: 0.9,
+                    }],
+                    interest: None,
+                }
+            })
+            .collect();
+        let people = People {
+            seconds: 8.0,
+            samples,
+        };
+        store.put(&key, Onlooker::NAME, &people);
+        store.put(
+            &key,
+            "0",
+            &Shots {
+                seconds: 8.0,
+                ..Shots::default()
+            },
+        );
+        let (changed, said) = run(
+            &mut api,
+            json!({ "do": "reframe", "clips": [on[0]], "width": 1080, "height": 1920 }),
+        );
+        assert!(changed && said.ok, "{said:?}");
+        assert_eq!(said.clips, on[..1]);
+        let after = doc(&api, &path);
+        assert_eq!(frame(&after), (1080, 1920));
+        let picture = |document: &Document<Model>, clip: &str| {
+            let id: ItemId = clip.parse().expect("an id");
+            document.items.get(id).expect("the clip").picture.clone()
+        };
+        let framed = picture(&after, &on[0]);
+        let keys = &framed.offset_x.keys;
+        let (first, last) = (keys.first().expect("keys"), keys.last().expect("keys"));
+        assert!((framed.scale.value - (16.0_f64 / 9.0).powi(2)).abs() < 0.01);
+        // To the left of the picture first, which is the picture to the right.
+        assert!(first.value > 0.5 && last.value < -0.5, "{keys:?}");
+        assert!(
+            !picture(&after, &on[1]).offset_x.is_keyed(),
+            "not asked for"
+        );
+
+        // A smaller one laid over is left where it is, unless it is named.
+        ok(api.dispatch(Request::BridgeRun {
+            path: path.clone(),
+            actions: vec![json!({ "do": "set_transform", "clip": on[1], "scale": 0.4 })],
+            dry_run: false,
+        }));
+        let (_, said) = run(&mut api, json!({ "do": "reframe" }));
+        assert_eq!(said.clips, on[..1]);
+
+        // Back in the footage's own shape it is whole again.
+        let (_, said) = run(
+            &mut api,
+            json!({ "do": "reframe", "clips": [on[0]], "width": 1920, "height": 1080 }),
+        );
+        assert!(said.ok, "{said:?}");
+        let whole = picture(&doc(&api, &path), &on[0]);
+        assert!(!whole.offset_x.is_keyed() && (whole.scale.value - 1.0).abs() < 1e-9);
+
+        // What cannot be done says so, and changes nothing.
+        for refused in [
+            json!({ "do": "reframe", "width": 1080 }),
+            json!({ "do": "reframe", "width": 0, "height": 1920 }),
+            json!({ "do": "reframe", "clips": ["nobody"] }),
+            json!({ "do": "reframe", "clips": [] }),
+        ] {
+            let (changed, said) = run(&mut api, refused);
+            assert!(!changed && said.error.is_some(), "{said:?}");
+        }
+        ok(api.dispatch(Request::BridgeRun {
+            path: path.clone(),
+            actions: vec![json!({ "do": "set_transform", "clip": on[0], "rotation": 10.0 })],
+            dry_run: false,
+        }));
+        let (changed, said) = run(&mut api, json!({ "do": "reframe", "clips": [on[0]] }));
+        assert!(!changed && said.error.expect("why").contains("turned"));
+    }
+
     /// The bridge: each action on its own, a bad one named and left out,
     /// everything in one step, and the whole mixtape out of one of them.
     #[test]
@@ -4315,6 +4641,7 @@ mod tests {
             let media_id = media_of(&api, file);
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(Command::AddClipAtFirstFree {
                     media_id,
                     start: if file.ends_with("wav") { 0.0 } else { at },
@@ -4445,6 +4772,17 @@ mod tests {
             assert!(lead.picture.cutout.is_some() && lead.lane != clip.lane);
         }
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+
+        // A window that holds its document itself has one edit for all of
+        // them, and none for what could not be done.
+        let bumps =
+            [&one, &two].map(|clip| json!({ "do": "head_bump", "clip": clip, "place": place }));
+        let held = doc(&api, &path);
+        let (edit, went) = hands::run(api.dirs(), &held, &bumps).expect("ran");
+        assert!(went.iter().all(|one| one.ok) && edit.is_some());
+        let (edit, went) =
+            hands::run(api.dirs(), &held, &[json!({ "do": "mixtape" })]).expect("ran");
+        assert!(went[0].error.is_some() && edit.is_none());
 
         // Not before the song was heard.
         let early = run(&mut api, json!([{ "do": "mixtape" }]));
@@ -4606,6 +4944,327 @@ mod tests {
         assert_eq!(words, 1);
     }
 
+    /// The second wave and the mirror: a screen, a silhouette, the foe
+    /// turned round on every beat and another drop, all one step to undo,
+    /// taken away whole by the next mixtape, and exported as previewed.
+    #[test]
+    fn a_mixtape_drops_twice_and_mirrors_its_pictures_on_the_beat() {
+        let (mut api, scratch, events) = api();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: scratch.path().to_string_lossy().into_owned(),
+            name: "Waves".to_owned(),
+            video: Some(VideoSettings {
+                canvas: None,
+                width: 90,
+                height: 160,
+                rate_num: 30,
+                rate_den: 1,
+                color_space: Default::default(),
+            }),
+        }));
+        let path = scratch.path().join("Waves").to_string_lossy().into_owned();
+        // Red on the left and blue on the right, so a mirror is seen.
+        let sides = "color=red:size=90x160:duration=1,drawbox=x=45:w=45:h=160:color=blue:t=fill";
+        let film = "testsrc=size=90x160:rate=30:duration=9";
+        let click = "aevalsrc='0.9*sin(2*PI*90*t)*exp(-18*mod(t,0.5))+0.4*sin(2*PI*2400*t)*exp(-60*mod(t,0.5))':d=26";
+        let mut files = Vec::new();
+        for (name, source) in [
+            ("one.png", sides),
+            ("two.png", sides),
+            ("foe.png", sides),
+            ("film.mp4", film),
+            ("song.wav", click),
+        ] {
+            let file = scratch.path().join(name).to_string_lossy().into_owned();
+            let mut ffmpeg = std::process::Command::new("ffmpeg");
+            ffmpeg.args(["-v", "error", "-y", "-f", "lavfi", "-i", source]);
+            if name.ends_with("png") {
+                ffmpeg.args(["-frames:v", "1"]);
+            } else if name.ends_with("mp4") {
+                ffmpeg.args(["-pix_fmt", "yuv420p"]);
+            }
+            if !ffmpeg.arg(&file).status().is_ok_and(|ran| ran.success()) {
+                return; // no ffmpeg on this machine
+            }
+            let item = media::probe(&file).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+            files.push(file);
+        }
+        // Somebody is in the foe's picture, as far as anybody has looked.
+        {
+            use concat_footage::people::{Area, Onlooker, People, Sample, Seen};
+            use concat_footage::store::{Key, Store};
+            let area = |left, top, right, bottom| Area {
+                left,
+                top,
+                right,
+                bottom,
+            };
+            let key = Key::of(std::path::Path::new(&files[2])).expect("a key");
+            let store = Store::open(&api.dirs);
+            store.put(
+                &key,
+                Onlooker::NAME,
+                &People {
+                    seconds: 0.0,
+                    samples: vec![Sample {
+                        at: 0.0,
+                        people: vec![Seen {
+                            who: 1,
+                            body: area(0.1, 0.1, 0.6, 1.0),
+                            head: area(0.1, 0.1, 0.4, 0.4),
+                            sure: 0.9,
+                        }],
+                        interest: None,
+                    }],
+                },
+            );
+            store.put(&key, "0", &concat_footage::shots::Shots::default());
+        }
+        let media_of = |api: &Api, file: &str| {
+            doc(api, &path)
+                .media
+                .iter()
+                .find(|(_, media)| media.path == file)
+                .map(|(id, _)| id.to_string())
+                .expect("in the bin")
+        };
+        let mut at = 0.0;
+        for file in &files {
+            let song = file.ends_with("wav");
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id: media_of(&api, file),
+                    start: if song { 0.0 } else { at },
+                }),
+                gesture: None,
+            }));
+            let end = |(_, item): &(ItemId, dm::Item)| secs(item.start) + long(item.len);
+            at = clips(&api, &path).iter().map(end).fold(0.0, f64::max);
+        }
+        let shows = |item: &dm::Item, media: &str| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media);
+        let (foe, song) = (media_of(&api, &files[2]), media_of(&api, &files[4]));
+        let song_clip = clips(&api, &path)
+            .into_iter()
+            .find(|(_, item)| shows(item, &song))
+            .map(|(id, _)| id.to_string())
+            .expect("the song");
+        ok(api.dispatch(Request::BeatsFind {
+            path: path.clone(),
+            clip_id: song_clip,
+            watch: false,
+        }));
+        api.finish();
+        assert!(
+            events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| matches!(event, Event::BeatsDone { .. }))
+        );
+        let run =
+            |api: &mut Api, action: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: vec![action],
+                dry_run: false,
+            })) {
+                Reply::Bridge(report) => {
+                    assert!(report.actions[0].ok, "{:?}", report.actions);
+                    report.actions[0].note.clone().expect("a note")
+                }
+                _ => panic!("not a report"),
+            };
+        let ask = json!({ "do": "mixtape", "length": 20.0, "second_wave": true, "mirror": true, "motion_blur": 0.0 });
+        let before = clips(&api, &path);
+        let note = run(&mut api, ask.clone());
+        assert!(note.contains("a second wave from"), "{note}");
+
+        /// A wave as it was laid.
+        struct Laid {
+            words: dm::Item,
+            /// The black and the light behind the figure, the figure, and
+            /// the pieces of the picture.
+            curtain: Vec<dm::Item>,
+            figure: dm::Item,
+            pieces: Vec<dm::Item>,
+        }
+        let laid = |api: &Api| {
+            let made: Vec<dm::Item> = clips(api, &path).into_iter().map(|(_, i)| i).collect();
+            let words = made
+                .iter()
+                .find(|item| matches!(&item.content, dm::Content::Title(title) if title.content == "A new foe has appeared!"))
+                .cloned()
+                .expect("the words");
+            let of: Vec<dm::Item> = made.into_iter().filter(|i| shows(i, &foe)).collect();
+            let (named, pieces): (Vec<_>, Vec<_>) =
+                of.into_iter().partition(|item| item.name == "Mixtape");
+            let (figure, curtain): (Vec<_>, Vec<_>) = named
+                .into_iter()
+                .partition(|item| item.picture.cutout.is_some());
+            assert_eq!((figure.len(), curtain.len()), (1, 2));
+            Laid {
+                words,
+                curtain,
+                figure: figure[0].clone(),
+                pieces,
+            }
+        };
+        let wave = laid(&api);
+        let end = |item: &dm::Item| item.start + item.len;
+        let [black, light] = &wave.curtain[..] else {
+            panic!("two pieces")
+        };
+        assert!(wave.words.start == black.start && wave.words.len == black.len);
+        assert!(end(black) == light.start && end(light) == wave.pieces[0].start);
+        assert!(wave.figure.start == light.start && wave.figure.len == light.len);
+        assert!(wave.figure.lane != light.lane);
+        for item in [black, light, &wave.figure] {
+            let chain: Vec<&str> = item
+                .effects
+                .iter()
+                .filter_map(dm::Entry::known)
+                .map(|one| one.package.as_str())
+                .collect();
+            assert_eq!(chain, ["overflow.silhouette"]);
+        }
+        // A piece on every beat, each the other way round from the last,
+        // and the head goes with it.
+        assert!(wave.pieces.len() >= 4, "{} pieces", wave.pieces.len());
+        for (index, piece) in wave.pieces.iter().enumerate() {
+            assert!((long(piece.len) - 0.5).abs() < 0.07, "a beat");
+            assert_eq!(piece.picture.flip_h, index % 2 == 1);
+            let bump = piece
+                .effects
+                .iter()
+                .find_map(dm::Entry::known)
+                .expect("a head bump");
+            assert_eq!(bump.package, "overflow.head-bump");
+            let x = bump.params["head_x"].value.expect("a place");
+            let wanted = if index % 2 == 1 { 75.0 } else { 25.0 };
+            assert!((x - wanted).abs() < 1.0, "{x}");
+        }
+        for two in wave.pieces.windows(2) {
+            assert!(end(&two[0]) == two[1].start, "no hole");
+        }
+        let again = secs(end(&wave.pieces[wave.pieces.len() - 1]));
+        // White on both drops, and shots from the second on.
+        let made = clips(&api, &path);
+        let drops = made
+            .iter()
+            .filter(|(_, item)| {
+                matches!(&item.content, dm::Content::Transition(effect)
+                    if effect.package == "overflow.white-hit" && effect.params.contains_key("fade"))
+            })
+            .map(|(_, item)| secs(item.start))
+            .collect::<Vec<_>>();
+        assert_eq!(drops.len(), 2, "{drops:?}");
+        assert!((drops[1] - again).abs() < 0.1, "{drops:?} and {again}");
+        assert!(
+            made.iter()
+                .any(|(_, item)| (secs(item.start) - again).abs() < 1e-6
+                    && matches!(item.content, dm::Content::Media(_)))
+        );
+
+        // The file is what the preview showed, on the screen, over the
+        // light, and either way round.
+        let moments: Vec<f64> = [black, light, &wave.pieces[0], &wave.pieces[1]]
+            .iter()
+            .map(|item| secs(item.start) + long(item.len) / 2.0)
+            .map(|at| ((at * 30.0).floor() + 0.5) / 30.0)
+            .collect();
+        let output = scratch
+            .path()
+            .join("out.mp4")
+            .to_string_lossy()
+            .into_owned();
+        ok(api.dispatch(Request::ExportRun {
+            path: path.clone(),
+            spec: ExportSpec {
+                output: output.clone(),
+                ..ExportSpec::default()
+            },
+        }));
+        api.finish();
+        assert!(
+            matches!(
+                events.lock().unwrap().last(),
+                Some(Event::ExportDone { .. })
+            ),
+            "{:?}",
+            events.lock().unwrap().last()
+        );
+        let pixels = |args: &[&str]| {
+            let ran = std::process::Command::new("ffmpeg")
+                .args(["-v", "error"])
+                .args(args)
+                .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+                .output()
+                .expect("ffmpeg runs");
+            assert_eq!(ran.stdout.len(), 90 * 160 * 3, "a frame");
+            ran.stdout
+        };
+        let mut seen = Vec::new();
+        for at in moments {
+            let shot = scratch
+                .path()
+                .join("shot.png")
+                .to_string_lossy()
+                .into_owned();
+            ok(api.dispatch(Request::PreviewFrame {
+                path: path.clone(),
+                time: at,
+                output: Some(shot.clone()),
+                width: None,
+                height: None,
+            }));
+            let shown = pixels(&["-i", &shot]);
+            // From the frame's start, which `-ss` would round up past.
+            let from = format!("{:.4}", at - 0.4 / 30.0);
+            let file = pixels(&["-ss", &from, "-i", &output]);
+            let off = shown
+                .iter()
+                .zip(&file)
+                .map(|(a, b)| f64::from(a.abs_diff(*b)))
+                .sum::<f64>()
+                / shown.len() as f64;
+            assert!(off < 8.0, "{off} apart at {at}");
+            let pixel = |x: usize, y: usize| {
+                let from = (y * 90 + x) * 3;
+                [shown[from], shown[from + 1], shown[from + 2]]
+            };
+            seen.push((pixel(10, 140), pixel(80, 140)));
+        }
+        assert_eq!(seen[0], ([0; 3], [0; 3]), "black behind the words");
+        let red = |[r, _, b]: [u8; 3]| r > 150 && b < 90;
+        let blue = |[r, _, b]: [u8; 3]| b > 150 && r < 90;
+        assert!(red(seen[2].0) && blue(seen[2].1), "as it was: {seen:?}");
+        assert!(blue(seen[3].0) && red(seen[3].1), "mirrored: {seen:?}");
+
+        // Made again over the last one, it is the same wave, not a wave of
+        // its leavings.
+        run(&mut api, ask);
+        let second = laid(&api);
+        assert_eq!(second.pieces.len(), wave.pieces.len());
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert!(clips(&api, &path) == before, "a mixtape is one step");
+
+        // Too short for it: one wave, and it says so.
+        let note = run(
+            &mut api,
+            json!({ "do": "mixtape", "length": 10.0, "second_wave": true }),
+        );
+        assert!(note.contains("no room for a second wave"), "{note}");
+        assert!(
+            clips(&api, &path)
+                .iter()
+                .all(|(_, item)| !matches!(item.content, dm::Content::Title(_))
+                    && !item.picture.flip_h)
+        );
+    }
+
     /// A song's beats, heard and laid: each piece on a beat, the velocity
     /// leaving where it starts and ends alone, a hit on each, and one undo.
     #[test]
@@ -4662,6 +5321,7 @@ mod tests {
         for (file, start) in [(&video, 0.0), (&video, 8.0), (&song, 0.0)] {
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(Command::AddClipAtFirstFree {
                     media_id: of(file),
                     start,
@@ -4809,6 +5469,7 @@ mod tests {
                 .to_string();
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(Command::AddClipAtFirstFree {
                     media_id: id,
                     start: 20.0,
@@ -4841,6 +5502,7 @@ mod tests {
             let split = |at: f64| json!({ "op": "splitClips", "clipIds": [clip], "time": at });
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(
                     serde_json::from_value(
                         json!({ "op": "batch", "commands": [split(cuts[0]), split(21.0)] }),
@@ -4866,6 +5528,7 @@ mod tests {
             edits += 1;
             ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
+                gesture: None,
                 command: Box::new(serde_json::from_value(command).expect("a command")),
             }))
         };
@@ -4918,6 +5581,15 @@ mod tests {
         );
         assert!(one(&found, "noSound").is_some(), "{found:?}");
         assert_eq!(found, check(&mut api), "it says the same thing twice");
+        // A window that holds its document itself is told the same, and has
+        // the same edit from a fix.
+        let held = doc(&api, &path);
+        assert_eq!(found, hands::check(api.dirs(), &held));
+        let fix = hole.fix.as_ref().expect("a fix");
+        api.apply_doc(&path, hands::fix(&held, fix).expect("an edit"))
+            .expect("applied");
+        assert!(one(&hands::check(api.dirs(), &doc(&api, &path)), "gap").is_none());
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         for kind in ["offBeat", "gap"] {
             let fix = one(&check(&mut api), kind)
                 .expect("there")

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Zakk Media
 
-// The library's OverFlow page: presets, an edit to the beat, the cutout,
-// Time Remap, and asking for an edit in words. One global holds what it
-// shows and the four things it can say; see `panes::flow` for what each
-// name does.
+// The library's OverFlow page: presets, an edit to the beat, Mixtape, Head
+// Bump, the cutout, Time Remap, the check, and asking for an edit in words.
+// One global holds what it shows and the four things it can say; see
+// `panes::flow` and `panes::flow::bridge` for what each name does.
 
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
@@ -27,6 +27,32 @@ export struct FlowChip {
     id: string,
     label: string,
     on: bool,
+}
+
+/// A knob of what the page is about; `id` is what `set` takes.
+export struct FlowDial {
+    id: string,
+    label: string,
+    value: float,
+    low: float,
+    high: float,
+    rest: float,
+    unit: string,
+}
+
+/// One thing the check found: where, what is wrong, why it matters and
+/// what to do about it.
+export struct FlowFinding {
+    id: string,
+    time: string,
+    sure: string,
+    problem: string,
+    why: string,
+    advice: string,
+    /// There is an edit that puts it right.
+    fixable: bool,
+    /// Smooth slow motion puts it right.
+    choppy: bool,
 }
 
 export global Flow {
@@ -89,6 +115,42 @@ export global Flow {
     in property <float> smoothing-done;
     in property <bool> reversing;
     in property <float> reversing-done;
+
+    // Mixtape, Head Bump and the check: the job under way, and what came
+    // of the last one
+    in property <bool> working;
+    in property <string> work-note;
+    in property <float> work-done;
+    in property <string> work-said;
+    in property <string> work-error;
+
+    // the head bump
+    in property <bool> head-clip;
+    in property <bool> head-on;
+    in property <bool> head-everywhere;
+    in property <bool> head-everyone;
+    in property <[FlowChip]> head-presets;
+    in property <[FlowChip]> head-every;
+    in property <[FlowDial]> head-dials;
+
+    // the mixtape
+    in property <bool> mix-ready;
+    in property <bool> mix-made;
+    in property <[FlowChip]> mix-songs;
+    in property <string> mix-question;
+    in property <string> mix-answer;
+    in property <string> mix-tag;
+    in property <float> mix-power: 60;
+    in property <[FlowChip]> mix-lengths;
+    in property <[FlowChip]> mix-flashes;
+    in property <[FlowChip]> mix-bumps;
+    in property <bool> mix-cutouts;
+    in property <bool> mix-dark;
+    in property <bool> mix-smear;
+
+    // the check
+    in property <bool> checked;
+    in property <[FlowFinding]> findings;
 
     // in words
     in property <bool> answering;
@@ -530,6 +592,279 @@ component BeatPage inherits VerticalLayout {
     }
 }
 
+// What came of the last job, or why nothing did.
+component Outcome inherits VerticalLayout {
+    if Flow.work-error != "": VerticalLayout {
+        padding-left: Theme.pad;
+        padding-right: Theme.pad;
+        Text {
+            text: Flow.work-error;
+            color: Theme.danger;
+            font-size: Theme.fs-prose;
+            wrap: word-wrap;
+        }
+    }
+    if Flow.work-said != "": Note { text: Flow.work-said; }
+}
+
+component WorkJob inherits Job {
+    note: Flow.work-note;
+    done: Flow.work-done;
+    stop => { Flow.act("stop-work", ""); }
+}
+
+component MixtapePage inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 16px;
+    spacing: 10px;
+
+    Note { text: I18n.t("phoneMixtape.note"); }
+    if Flow.mix-songs.length == 0: Note { text: I18n.t("phoneBeats.needSong"); }
+    if Flow.mix-songs.length > 1: Chips {
+        items: Flow.mix-songs;
+        least: 150px;
+        picked(id) => { Flow.act("mix-song", id); }
+    }
+    Row {
+        Field {
+            value: Flow.mix-question;
+            placeholder: I18n.t("phoneMixtape.question");
+            max-length: 80;
+            edited(text) => { Flow.typed("mix-question", text); }
+        }
+    }
+    Row {
+        Field {
+            value: Flow.mix-answer;
+            placeholder: I18n.t("phoneMixtape.answer");
+            max-length: 8;
+            edited(text) => { Flow.typed("mix-answer", text); }
+        }
+        Field {
+            value: Flow.mix-tag;
+            placeholder: I18n.t("phoneMixtape.tag");
+            max-length: 24;
+            edited(text) => { Flow.typed("mix-tag", text); }
+        }
+    }
+    Param {
+        label: I18n.t("phoneHead.strength");
+        rail: true;
+        value: Flow.mix-power;
+        minimum: 0;
+        maximum: 100;
+        default-value: 60;
+        unit: "%";
+        changed(v) => { Flow.set("mix-power", v); }
+    }
+    Head { text: I18n.t("phoneBeats.length"); }
+    Chips {
+        items: Flow.mix-lengths;
+        least: 64px;
+        picked(id) => { Flow.act("mix-length", id); }
+    }
+    Chips {
+        items: Flow.mix-flashes;
+        least: 130px;
+        picked(id) => { Flow.act("mix-flash", id); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneMixtape.cutouts");
+        checked: Flow.mix-cutouts;
+        toggled => { Flow.act("mix-cutouts", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneMixtape.dark");
+        checked: Flow.mix-dark;
+        toggled => { Flow.act("mix-dark", ""); }
+    }
+    SwitchRow {
+        label: "Motion Blur";
+        checked: Flow.mix-smear;
+        toggled => { Flow.act("mix-smear", ""); }
+    }
+    Head { text: "Head Bump"; }
+    Chips {
+        items: Flow.mix-bumps;
+        least: 130px;
+        picked(id) => { Flow.act("mix-bump", id); }
+    }
+}
+
+component HeadPage inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 16px;
+    spacing: 10px;
+
+    SwitchRow {
+        label: I18n.t("phoneHits.allClips");
+        checked: Flow.head-everywhere;
+        toggled => { Flow.act("head-everywhere", ""); }
+    }
+    if Flow.working: WorkJob { }
+    if !Flow.working: VerticalLayout {
+        spacing: 10px;
+        Outcome { }
+        if !Flow.head-clip && !Flow.head-everywhere: Note {
+            text: I18n.t("phoneCatalogue.selectToApply");
+        }
+        Chips {
+            items: Flow.head-presets;
+            least: 130px;
+            picked(id) => { Flow.act("head-preset", id); }
+        }
+        if Flow.head-clip && !Flow.head-on: VerticalLayout {
+            spacing: 10px;
+            Note { text: I18n.t("phoneHead.note"); }
+            Row {
+                Button {
+                    block: true;
+                    label: I18n.t("phoneHead.byHand");
+                    clicked => { Flow.act("head-by-hand", ""); }
+                }
+            }
+        }
+        if Flow.head-on: VerticalLayout {
+            spacing: 10px;
+            Chips {
+                items: Flow.head-every;
+                picked(id) => { Flow.act("head-every", id); }
+            }
+            SwitchRow {
+                label: I18n.t("phoneHead.everyone");
+                checked: Flow.head-everyone;
+                toggled => { Flow.act("head-everyone", ""); }
+            }
+            // A drag writes to the knob's own value, which drops its
+            // binding: it is seeded again whenever Rust says another.
+            for dial in Flow.head-dials: Rectangle {
+                property <FlowDial> data: dial;
+                height: knob.preferred-height;
+                changed data => { knob.value = self.data.value; }
+
+                knob := Param {
+                    label: dial.label;
+                    rail: true;
+                    value: dial.value;
+                    minimum: dial.low;
+                    maximum: dial.high;
+                    default-value: dial.rest;
+                    unit: dial.unit;
+                    changed(v) => { Flow.set(dial.id, v); }
+                }
+            }
+            Note { text: I18n.t("phoneFlow.headRing"); }
+            Row {
+                Button {
+                    block: true;
+                    label: I18n.t("phoneHead.again");
+                    clicked => { Flow.act("head-again", ""); }
+                }
+                Button {
+                    block: true;
+                    label: I18n.t("phoneHead.off");
+                    clicked => { Flow.act("head-off", ""); }
+                }
+            }
+        }
+    }
+}
+
+// One thing the check found, as a card.
+component Finding inherits Rectangle {
+    in property <FlowFinding> item;
+
+    height: words.preferred-height;
+
+    Rectangle {
+        x: Theme.pad;
+        width: parent.width - 2 * Theme.pad;
+        border-radius: Theme.r;
+        background: Theme.field;
+
+        words := VerticalLayout {
+            padding: 10px;
+            spacing: 6px;
+
+            HorizontalLayout {
+                Text {
+                    text: root.item.time;
+                    color: Theme.accent;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs-sm;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: root.item.sure;
+                    color: Theme.fg-dim;
+                    font-size: Theme.fs-sm;
+                }
+            }
+            Text {
+                text: root.item.problem;
+                color: Theme.fg;
+                font-size: Theme.fs-prose;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.item.why;
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.item.advice;
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    glyph: Glyph.eye;
+                    label: I18n.t("phoneCheck.show");
+                    clicked => { Flow.act("check-show", root.item.id); }
+                }
+                if root.item.fixable: Button {
+                    primary: true;
+                    glyph: Glyph.check;
+                    label: I18n.t("phoneCheck.fix");
+                    clicked => { Flow.act("check-fix", root.item.id); }
+                }
+                if root.item.choppy: Button {
+                    primary: true;
+                    glyph: Glyph.check;
+                    label: I18n.t("phoneRemap.smooth");
+                    clicked => { Flow.act("check-smooth", root.item.id); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+    }
+}
+
+component CheckPage inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 16px;
+    spacing: 10px;
+
+    if Flow.working: WorkJob { }
+    Outcome { }
+    if Flow.checked && !Flow.working && Flow.findings.length == 0: Note {
+        text: I18n.t("phoneCheck.none");
+    }
+    for one in Flow.findings: Finding { item: one; }
+    if !Flow.working: Row {
+        Button {
+            block: true;
+            glyph: Glyph.reset;
+            label: I18n.t("phoneCheck.again");
+            clicked => { Flow.act("check-again", ""); }
+        }
+    }
+    Note { text: I18n.t("phoneCheck.note"); }
+}
+
 component CutoutPage inherits VerticalLayout {
     padding-top: 10px;
     padding-bottom: 16px;
@@ -806,6 +1141,34 @@ component BeatFoot inherits VerticalLayout {
     }
 }
 
+component MixtapeFoot inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 8px;
+
+    if Flow.working: WorkJob { }
+    if !Flow.working: Outcome { }
+    if !Flow.working: Row {
+        Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.sparkle;
+            label: I18n.t("phoneMixtape.go");
+            enabled: Flow.mix-ready;
+            clicked => { Flow.act("mix-make", ""); }
+        }
+        if Flow.mix-made: Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            label: I18n.t("phoneMixtape.other");
+            clicked => { Flow.act("mix-other", ""); }
+        }
+    }
+}
+
 component CutoutFoot inherits VerticalLayout {
     padding-top: 10px;
     padding-bottom: 10px;
@@ -838,38 +1201,61 @@ component CutoutFoot inherits VerticalLayout {
 
 export component FlowPage inherits Rectangle {
     property <int> page;
+    /// The two rows of tabs over the page.
+    property <length> top: 78px;
+    /// What `panes::flow::bridge` knows each page by.
+    property <[string]> names: ["presets", "beat", "mixtape", "head", "cutout", "remap", "check", "words"];
 
     init => { Flow.shown(true); }
 
-    Rectangle {
+    function turn(to: int) {
+        root.page = to;
+        // A strip writes its own `current`, so each is told by hand where
+        // the other has gone.
+        upper.current = to < 4 ? to : -1;
+        lower.current = to < 4 ? -1 : to - 4;
+        Flow.act("page", root.names[to]);
+    }
+
+    VerticalLayout {
         x: 0;
         y: 0;
         width: parent.width;
-        height: 44px;
-        HorizontalLayout {
-            padding: 8px;
-            SegmentedControl {
-                tabs: true;
-                options: [
-                    I18n.t("phoneLibrary.presets"),
-                    I18n.t("phoneFlow.beat"),
-                    I18n.t("phoneCutout.title"),
-                    "Remap",
-                    I18n.t("phoneAi.title"),
-                ];
-                current: root.page;
-                changed(at) => { root.page = at; }
-            }
+        height: root.top;
+        padding: 8px;
+        spacing: 6px;
+
+        upper := SegmentedControl {
+            tabs: true;
+            options: [
+                I18n.t("phoneLibrary.presets"),
+                I18n.t("phoneFlow.beat"),
+                I18n.t("phoneMixtape.title"),
+                I18n.t("phoneHead.title"),
+            ];
+            current: 0;
+            changed(at) => { root.turn(at); }
+        }
+        lower := SegmentedControl {
+            tabs: true;
+            options: [
+                I18n.t("phoneCutout.title"),
+                "Remap",
+                I18n.t("phoneCheck.title"),
+                I18n.t("phoneAi.title"),
+            ];
+            current: -1;
+            changed(at) => { root.turn(at + 4); }
         }
     }
 
     // A page each, so turning to one starts it at its top.
     if root.page == 0: PaneScroll {
-        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
         PresetsPage { }
     }
     if root.page == 1: Rectangle {
-        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
         PaneScroll {
             x: 0; y: 0; width: parent.width; height: Math.max(0px, parent.height - foot.preferred-height);
             BeatPage { }
@@ -881,7 +1267,23 @@ export component FlowPage inherits Rectangle {
         }
     }
     if root.page == 2: Rectangle {
-        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
+        PaneScroll {
+            x: 0; y: 0; width: parent.width; height: Math.max(0px, parent.height - mix-foot.preferred-height);
+            MixtapePage { }
+        }
+        mix-foot := Rectangle {
+            x: 0; y: parent.height - self.height; width: parent.width; height: self.preferred-height;
+            Rectangle { x: 0; y: 0; height: 1px; background: Theme.line; }
+            MixtapeFoot { }
+        }
+    }
+    if root.page == 3: PaneScroll {
+        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
+        HeadPage { }
+    }
+    if root.page == 4: Rectangle {
+        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
         PaneScroll {
             x: 0; y: 0; width: parent.width; height: Math.max(0px, parent.height - cut-foot.preferred-height);
             CutoutPage { }
@@ -892,12 +1294,16 @@ export component FlowPage inherits Rectangle {
             CutoutFoot { }
         }
     }
-    if root.page == 3: PaneScroll {
-        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+    if root.page == 5: PaneScroll {
+        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
         RemapPage { }
     }
-    if root.page == 4: PaneScroll {
-        x: 0; y: 44px; width: parent.width; height: parent.height - 44px;
+    if root.page == 6: PaneScroll {
+        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
+        CheckPage { }
+    }
+    if root.page == 7: PaneScroll {
+        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
         WordsPage { }
     }
 }

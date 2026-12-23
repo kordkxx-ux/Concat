@@ -127,6 +127,13 @@ pub enum Request {
         /// The edit. Boxed because a command is the largest thing a
         /// request carries; the JSON is the command as it is.
         command: Box<Command>,
+        /// What this edit is a move of, when it is one: a name made up for
+        /// one drag. Edits in a row that carry the same name are one undo
+        /// step, each made on the project as it was before the first, so a
+        /// control can show its work while it moves. Another drag needs
+        /// another name. Left out, the edit is a step of its own.
+        #[serde(default)]
+        gesture: Option<String>,
     },
     /// Steps the history back one edit.
     #[serde(rename = "edit.undo")]
@@ -1176,7 +1183,7 @@ pub struct BridgeResult {
     /// Why not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The clips it made or cut anew, by id.
+    /// The clips it made, cut anew or reframed, by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clips: Vec<String>,
     /// What is worth knowing about how it was done.
