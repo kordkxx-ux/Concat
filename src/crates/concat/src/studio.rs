@@ -75,7 +75,9 @@ mod consolidate;
 mod copy_tests;
 mod edit;
 mod flow;
+pub(crate) use flow::mixtape_heads;
 mod gestures;
+mod heads;
 mod inspector;
 mod keyboard;
 mod keyframes;
@@ -623,6 +625,14 @@ pub enum Gesture {
         clip: String,
         grip: MaskGrip,
         frame: MaskFrame,
+        from: (f64, f64),
+    },
+    /// A grip of the head bump's ring dragged: the head as the press found
+    /// it, placed in the frame, and the press in fractions of the frame.
+    StageHead {
+        clip: String,
+        grip: heads::HeadGrip,
+        frame: heads::HeadFrame,
         from: (f64, f64),
     },
     /// A brush on the stage: the stroke so far, in source fractions for

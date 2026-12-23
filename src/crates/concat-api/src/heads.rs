@@ -157,6 +157,48 @@ fn long(item: &dm::Item) -> f64 {
 
 /// The file a clip's picture is of, whether it moves, and the seconds of it
 /// the clip shows.
+/// What has to be looked through before the heads in a clip are known.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Looking {
+    file: String,
+    moves: bool,
+    span: (f64, f64),
+}
+
+impl Looking {
+    pub(crate) fn of(document: &Model, item: &dm::Item) -> Result<Looking, ApiError> {
+        let (file, moves, span) = footage(document, item)
+            .ok_or_else(|| ApiError::invalid("only a video or a picture has a head to find"))?;
+        Ok(Looking { file, moves, span })
+    }
+
+    /// Looks, or reads what an earlier look kept; on a thread that has the
+    /// minutes. `said` is told how far.
+    pub fn run(
+        &self,
+        dirs: &concat_host::AppDirs,
+        cancel: &AtomicBool,
+        said: &mut dyn FnMut(f32),
+    ) -> Result<(), concat_core::Halt> {
+        self.people(dirs, cancel, said).map(|_| ())
+    }
+
+    fn people(
+        &self,
+        dirs: &concat_host::AppDirs,
+        cancel: &AtomicBool,
+        said: &mut dyn FnMut(f32),
+    ) -> Result<People, concat_core::Halt> {
+        let file = Path::new(&self.file);
+        let looked = if self.moves {
+            People::within(dirs, file, self.span, 2, cancel, said)
+        } else {
+            People::of(dirs, file, 1, cancel, said)
+        };
+        looked.map(|(people, _)| people)
+    }
+}
+
 /// A video no longer than [`WHOLE`] seconds counts as shown whole: it is
 /// looked through once, and every piece an edit cuts of it is known.
 pub(crate) fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool, (f64, f64))> {
@@ -648,19 +690,15 @@ pub(crate) fn on_frame(
 impl Api {
     /// [`crate::Request::ClipsHeads`].
     pub(crate) fn find_heads(&mut self, path: &str, clip_id: &str) -> Result<Started, ApiError> {
-        let (item, file, moves, span, project) = {
+        let (item, looking, project) = {
             let session = self.session(path)?;
             let document = session.document();
             let no = || ApiError::invalid(format!("no clip {clip_id} on the timeline"));
             let id: ItemId = clip_id.parse().map_err(|_| no())?;
             let item = document.items.get(id).ok_or_else(no)?;
-            let (file, moves, span) = footage(&document, item)
-                .ok_or_else(|| ApiError::invalid("only a video or a picture has a head to find"))?;
             (
                 dm::Item::clone(item),
-                file,
-                moves,
-                span,
+                Looking::of(&document, item)?,
                 session.path().to_owned(),
             )
         };
@@ -688,15 +726,9 @@ impl Api {
                     });
                 }
             };
-            let file = Path::new(&file);
-            let looked = if moves {
-                People::within(&dirs, file, span, 2, &stop, &mut said)
-            } else {
-                People::of(&dirs, file, 1, &stop, &mut said)
-            };
-            match looked {
-                Ok((people, _)) => Event::HeadsDone {
-                    heads: followed(&item, &people, moves)
+            match looking.people(&dirs, &stop, &mut said) {
+                Ok(people) => Event::HeadsDone {
+                    heads: followed(&item, &people, looking.moves)
                         .into_iter()
                         .map(|(found, _)| found)
                         .collect(),
