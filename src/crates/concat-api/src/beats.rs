@@ -652,6 +652,8 @@ impl Dressing<'_> {
             let mut effects: Vec<dm::Effect> =
                 had.into_iter().filter(|effect| !gone(effect)).collect();
             effects.extend(put.into_iter().map(|put| made_of(put, seen)));
+            // The motion blur sees what the hits move only from after them.
+            effects.sort_by_key(|effect| effect.package == crate::bridge::BLUR);
             out.push(Command::UpdateClip {
                 item: *id,
                 patch: ItemPatch {
