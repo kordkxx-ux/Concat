@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 //! The stage: what is drawn over the monitor and handled on it.
 
+use super::heads::{BUMP, HeadFrame, HeadGrip, HeadSpot};
 use super::*;
 
 /// Where on its content time a clip is shown at the playhead, held to its
@@ -198,6 +199,12 @@ impl Studio {
     }
 
     pub fn stage_items(&self) -> Vec<StageItemData> {
+        let ringed = self
+            .flow
+            .bridge
+            .rings()
+            .then(|| self.flow_head_clip())
+            .flatten();
         self.stage_clips()
             .into_iter()
             .map(|(id, clip)| {
@@ -269,6 +276,17 @@ impl Studio {
                     (item.mask_rx, item.mask_ry) = grips[4];
                     (item.mask_fx, item.mask_fy) = grips[5];
                 }
+                // The head bump's ring, while its page is up.
+                if ringed.as_deref() == Some(id.as_str())
+                    && let Some(frame) = self.head_frame(clip)
+                {
+                    item.head = true;
+                    item.head_path = frame.outline().into();
+                    let grips = frame.grips();
+                    (item.head_cx, item.head_cy) = grips[0];
+                    (item.head_nx, item.head_ny) = grips[1];
+                    (item.head_sx, item.head_sy) = grips[2];
+                }
                 item
             })
             .collect()
@@ -291,6 +309,19 @@ impl Studio {
                 shown_at(clip, KeyProperty::StretchX, at),
                 shown_at(clip, KeyProperty::StretchY, at),
             ),
+        ))
+    }
+
+    /// The head its head bump nods, placed in the frame at the playhead;
+    /// None for a clip without one.
+    fn head_frame(&self, clip: &Item) -> Option<HeadFrame> {
+        let bump = doc_view::chain_owned(&clip.effects)
+            .into_iter()
+            .find(|effect| effect.package == BUMP)?;
+        Some(HeadFrame::new(
+            HeadSpot::of(&bump, at_playhead(clip, self.playhead)),
+            &self.footprint(clip),
+            self.output_size(),
         ))
     }
 
@@ -711,6 +742,21 @@ impl Studio {
             };
             return;
         }
+        // A grip of the head bump's ring: the effect's place, not the clip.
+        if let Some(grip) = HeadGrip::of(grip) {
+            let Some(frame) = self.head_frame(&clip) else {
+                return;
+            };
+            self.flush_commit();
+            self.begin_echo();
+            self.gesture = Gesture::StageHead {
+                clip: id.to_owned(),
+                grip,
+                frame,
+                from: (f64::from(x), f64::from(y)),
+            };
+            return;
+        }
         let footprint = self.footprint(&clip);
         let centre = (
             footprint.cx * f64::from(width),
@@ -1119,6 +1165,24 @@ impl Studio {
                     }
                 });
             }
+            Gesture::StageHead {
+                clip,
+                grip,
+                frame,
+                from,
+            } => {
+                let next = frame.dragged(*grip, *from, (x, y));
+                self.echo_edit(clip, |clip| {
+                    if let Some(bump) = clip
+                        .effects
+                        .iter_mut()
+                        .filter_map(model::Entry::known_mut)
+                        .find(|effect| effect.package == BUMP)
+                    {
+                        next.write(bump);
+                    }
+                });
+            }
             Gesture::StageRotate {
                 clip,
                 rotation,
@@ -1166,6 +1230,7 @@ impl Studio {
             | Gesture::StageStretch { clip, .. }
             | Gesture::StageCrop { clip, .. }
             | Gesture::StageMask { clip, .. }
+            | Gesture::StageHead { clip, .. }
             | Gesture::TextWidth { clip, .. }
             | Gesture::TextHeight { clip, .. } => vec![clip],
             Gesture::Paint {
@@ -1206,6 +1271,7 @@ impl Studio {
             return;
         };
         let mut commands = Vec::new();
+        let mut placed = None;
         // Every caption of a lane dragged together: the lane's place
         // follows, so captions laid on it later land where these now sit.
         let lane_look = touched
@@ -1279,6 +1345,23 @@ impl Studio {
                     },
                 });
             }
+            // A head put in its place by the ring over it.
+            if after.effects != before.effects {
+                commands.push(Command::UpdateClip {
+                    item,
+                    patch: ItemPatch {
+                        effects: Some(doc_view::chain_owned(&after.effects)),
+                        ..Default::default()
+                    },
+                });
+                if let Some(bump) = doc_view::chain_owned(&after.effects)
+                    .iter()
+                    .find(|effect| effect.package == BUMP)
+                {
+                    let spot = HeadSpot::of(bump, after.offset);
+                    placed = Some((id.clone(), spot.place()));
+                }
+            }
             // A shape's width or height, from its side grips.
             if let Some(shape) = doc_view::shape(after)
                 && doc_view::shape(before) != Some(shape)
@@ -1303,6 +1386,9 @@ impl Studio {
                     },
                 });
             }
+        }
+        if let Some((clip, place)) = placed {
+            self.flow.bridge.place(&clip, place);
         }
         // After the moves it follows, and only when something moved.
         if !commands.is_empty() {

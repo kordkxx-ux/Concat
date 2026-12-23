@@ -11,11 +11,13 @@ use concat_doc::Document;
 use concat_doc::commands::Command;
 use concat_doc::model::Model;
 use concat_host::AppDirs;
+use serde_json::Value;
 
 use crate::ApiError;
 pub use crate::beats::{HeardSong, Listening};
-use crate::message::{BeatInfo, BeatPlan, CurvePoint, PlanEffect};
-use crate::wire::Subject;
+pub use crate::heads::Looking;
+use crate::message::{BeatInfo, BeatPlan, BridgeResult, CurvePoint, PlanEffect, Suggestion};
+use crate::wire::{self, Subject};
 
 /// See [`crate::Request::ClipsSeparate`].
 pub fn separate(
@@ -88,4 +90,33 @@ pub fn boomerang(
     back: &[CurvePoint],
 ) -> Result<Command, ApiError> {
     crate::ramps::there_and_back(document, clip_id, file, source_start, covered, out, back)
+}
+
+/// What has to be looked through before a head in the clip can be nodded.
+pub fn look_for_heads(document: &Document<Model>, clip_id: &str) -> Result<Looking, ApiError> {
+    let no = || ApiError::invalid(format!("no clip {clip_id} on the timeline"));
+    let id = clip_id.parse().map_err(|_| no())?;
+    Looking::of(document, document.items.get(id).ok_or_else(no)?)
+}
+
+/// See [`crate::Request::BridgeRun`]: one command for all that worked, so
+/// one undo step, and how each went.
+pub fn run(
+    dirs: &AppDirs,
+    document: &Document<Model>,
+    actions: &[Value],
+) -> Result<(Option<Command>, Vec<BridgeResult>), ApiError> {
+    crate::bridge::ran(dirs, document, actions)
+}
+
+/// See [`crate::Request::ProjectCheck`].
+pub fn check(dirs: &AppDirs, document: &Document<Model>) -> Vec<Suggestion> {
+    crate::insight::judged(dirs, document)
+}
+
+/// The edit in a [`Suggestion::fix`].
+pub fn fix(document: &Document<Model>, fix: &Value) -> Result<Command, ApiError> {
+    let command = serde_json::from_value::<wire::Command>(fix.clone())
+        .map_err(|error| ApiError::invalid(error.to_string()))?;
+    wire::to_doc(document, &command).map_err(ApiError::invalid)
 }

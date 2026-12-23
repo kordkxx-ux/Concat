@@ -275,7 +275,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    private suspend fun apply(command: JSONObject) = api.apply(path, command)
+    private suspend fun apply(command: JSONObject, gesture: String? = null) = api.apply(path, command, gesture)
 
     /**
      * Named actions done by the engine as one undo step, in turn with every
@@ -422,14 +422,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         liveChains.trySend(Triple(clipId, field, chain))
     }
 
-    private val liveCommands = Channel<JSONObject>(Channel.CONFLATED)
+    /** An edit made as a finger moves, and the gesture it is a move of. */
+    private val liveCommands = Channel<Pair<JSONObject, String?>>(Channel.CONFLATED)
 
     init {
         viewModelScope.launch {
-            for (command in liveCommands) {
+            for ((command, gesture) in liveCommands) {
                 edits.withLock {
                     try {
-                        val view = apply(command)
+                        val view = apply(command, gesture)
                         saveSoon()
                         withContext(Dispatchers.IO) { preview?.refresh() }
                         _ui.update { it.copy(view = view) }
@@ -445,7 +446,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** One knob keyed at a share of the clip, as its slider moves. */
     fun setKeyLive(clipId: String, entry: Int, key: String, at: Double, value: Double) {
-        liveCommands.trySend(Commands.setEffectKey(clipId, entry, key, at, value))
+        liveCommands.trySend(Commands.setEffectKey(clipId, entry, key, at, value) to null)
     }
 
     fun setKey(clipId: String, entry: Int, key: String, at: Double, value: Double) =
@@ -1220,9 +1221,51 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** How the picture comes to the keyframe at the playhead, or to the next one when it is between two. */
     fun setEase(ease: KeyEase) {
         val clip = selectedClip() ?: return
-        send(t(R.string.phoneMove_ease), clip.tracks.mapNotNull { (property, _) ->
-            easedKey(clip, property)?.let { Commands.setClipKey(clip.id, property, it.at, it.value, ease) }
-        })
+        val keys = easedKeys(clip)
+        if (keys.isNotEmpty()) send(t(R.string.phoneMove_ease), listOf(Commands.setEase(clip.id, keys, ease)))
+    }
+
+    /**
+     * [setEase] as a finger pulls the curve: the picture follows, and all
+     * of one [gesture] is one undo step. [keys] are the ones it began
+     * with, so a playhead that moves meanwhile does not change them.
+     */
+    fun pullEase(clipId: String, keys: List<Pair<String, ClipKey>>, ease: KeyEase, gesture: String) {
+        if (keys.isNotEmpty()) liveCommands.trySend(Commands.setEase(clipId, keys, ease) to gesture)
+    }
+
+    /** The keyframe of each number that [setEase] changes with the playhead where it is. */
+    fun easedKeys(clip: Clip): List<Pair<String, ClipKey>> = clip.tracks.keys.mapNotNull { property -> easedKey(clip, property)?.let { property to it } }
+
+    private var watching: Job? = null
+
+    /**
+     * Plays the way from [from] to [to], shares of [clip], and stops on the
+     * keyframe there; anything that stops the preview sooner ends it.
+     */
+    fun playWay(clip: Clip, from: Double, to: Double) {
+        val shown = preview ?: return
+        // Past the keyframe it starts from, which would otherwise be the one shown.
+        val start = clip.start + (from.coerceAtLeast(0.0) + reach(clip) * 1.5).coerceAtMost(to) * clip.duration
+        val end = (clip.start + to * clip.duration).coerceAtMost(clip.end - 1e-3)
+        watching?.cancel()
+        watching = viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                shown.pause()
+                shown.seek(start)
+                shown.play()
+            }
+            _ui.update { it.copy(position = start, playing = true) }
+            while (true) {
+                delay(16)
+                val (at, playing) = withContext(Dispatchers.IO) { shown.position() to shown.isPlaying() }
+                if (!playing) break
+                if (at >= end) {
+                    scrubTo(end)
+                    break
+                }
+            }
+        }
     }
 
     /** The keyframe [setEase] changes for one number: the one at the playhead or after it, never the first. */

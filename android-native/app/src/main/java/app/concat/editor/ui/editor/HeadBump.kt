@@ -327,11 +327,13 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
     var cutouts by rememberSaveable { mutableStateOf(true) }
     var smear by rememberSaveable { mutableStateOf(true) }
     var dark by rememberSaveable { mutableStateOf(false) }
+    var wave by rememberSaveable { mutableStateOf(false) }
+    var mirror by rememberSaveable { mutableStateOf(false) }
     var seed by rememberSaveable { mutableIntStateOf(0) }
     val clips = ui.view?.clips.orEmpty()
     val song = clips.any { it.kind == ClipKind.Audio }
     val pictures = clips.any { it.isPicture() }
-    fun ask() = JSONObject().put("intensity", power.toDouble()).put("flash_every", flash).put("shuffle", seed).put("cutouts", cutouts).put("dark_look", dark).put("motion_blur", if (smear) 55 else 0).apply {
+    fun ask() = JSONObject().put("intensity", power.toDouble()).put("flash_every", flash).put("shuffle", seed).put("cutouts", cutouts).put("dark_look", dark).put("second_wave", wave).put("mirror", mirror).put("motion_blur", if (smear) 55 else 0).apply {
         if (question.isNotBlank()) put("question", question.trim())
         if (answer.isNotBlank()) put("answer", answer.trim())
         if (tag.isNotBlank()) put("tag", tag.trim())
@@ -379,6 +381,10 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
             ChoiceChip(stringResource(R.string.phoneMixtape_cutouts), cutouts, { cutouts = !cutouts })
             ChoiceChip(stringResource(R.string.phoneMixtape_dark), dark, { dark = !dark })
             ChoiceChip("Motion Blur", smear, { smear = !smear })
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ChoiceChip(stringResource(R.string.phoneMixtape_wave), wave, { wave = !wave })
+            ChoiceChip(stringResource(R.string.phoneMixtape_mirror), mirror, { mirror = !mirror })
         }
         PanelLabel("Head Bump")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

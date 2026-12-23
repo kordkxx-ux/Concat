@@ -11,6 +11,7 @@ import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.ProjectView
+import app.concat.editor.api.Reframe
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.objects
 import app.concat.editor.concat
@@ -39,6 +40,8 @@ data class BridgeUi(
     /** What is being waited for, and how far along it is; none when nothing is. */
     val stage: Int? = null,
     val fraction: Float = 0f,
+    /** Which clip of how many is being looked through, counted from 0; none when it is about one. */
+    val part: Pair<Int, Int>? = null,
     /** What came of the last one. */
     val said: String? = null,
     val error: String? = null,
@@ -68,20 +71,23 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
     }
 
     /** A job of the engine's from its start to its end: what it ended with. */
-    private suspend fun ended(prefix: String, stage: Int, cancel: (suspend (String) -> Unit)?, start: suspend () -> String): JSONObject = coroutineScope {
+    private suspend fun ended(prefix: String, stage: Int, cancel: (suspend (String) -> Unit)?, part: Pair<Int, Int>? = null, start: suspend () -> String): JSONObject = coroutineScope {
         val events = Channel<JSONObject>(Channel.UNLIMITED)
         // Listening before it starts, so its first words are not missed.
         val ear = launch(start = CoroutineStart.UNDISPATCHED) {
             api.rawEvents.collect { if (it.optString("event").startsWith("$prefix.")) events.trySend(it) }
         }
-        _ui.update { it.copy(stage = stage, fraction = 0f) }
+        fun along(fraction: Float) = if (part == null) fraction.coerceIn(0f, 1f) else Reframe.along(part.first, part.second, fraction)
+        _ui.update { it.copy(stage = stage, fraction = along(0f), part = part) }
         var job: String? = null
         try {
-            job = start()
+            // Its name is waited for even when stopped meanwhile: without it
+            // the engine could not be told to stop.
+            withContext(NonCancellable) { job = start() }
             for (event in events) {
                 if (event.optString("job") != job) continue
                 when (event.optString("event").substringAfterLast('.')) {
-                    "progress" -> _ui.update { it.copy(fraction = event.optDouble("fraction", 0.0).toFloat().coerceIn(0f, 1f)) }
+                    "progress" -> _ui.update { it.copy(fraction = along(event.optDouble("fraction", 0.0).toFloat())) }
                     "done" -> return@coroutineScope event
                     "failed" -> throw IOException(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
                 }
@@ -93,7 +99,7 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
             throw error
         } finally {
             ear.cancel()
-            _ui.update { it.copy(stage = null) }
+            _ui.update { it.copy(stage = null, part = null) }
         }
     }
 
@@ -106,6 +112,31 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
     /** The heads in a clip, the largest first. A video is looked through once. */
     suspend fun heads(clip: Clip): List<JSONObject> =
         ended("heads", R.string.phoneHead_looking, { api.headsCancel(it) }) { api.clipsHeads(path, clip.id) }.optJSONArray("heads")?.objects().orEmpty()
+
+    /**
+     * Smart Reframe: each of [clips] looked through for its people, then the
+     * frame and every crop in one edit, which one undo takes back. Stopped
+     * on the way, nothing has changed.
+     */
+    fun reframe(editor: EditorViewModel, clips: List<Clip>, width: Int, height: Int) = run {
+        if (clips.isEmpty()) throw IOException(t(R.string.phoneCatalogue_selectToApply))
+        val upright = clips.filterNot(Reframe::turned)
+        if (upright.isEmpty()) throw IOException(t(R.string.phoneReframe_turned))
+        upright.forEachIndexed { index, clip ->
+            ended("heads", R.string.phoneReframe_looking, { api.headsCancel(it) }, index to upright.size) { api.clipsHeads(path, clip.id) }
+        }
+        // What was deleted while it looked is no longer asked for.
+        val left = upright.map { it.id }.filter { editor.ui.value.view?.clip(it) != null }
+        if (left.isEmpty()) return@run null
+        val report = editor.bridge(JSONArray().put(Reframe.action(left, width, height)))
+        errorsOf(report).firstOrNull()?.let { throw IOException(it) }
+        val framed = report.optJSONArray("actions")?.optJSONObject(0)?.optJSONArray("clips")?.length() ?: 0
+        when {
+            framed == 0 -> t(R.string.phoneReframe_already)
+            upright.size < clips.size -> t(R.string.phoneReframe_some, framed.toString(), clips.size.toString())
+            else -> t(R.string.phoneReframe_done, framed.toString())
+        }
+    }
 
     private fun run(body: suspend () -> String?) {
         if (work?.isActive == true) return
@@ -232,15 +263,20 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
         if (!again && ask.optBoolean("cutouts")) {
             // Only somebody who is there comes in cut out.
             for (clip in pictures.distinctBy { it.mediaId }) heads(clip)
-        } else if (!again && pictures.none { it.kind == ClipKind.Image } && !ask.optBoolean("no_head_bump") && !ask.optBoolean("no_intro")) {
-            for (clip in pictures.take(3)) heads(clip)
+        } else if (!again && pictures.none { it.kind == ClipKind.Image } && !ask.optBoolean("no_head_bump") && (!ask.optBoolean("no_intro") || ask.optBoolean("second_wave"))) {
+            // The fourth is whoever the second wave is about.
+            for (clip in pictures.take(if (ask.optBoolean("second_wave")) 4 else 3)) heads(clip)
         }
         val report = editor.bridge(JSONArray().put(JSONObject(ask.toString()).put("do", "mixtape")), insteadOfLast = again)
         made = null
         errorsOf(report).firstOrNull()?.let { throw IOException(it) }
         made = editor.ui.value.view
         val shots = editor.ui.value.view?.clips.orEmpty().count { it.isPicture() }
-        val headless = report.optJSONArray("actions")?.optJSONObject(0)?.optString("note").orEmpty().contains("no head was found")
-        return t(R.string.phoneMixtape_done, shots.toString()) + if (headless) " " + t(R.string.phoneMixtape_headless) else ""
+        val note = report.optJSONArray("actions")?.optJSONObject(0)?.optString("note").orEmpty()
+        return listOfNotNull(
+            t(R.string.phoneMixtape_done, shots.toString()),
+            t(R.string.phoneMixtape_headless).takeIf { "no head was found" in note },
+            t(R.string.phoneMixtape_noWave).takeIf { "no room for a second wave" in note },
+        ).joinToString(" ")
     }
 }

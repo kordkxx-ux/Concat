@@ -163,6 +163,21 @@ pub trait Finder: Sync {
     fn find(&self, frame: &Frame, aspect: f32) -> Result<Vec<Found>, String>;
 }
 
+/// The names the people and the shots of a stretch of a file are kept under.
+fn parts((from, to): (f64, f64)) -> (String, String) {
+    let ms = |t: f64| (t * 1000.0).round() as i64;
+    let part = format!("@{}-{}", ms(from), ms(to));
+    (format!("{}{part}", Onlooker::NAME), format!("0{part}"))
+}
+
+/// The people and the shots the store has: of the whole file, or of the
+/// stretch `parts` names.
+fn kept(store: &Store, key: &Key, parts: &(String, String)) -> Option<(People, Shots)> {
+    [(Onlooker::NAME, "0"), (&*parts.0, &*parts.1)]
+        .into_iter()
+        .find_map(|(people, shots)| Some((store.get(key, people)?, store.get(key, shots)?)))
+}
+
 impl People {
     /// The people in a file's picture and its shots, from the store when
     /// they were found before. One reading finds both. `threads` is the
@@ -196,16 +211,25 @@ impl People {
         Ok((people, shots))
     }
 
-    /// Who is in a file from its second `from` to `to`, if it was looked at
+    /// Who is in a file over `span`, from one of its seconds to another, if it was looked at
     /// before; reads nothing but the store.
-    pub fn known(dirs: &AppDirs, path: &Path, (from, to): (f64, f64)) -> Option<People> {
+    pub fn known(dirs: &AppDirs, path: &Path, span: (f64, f64)) -> Option<People> {
         let store = Store::open(dirs);
         let key = Key::of(path).ok()?;
-        let ms = |t: f64| (t * 1000.0).round() as i64;
-        let part = format!("{}@{}-{}", Onlooker::NAME, ms(from), ms(to));
         store
             .get(&key, Onlooker::NAME)
-            .or_else(|| store.get(&key, &part))
+            .or_else(|| store.get(&key, &parts(span).0))
+    }
+
+    /// The people and the shots of the stretch [`People::within`] looked at,
+    /// or of the whole file, if it was looked at before; reads nothing but
+    /// the store.
+    pub fn known_with_shots(
+        dirs: &AppDirs,
+        path: &Path,
+        span: (f64, f64),
+    ) -> Option<(People, Shots)> {
+        kept(&Store::open(dirs), &Key::of(path).ok()?, &parts(span))
     }
 
     /// The people and the shots in a file from its second `from` to `to`,
@@ -222,13 +246,9 @@ impl People {
     ) -> Result<(People, Shots), Halt> {
         let store = Store::open(dirs);
         let key = Key::of(path)?;
-        let ms = |t: f64| (t * 1000.0).round() as i64;
-        let part = format!("@{}-{}", ms(from), ms(to));
-        let parts = (format!("{}{part}", Onlooker::NAME), format!("0{part}"));
-        for (people, shots) in [(Onlooker::NAME, "0"), (&*parts.0, &*parts.1)] {
-            if let (Some(people), Some(shots)) = (store.get(&key, people), store.get(&key, shots)) {
-                return Ok((people, shots));
-            }
+        let parts = parts((from, to));
+        if let Some(known) = kept(&store, &key, &parts) {
+            return Ok(known);
         }
         let finder = Onlooker::new().map_err(Halt::from)?;
         let begun = std::time::Instant::now();
