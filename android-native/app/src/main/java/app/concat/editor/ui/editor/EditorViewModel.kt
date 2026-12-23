@@ -36,6 +36,7 @@ import app.concat.editor.engine.PreviewBridge
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.settings.AppSettings
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
