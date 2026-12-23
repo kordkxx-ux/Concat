@@ -263,15 +263,20 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
         if (!again && ask.optBoolean("cutouts")) {
             // Only somebody who is there comes in cut out.
             for (clip in pictures.distinctBy { it.mediaId }) heads(clip)
-        } else if (!again && pictures.none { it.kind == ClipKind.Image } && !ask.optBoolean("no_head_bump") && !ask.optBoolean("no_intro")) {
-            for (clip in pictures.take(3)) heads(clip)
+        } else if (!again && pictures.none { it.kind == ClipKind.Image } && !ask.optBoolean("no_head_bump") && (!ask.optBoolean("no_intro") || ask.optBoolean("second_wave"))) {
+            // The fourth is whoever the second wave is about.
+            for (clip in pictures.take(if (ask.optBoolean("second_wave")) 4 else 3)) heads(clip)
         }
         val report = editor.bridge(JSONArray().put(JSONObject(ask.toString()).put("do", "mixtape")), insteadOfLast = again)
         made = null
         errorsOf(report).firstOrNull()?.let { throw IOException(it) }
         made = editor.ui.value.view
         val shots = editor.ui.value.view?.clips.orEmpty().count { it.isPicture() }
-        val headless = report.optJSONArray("actions")?.optJSONObject(0)?.optString("note").orEmpty().contains("no head was found")
-        return t(R.string.phoneMixtape_done, shots.toString()) + if (headless) " " + t(R.string.phoneMixtape_headless) else ""
+        val note = report.optJSONArray("actions")?.optJSONObject(0)?.optString("note").orEmpty()
+        return listOfNotNull(
+            t(R.string.phoneMixtape_done, shots.toString()),
+            t(R.string.phoneMixtape_headless).takeIf { "no head was found" in note },
+            t(R.string.phoneMixtape_noWave).takeIf { "no room for a second wave" in note },
+        ).joinToString(" ")
     }
 }

@@ -867,7 +867,12 @@ impl<'a> Run<'a> {
         Ok(copy)
     }
 
-    fn trim(&mut self, id: ItemId, edge: wire::TrimEdge, delta: f64) -> Result<(), ApiError> {
+    pub(crate) fn trim(
+        &mut self,
+        id: ItemId,
+        edge: wire::TrimEdge,
+        delta: f64,
+    ) -> Result<(), ApiError> {
         if delta.abs() > 1e-6 {
             self.wire(&Wire::TrimClip {
                 clip_id: id.to_string(),

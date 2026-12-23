@@ -23,6 +23,8 @@ description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape st
 
 - `mixtape.rs`. Its numbers are measured from thirteen reference edits: candidates 2 beats each, the answer 4, one shot a beat after the drop, white every 4 beats, the lead-in cuts landing at 80% of their length (`landing()`), white half gone in about 0.13 s.
 - One transition at a time, never the same twice running. A new transition that shows the next shot before its cut needs its share in `landing()`.
+- `second_wave` is measured from two of them: a black screen with the words for 2 beats, the silhouette for 2, whose it is for 8 (4 when there is no room), the second drop on a bar where the song grows. `second()` finds the place; no place is a note, not an error.
+- `mirror` cuts a picture before a drop into a piece a beat, every other one flipped. The pieces after the first are called `Mixtape mirror`, and `clear()` joins them up again, so a mixtape made over a mixtape starts from whole pictures. Anything new that is laid needs a name `clear()` knows.
 - The references themselves stay out of the repository.
 
 ## Motion blur and outlines
