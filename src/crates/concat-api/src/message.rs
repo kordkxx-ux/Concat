@@ -408,6 +408,112 @@ pub enum Request {
         /// The job [`Started`] named.
         job: String,
     },
+    /// Sets apart the voices the showing timeline's clips ask for and do
+    /// not have yet, as a job: `setClipVoice` says what a clip asks for -
+    /// its vocals apart from the music, or its speech from the noise, each
+    /// at a gain of its own - and until this has run the clip plays whole.
+    /// [`Event::VoiceProgress`] as it goes, ending in [`Event::VoiceDone`]
+    /// or [`Event::VoiceFailed`]; done at once when nothing is missing. The
+    /// document is not changed: draw and play it again once done. An export
+    /// does the same first. Vocals download 39 MB the first time.
+    #[serde(rename = "voice.prepare")]
+    VoicePrepare {
+        /// The project folder.
+        path: String,
+    },
+    /// Stops the job setting voices apart; a file half done is done again
+    /// next time.
+    #[serde(rename = "voice.cancel")]
+    VoiceCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// The sounds on offer: Concat's own, as last listed, and the person's.
+    /// Nothing is downloaded: [`Request::SoundsRefresh`] lists Concat's.
+    #[serde(rename = "sounds.list")]
+    SoundsList,
+    /// Fetches the list of Concat's sounds, as a job ending in
+    /// [`Event::SoundsListed`] or [`Event::SoundsFailed`]. It is kept, so
+    /// [`Request::SoundsList`] has it from then on, offline too.
+    #[serde(rename = "sounds.refresh")]
+    SoundsRefresh,
+    /// Downloads one of Concat's sounds, to be played or placed, as a job:
+    /// [`Event::SoundsProgress`] as it comes, ending in
+    /// [`Event::SoundsDone`] with the file or [`Event::SoundsFailed`]. One
+    /// already here is done at once.
+    #[serde(rename = "sounds.fetch")]
+    SoundsFetch {
+        /// The sound, as [`Request::SoundsList`] names it.
+        id: String,
+    },
+    /// Stops a sound's download.
+    #[serde(rename = "sounds.cancel")]
+    SoundsCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// Lays a sound that is on this device on the timeline, in one undo
+    /// step: copied into the project's own `audio` folder, put in the bin,
+    /// and cut in at `start`. `created` is the clip.
+    #[serde(rename = "sounds.place")]
+    SoundsPlace {
+        /// The project folder.
+        path: String,
+        /// The sound, as [`Request::SoundsList`] names it.
+        id: String,
+        /// Where, in the timeline's seconds.
+        start: f64,
+        /// The lane, which makes room for it; the first free one when
+        /// absent.
+        #[serde(default)]
+        track_id: Option<String>,
+    },
+    /// Listens for speech in what plays over music, as a job:
+    /// [`Event::DuckProgress`] as it goes, ending in [`Event::DuckDone`] or
+    /// [`Event::DuckFailed`]. Nothing is changed, and what was heard is
+    /// kept with each file: [`Request::DuckLay`] turns the music down.
+    #[serde(rename = "duck.find")]
+    DuckFind {
+        /// The project folder.
+        path: String,
+        /// The music: every clip of it, since singing is speech too to
+        /// whoever listens to a song.
+        clip_ids: Vec<String>,
+        /// The clips that speak; every other one that is heard, when none
+        /// are named.
+        #[serde(default)]
+        voice_ids: Vec<String>,
+    },
+    /// Stops listening for speech.
+    #[serde(rename = "duck.cancel")]
+    DuckCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// Turns music down while somebody speaks over it, by volume keys, in
+    /// one undo step. The keys the music's volume had are replaced, and the
+    /// volume it has without keys is what it comes back to, so another
+    /// level can be laid over the last. `clearClipKeys` takes it off.
+    /// Refused until [`Request::DuckFind`] has listened, and when nobody
+    /// speaks over the music.
+    #[serde(rename = "duck.lay")]
+    DuckLay {
+        /// The project folder.
+        path: String,
+        /// The music, as `duck.find` was asked.
+        clip_ids: Vec<String>,
+        /// The clips that speak, as `duck.find` was asked.
+        #[serde(default)]
+        voice_ids: Vec<String>,
+        /// What is left of the music's volume under speech, 0 to 1; a
+        /// quarter when absent.
+        #[serde(default)]
+        level: Option<f64>,
+        /// Seconds it takes to go down and to come back, 0.02 to 3; 0.3
+        /// when absent.
+        #[serde(default)]
+        fade: Option<f64>,
+    },
     /// Sets the subjects of clips apart from what is behind them, in one
     /// undo step: a silent copy of each, cut out, on a track above, with
     /// effects of its own, and others for the clip under it.
@@ -997,6 +1103,8 @@ pub enum Reply {
     Done(Done),
     /// [`Request::ModelsList`].
     Models(ModelsInfo),
+    /// [`Request::SoundsList`].
+    Sounds(SoundsInfo),
     /// [`Request::ShapesList`].
     Shapes(Vec<ShapeCard>),
     /// [`Request::CaptionsStyles`].
@@ -1015,6 +1123,42 @@ pub enum Reply {
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
     CaptionsEdited(Box<CaptionsEdited>),
+}
+
+/// The sounds on offer: [`Request::SoundsList`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundsInfo {
+    /// Whether Concat's sounds were ever listed here; false asks for
+    /// `sounds.refresh`.
+    pub listed: bool,
+    /// Concat's in the order they are shown, then the person's own, newest
+    /// first.
+    pub sounds: Vec<SoundInfo>,
+}
+
+/// One sound of [`SoundsInfo`].
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundInfo {
+    /// What the other requests name it by.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+    /// "Whoosh", "Impact", "Riser", "Ambience" or "Music" for Concat's; the
+    /// person's own shelf, or empty.
+    pub category: String,
+    /// Seconds.
+    pub duration: f64,
+    /// Bytes to download; 0 when not known, or nothing to.
+    pub bytes: u64,
+    /// The person's own, rather than Concat's.
+    pub own: bool,
+    /// The file, once it is on this device: what to play.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 /// What [`Request::ProjectLook`] looks at. The names are those an agent is
@@ -1496,7 +1640,7 @@ pub struct JobStatus {
     /// Running, or how it ended.
     pub state: JobState,
     /// What it is doing: "cutout" while masks are found, "stabilize" while
-    /// shake is measured, then "rendering", "mixing audio" and "muxing";
+    /// shake is measured, "voice" while voices are set apart, then "rendering", "mixing audio" and "muxing";
     /// "rendering in software" when the hardware encoder stopped part way
     /// and the video is rendered again from its first frame on the CPU.
     /// Absent until it has said.
@@ -1844,6 +1988,114 @@ pub enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         drop: Option<f64>,
     },
+    /// A voice is being set apart, for `voice.prepare` or ahead of an
+    /// export.
+    #[serde(rename = "voice.progress")]
+    VoiceProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The media file being split.
+        file: String,
+        /// True while the networks download, false while they run.
+        fetching: bool,
+        /// How far along all of the files are, `0..=1`; while fetching,
+        /// how far the download is.
+        fraction: f32,
+    },
+    /// Every voice asked for is set apart. The job is over.
+    #[serde(rename = "voice.done")]
+    VoiceDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+    },
+    /// A voice could not be set apart. The job is over.
+    #[serde(rename = "voice.failed")]
+    VoiceFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
+    /// Concat's sounds are listed. The job is over.
+    #[serde(rename = "sounds.listed")]
+    SoundsListed {
+        /// The job.
+        job: String,
+        /// How many there are.
+        count: usize,
+        /// False when there is no list to be had yet: none is published.
+        published: bool,
+    },
+    /// A sound's download moved on.
+    #[serde(rename = "sounds.progress")]
+    SoundsProgress {
+        /// The job.
+        job: String,
+        /// The sound.
+        id: String,
+        /// Bytes received.
+        received: u64,
+        /// Bytes in all; 0 when not known.
+        total: u64,
+    },
+    /// A sound is on this device. The job is over.
+    #[serde(rename = "sounds.done")]
+    SoundsDone {
+        /// The job.
+        job: String,
+        /// The sound.
+        id: String,
+        /// Its file.
+        file: String,
+    },
+    /// The list, or a sound, did not arrive. The job is over.
+    #[serde(rename = "sounds.failed")]
+    SoundsFailed {
+        /// The job.
+        job: String,
+        /// The sound; absent for the list.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
+        /// Why.
+        error: ApiError,
+    },
+    /// Listening for speech moved on.
+    #[serde(rename = "duck.progress")]
+    DuckProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How far along, `0..=1`.
+        fraction: f32,
+    },
+    /// The clips were listened to. The job is over.
+    #[serde(rename = "duck.done")]
+    DuckDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Where somebody speaks over the music: from and to in the
+        /// timeline's seconds, in order. Empty when nobody does.
+        speech: Vec<(f64, f64)>,
+    },
+    /// The clips could not be listened to. The job is over.
+    #[serde(rename = "duck.failed")]
+    DuckFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// Every mask the timeline's cutouts need is found. The job is over.
     #[serde(rename = "cutout.done")]
     CutoutDone {
@@ -2113,6 +2365,16 @@ impl Event {
             Event::CutoutProgress { job, .. }
             | Event::CutoutDone { job, .. }
             | Event::CutoutFailed { job, .. }
+            | Event::VoiceProgress { job, .. }
+            | Event::VoiceDone { job, .. }
+            | Event::VoiceFailed { job, .. }
+            | Event::SoundsListed { job, .. }
+            | Event::SoundsProgress { job, .. }
+            | Event::SoundsDone { job, .. }
+            | Event::SoundsFailed { job, .. }
+            | Event::DuckProgress { job, .. }
+            | Event::DuckDone { job, .. }
+            | Event::DuckFailed { job, .. }
             | Event::StabilizeProgress { job, .. }
             | Event::HeadsProgress { job, .. }
             | Event::HeadsDone { job, .. }

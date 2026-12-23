@@ -33,6 +33,7 @@ mod beats;
 pub mod bridge;
 #[cfg(feature = "schema")]
 mod contract;
+mod duck;
 pub mod hands;
 pub mod heads;
 mod insight;
@@ -43,7 +44,11 @@ mod mixtape;
 mod project_close_tests;
 mod ramps;
 pub mod rpc;
+#[cfg(test)]
+mod sound_tests;
+mod sounds;
 pub mod summary;
+mod voice;
 pub mod wire;
 
 use std::collections::BTreeMap;
@@ -65,6 +70,7 @@ use concat_host::preview::{FrameSpec, Monitor};
 use concat_host::stabilize::{StabilizeRequest, Stabilizers};
 use concat_host::templates::{self, SlotFill};
 use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
+use concat_speech::split::{Split, Splitters};
 pub use wire::{Command, VideoSettings};
 
 pub use message::{
@@ -72,7 +78,8 @@ pub use message::{
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, LookTool,
     ModelInfo, ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response,
-    SettingsView, ShapeCard, Started, Suggestion, VersionInfo, VoiceItem, Written,
+    SettingsView, ShapeCard, SoundInfo, SoundsInfo, Started, Suggestion, VersionInfo, VoiceItem,
+    Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -274,6 +281,11 @@ pub struct Api {
     reversers: Arc<concat_host::Reversers>,
     /// The same for copies with the frames between.
     smoothers: Arc<concat_host::Smoothers>,
+    /// The one-at-a-time slot voices are set apart through.
+    splitters: Arc<Splitters>,
+    /// The job each sound was last fetched by, so asking for one that is
+    /// still coming joins it rather than writing the same file twice.
+    fetching: BTreeMap<String, Started>,
     /// The stop flags of the looks for heads.
     looking: BTreeMap<String, Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -345,6 +357,8 @@ impl Api {
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
             smoothers: Arc::new(concat_host::Smoothers::new()),
+            splitters: Arc::new(Splitters::new()),
+            fetching: BTreeMap::new(),
             looking: BTreeMap::new(),
         }
     }
@@ -614,6 +628,36 @@ impl Api {
                 self.cancel_cutouts(&job)?;
                 Ok(Reply::Done(Done {}))
             }
+            Request::VoicePrepare { path } => Ok(Reply::Started(self.prepare_voices(&path)?)),
+            Request::VoiceCancel { job }
+            | Request::SoundsCancel { job }
+            | Request::DuckCancel { job } => {
+                self.stop(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::SoundsList => Ok(Reply::Sounds(self.sounds())),
+            Request::SoundsRefresh => Ok(Reply::Started(self.refresh_sounds()?)),
+            Request::SoundsFetch { id } => Ok(Reply::Started(self.fetch_sound(&id)?)),
+            Request::SoundsPlace {
+                path,
+                id,
+                start,
+                track_id,
+            } => view(self.place_sound(&path, &id, start, track_id.as_deref())?),
+            Request::DuckFind {
+                path,
+                clip_ids,
+                voice_ids,
+            } => Ok(Reply::Started(
+                self.find_speech(&path, &clip_ids, &voice_ids)?,
+            )),
+            Request::DuckLay {
+                path,
+                clip_ids,
+                voice_ids,
+                level,
+                fade,
+            } => view(self.duck(&path, &clip_ids, &voice_ids, level, fade)?),
             Request::ClipsSeparate {
                 path,
                 clip_ids,
@@ -1056,6 +1100,7 @@ impl Api {
                 .into_iter()
                 .filter(|(_, request)| !Stabilizers::outstanding(request).is_empty())
                 .collect();
+        let voices: Vec<Split> = voice::outstanding(&document, &project_dir);
         // In a worker where this program serves them, as the window's own
         // exports are: a crash there is an `export.failed` for the caller,
         // not this process gone (#762). The worker paints the titles.
@@ -1071,12 +1116,16 @@ impl Api {
             ))),
             None => {
                 let titles = self.title_clips(session, width, height);
-                let mut request = export::request(session, &host_spec, titles);
-                request.width = width;
-                request.height = height;
-                request.rate_num = rate_num;
-                request.rate_den = rate_den;
-                Render::Here(Box::new(request))
+                let flattened = move || {
+                    let mut request =
+                        export::request_for(&document, &project_dir, &host_spec, titles.clone());
+                    request.width = width;
+                    request.height = height;
+                    request.rate_num = rate_num;
+                    request.rate_den = rate_den;
+                    request
+                };
+                Render::Here(Box::new(flattened))
             }
         };
 
@@ -1103,6 +1152,9 @@ impl Api {
             cutouts: Arc::clone(&self.cutouts),
             steadies,
             stabilizers: Arc::clone(&self.stabilizers),
+            voices,
+            splitters: Arc::clone(&self.splitters),
+            data: self.dirs.data.clone(),
             events: Arc::clone(&self.events),
         };
         // On the scheduler's foreground lane, across the cores it grants:
@@ -1636,7 +1688,18 @@ impl Api {
         label: &'static str,
         work: impl FnOnce() -> Event + Send + 'static,
     ) -> Result<Started, ApiError> {
-        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.stoppable(started, label, Arc::default(), work)
+    }
+
+    /// [`Api::background`] for work that watches `cancel`, which
+    /// [`Api::stop`] and a [`Stopper`] raise.
+    fn stoppable(
+        &mut self,
+        started: Started,
+        label: &'static str,
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+        work: impl FnOnce() -> Event + Send + 'static,
+    ) -> Result<Started, ApiError> {
         self.book
             .start(JobStatus::running(&started.job, &started.path, ""), cancel);
         let events = Arc::clone(&self.events);
@@ -1653,6 +1716,19 @@ impl Api {
         }
         self.jobs.running.push((started.job.clone(), ticket));
         Ok(started)
+    }
+
+    /// Asks a job begun with [`Api::stoppable`] to stop; it then ends in
+    /// its failed event, as cancelled.
+    fn stop(&mut self, job: &str) -> Result<(), ApiError> {
+        self.jobs.reap(&self.book);
+        if self.book.cancel(job) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            ErrorCode::NotFound,
+            format!("no job {job} is running"),
+        ))
     }
 
     /// [`Request::ModelsDownload`].
@@ -2175,8 +2251,9 @@ impl Jobs {
 
 /// Where an export is drawn.
 enum Render {
-    /// In this process, from the request made here.
-    Here(Box<ExportRequest>),
+    /// In this process, from the request this makes: once the voices are
+    /// set apart, since the flattening is what finds their files.
+    Here(Box<dyn Fn() -> ExportRequest + Send + Sync>),
     /// In a worker of [`concat_host::export_apart::program`], from the
     /// order it makes its request from; in this process if none starts.
     Apart(Box<concat_host::export_apart::Order>),
@@ -2193,6 +2270,10 @@ struct ExportJob {
     cutouts: Arc<Cutouts>,
     steadies: Vec<(String, StabilizeRequest)>,
     stabilizers: Arc<Stabilizers>,
+    voices: Vec<Split>,
+    splitters: Arc<Splitters>,
+    /// The app's data folder, where the voices' networks are.
+    data: PathBuf,
     events: EventSink,
 }
 
@@ -2203,6 +2284,7 @@ impl ExportJob {
         let outcome = self
             .masks(&slot)
             .and_then(|()| self.steadies(&slot))
+            .and_then(|()| self.voices(&slot))
             .and_then(|()| self.draw(&slot));
         let event = match outcome {
             Ok(output) => Event::ExportDone {
@@ -2236,7 +2318,7 @@ impl ExportJob {
         };
         let order = match &self.render {
             Render::Here(request) => {
-                return export::run(request, slot.cancel_flag(), progress);
+                return export::run(&request(), slot.cancel_flag(), progress);
             }
             Render::Apart(order) => order,
         };
@@ -2301,6 +2383,28 @@ impl ExportJob {
             })?;
         }
         Ok(())
+    }
+}
+
+impl ExportJob {
+    /// Sets apart every voice the timeline still needs, so the render that
+    /// follows mixes each clip as it asks to be.
+    fn voices(&self, slot: &concat_host::jobs::Job) -> Result<(), Halt> {
+        voice::set_apart(
+            &self.splitters,
+            &self.voices,
+            &self.data,
+            slot.cancel_flag(),
+            &mut |file, fetching, fraction| {
+                (self.events)(Event::VoiceProgress {
+                    job: self.name.clone(),
+                    path: self.path.clone(),
+                    file,
+                    fetching,
+                    fraction,
+                });
+            },
+        )
     }
 }
 

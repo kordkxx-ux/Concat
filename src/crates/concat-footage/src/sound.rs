@@ -80,6 +80,13 @@ impl Sound {
         Ok(sound)
     }
 
+    /// The sound of a file's audio stream when it was heard before; nothing
+    /// is heard now.
+    pub fn known(dirs: &AppDirs, path: &Path, stream: Option<u32>) -> Option<Sound> {
+        let key = Key::of(path).ok()?;
+        Store::open(dirs).get(&key, &stream.unwrap_or(0).to_string())
+    }
+
     /// Hears a file through, `voices` finding the speech in each reading.
     fn hear(
         path: &Path,

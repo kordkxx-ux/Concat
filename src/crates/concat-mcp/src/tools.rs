@@ -34,11 +34,11 @@ const WAIT_DEFAULT: f64 = 60.0;
 const WAIT_LONGEST: f64 = 600.0;
 /// How many places `export_wait` counts an export's stages in, each an
 /// equal share of the one figure it reports for the whole job.
-const STAGE_PLACES: f64 = 5.0;
+const STAGE_PLACES: f64 = 6.0;
 
 /// Where `stage` falls among [`STAGE_PLACES`], from 0: the analyses an
 /// export may start with - "cutout" while masks are found, "stabilize"
-/// while shake is measured - then each
+/// while shake is measured, "voice" while voices are set apart - then each
 /// stage the exporter reports - "rendering" (or "rendering in software",
 /// going again after the hardware encoder stopped), "mixing audio",
 /// "muxing" - in the words the API reports them in. A stage this build
@@ -47,9 +47,10 @@ fn stage_place(stage: &str) -> f64 {
     match stage {
         "cutout" => 0.0,
         "stabilize" => 1.0,
-        "rendering" | "rendering in software" => 2.0,
-        "mixing audio" => 3.0,
-        "muxing" => 4.0,
+        "voice" => 2.0,
+        "rendering" | "rendering in software" => 3.0,
+        "mixing audio" => 4.0,
+        "muxing" => 5.0,
         _ => 0.0,
     }
 }
@@ -483,6 +484,77 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         ),
         method(
+            "voice_prepare",
+            "Set voices apart",
+            "Splits the sound of every clip that asks for it and is not split yet, as a job: returns a `job` id; follow it with `export_status`. A clip asks with `edit_apply` and `setClipVoice`: `voice` is `{kind, voice, background}`, `kind` \"vocals\" (singing from music) or \"speech\" (talking from noise), the other two their gains - voice 0 and background 1 takes the singer out of a song. Until this has run the clip plays whole; an export runs it first by itself. Vocals download 39 MB the first time.",
+            "voice.prepare",
+            Raw,
+        ),
+        method(
+            "voice_cancel",
+            "Stop setting voices apart",
+            "Stops a `voice_prepare` job; files already split stay split, the one in hand is begun again next time.",
+            "voice.cancel",
+            Raw,
+        ),
+        method(
+            "sounds_list",
+            "List sounds",
+            "The sound library: whooshes, impacts, risers, ambience and music of Concat's (`own` false) and the person's own, each with its `id`, name, category, seconds and, once it is on this device, its `file`. `listed` false means Concat's list was never fetched here: `sounds_refresh` fetches it.",
+            "sounds.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "sounds_refresh",
+            "Fetch the list of sounds",
+            "Fetches the list of Concat's sounds from the network, as a job: returns a `job` id; follow it with `export_status`, then read `sounds_list`.",
+            "sounds.refresh",
+            Raw,
+        ),
+        method(
+            "sounds_fetch",
+            "Download a sound",
+            "Downloads one sound of `sounds_list` by its `id`, as a job: returns a `job` id; follow it with `export_status`. `sounds_place` then lays it.",
+            "sounds.fetch",
+            Raw,
+        ),
+        method(
+            "sounds_cancel",
+            "Stop a sound's download",
+            "Stops a `sounds_fetch` job; the sound comes the next time it is asked for.",
+            "sounds.cancel",
+            Raw,
+        ),
+        method(
+            "sounds_place",
+            "Lay a sound",
+            "Lays a downloaded sound (`id`) on the timeline at `start` seconds, on the lane `trackId` or the first free one; the project gets its own copy. One step to undo; `created` is the clip.",
+            "sounds.place",
+            Summary,
+        ),
+        method(
+            "duck_find",
+            "Listen for speech over music",
+            "Listens for speech in the clips that play over music, as a job: returns a `job` id; follow it with `export_status`. `clipIds` is every clip of the music; `voiceIds` the clips that speak, or none for every other clip heard. It is kept with each file. `duck_lay` then turns the music down.",
+            "duck.find",
+            Raw,
+        ),
+        method(
+            "duck_cancel",
+            "Stop listening for speech",
+            "Stops a `duck_find` job; files already listened to are not listened to again.",
+            "duck.cancel",
+            Raw,
+        ),
+        method(
+            "duck_lay",
+            "Turn music down under speech",
+            "Turns the music (`clipIds`) down while somebody speaks over it, by volume keys in one step to undo, after `duck_find` with the same clips. `level` is what is left of its volume, 0 to 1 (0.25 by default); `fade` the seconds down and back (0.3). It replaces the volume keys the music had, so it can be laid again at another level.",
+            "duck.lay",
+            Summary,
+        ),
+        method(
             "clips_heads",
             "Find the heads in a clip",
             "Looks through a video or a picture (`clipId`) for whose head is where, as a job: returns a `job` id; follow it with `export_status`. It is kept with the file. A video needs it before `bridge_run`'s `head_bump`; a picture does not. Real faces are found surely; drawn and covered ones only by their outline, or not at all - then give `head_bump` a `place`.",
@@ -536,7 +608,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "export_status",
             "Export status",
-            "How an export job stands, at once: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`), or the error.",
+            "How an export job stands, at once: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"voice\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`), or the error.",
             "export.status",
             Raw,
         )
@@ -1191,6 +1263,25 @@ mod tests {
                 "beats_find",
                 json!({ "path": "/tmp/Cut", "clipId": "c1", "watch": true }),
             ),
+            ("voice_prepare", json!({ "path": "/tmp/Cut" })),
+            ("voice_cancel", json!({ "job": "j1" })),
+            ("sounds_list", json!({})),
+            ("sounds_refresh", json!({})),
+            ("sounds_fetch", json!({ "id": "concat-whoosh" })),
+            ("sounds_cancel", json!({ "job": "j1" })),
+            (
+                "sounds_place",
+                json!({ "path": "/tmp/Cut", "id": "concat-whoosh", "start": 1.5, "trackId": null }),
+            ),
+            (
+                "duck_find",
+                json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "voiceIds": ["c2"] }),
+            ),
+            ("duck_cancel", json!({ "job": "j1" })),
+            (
+                "duck_lay",
+                json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "level": 0.2, "fade": 0.4 }),
+            ),
             ("clips_heads", json!({ "path": "/tmp/Cut", "clipId": "c1" })),
             ("heads_cancel", json!({ "job": "j1" })),
             (
@@ -1368,7 +1459,7 @@ mod tests {
             status("running", Some("muxing"), 100, 100, 1.0),
             status("done", Some("muxing"), 100, 100, 1.0),
         ]);
-        assert_eq!(figures(&heard), [50.0, 60.0, 99.9, 100.0]);
+        assert_eq!(figures(&heard), [58.3, 66.7, 99.9, 100.0]);
         assert!(heard.iter().all(|(_, total, _)| *total == 100.0));
         assert_eq!(heard[0].2, "running rendering 50/100");
     }
@@ -1377,10 +1468,11 @@ mod tests {
     fn each_stage_has_its_place_and_one_without_a_known_word_is_the_first() {
         assert_eq!(stage_place("cutout"), 0.0);
         assert_eq!(stage_place("stabilize"), 1.0);
-        assert_eq!(stage_place("rendering"), 2.0);
-        assert_eq!(stage_place("rendering in software"), 2.0);
-        assert_eq!(stage_place("mixing audio"), 3.0);
-        assert_eq!(stage_place("muxing"), 4.0);
+        assert_eq!(stage_place("voice"), 2.0);
+        assert_eq!(stage_place("rendering"), 3.0);
+        assert_eq!(stage_place("rendering in software"), 3.0);
+        assert_eq!(stage_place("mixing audio"), 4.0);
+        assert_eq!(stage_place("muxing"), 5.0);
         assert_eq!(stage_place("pondering"), 0.0);
         assert_eq!(stage_place(""), 0.0);
         let heard = reported(vec![
@@ -1388,7 +1480,7 @@ mod tests {
             status("running", Some("stabilize"), 0, 0, 0.5),
             status("done", None, 10, 10, 1.0),
         ]);
-        assert_eq!(figures(&heard), [10.0, 30.0, 100.0]);
+        assert_eq!(figures(&heard), [8.3, 25.0, 100.0]);
     }
 
     #[test]
@@ -1400,7 +1492,7 @@ mod tests {
             status("running", Some("rendering in software"), 80, 100, 0.8),
             status("done", Some("muxing"), 100, 100, 1.0),
         ]);
-        assert_eq!(figures(&heard), [50.0, 56.0, 100.0]);
+        assert_eq!(figures(&heard), [58.3, 63.3, 100.0]);
     }
 
     #[test]

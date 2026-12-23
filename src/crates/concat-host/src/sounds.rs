@@ -284,6 +284,39 @@ fn now() -> u64 {
         .map_or(0, |since| since.as_secs())
 }
 
+/// `sound`'s own copy in `project`, in its `audio` folder, made when it is
+/// not there yet: a project never points into a library. A file of that
+/// name that is another sound - another size - is left alone, and the copy
+/// takes a numbered name.
+pub fn adopt(project: &Path, sound: &Path) -> std::io::Result<PathBuf> {
+    let folder = project.join("audio");
+    let size = std::fs::metadata(sound)?.len();
+    let stem = sound
+        .file_stem()
+        .map_or_else(|| "Sound".to_owned(), |stem| stem.to_string_lossy().into());
+    let extension = sound
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()))
+        .unwrap_or_default();
+    let mut target = folder.join(format!("{stem}{extension}"));
+    let mut n = 2;
+    while target.exists() && std::fs::metadata(&target).map(|meta| meta.len()).ok() != Some(size) {
+        target = folder.join(format!("{stem} {n}{extension}"));
+        n += 1;
+    }
+    if !target.exists() {
+        std::fs::create_dir_all(&folder)?;
+        // Whole or not at all: half a copy would keep the name.
+        let partial = target.with_extension("partial");
+        std::fs::copy(sound, &partial)
+            .and_then(|_| std::fs::rename(&partial, &target))
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&partial);
+            })?;
+    }
+    Ok(target)
+}
+
 // ── Concat's own sounds ─────────────────────────────────────────────────
 
 /// The Concat shelf's manifest, as `concatapp/assets/audio/manifest.json`
@@ -476,6 +509,24 @@ mod tests {
         assert_eq!(free_name(&dir, "Whoosh", "wav"), "Whoosh 2.wav");
         assert_eq!(free_name(&dir, "../up", "wav"), "_up.wav");
         assert_eq!(free_name(&dir, "  ", "mp3"), "Sound.mp3");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_project_gets_one_copy_of_a_sound_and_another_of_its_name_is_left_alone() {
+        let dir = scratch("adopt");
+        let project = dir.join("Cut");
+        let sound = dir.join("Whoosh.wav");
+        std::fs::write(&sound, b"one").unwrap();
+        let first = adopt(&project, &sound).unwrap();
+        assert_eq!(first, project.join("audio").join("Whoosh.wav"));
+        assert_eq!(adopt(&project, &sound).unwrap(), first, "found again");
+        std::fs::write(&sound, b"another").unwrap();
+        let second = adopt(&project, &sound).unwrap();
+        assert_eq!(second, project.join("audio").join("Whoosh 2.wav"));
+        assert_eq!(std::fs::read(&first).unwrap(), b"one");
+        assert_eq!(std::fs::read(&second).unwrap(), b"another");
+        assert!(adopt(&project, &dir.join("gone.wav")).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
