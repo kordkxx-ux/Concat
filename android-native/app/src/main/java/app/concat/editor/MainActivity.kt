@@ -4,12 +4,16 @@
 package app.concat.editor
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +23,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -32,12 +38,24 @@ import app.concat.editor.ui.editor.EditorScreen
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.settings.SettingsScreen
 import app.concat.editor.ui.settings.AppLanguage
+import app.concat.editor.ui.share.ShareIn
+import app.concat.editor.ui.share.sharedFiles
+import app.concat.editor.ui.storage.CopyingCard
 import app.concat.editor.ui.theme.ConcatTheme
 import kotlinx.coroutines.launch
 
 /** Three screens: the projects, the editor on one of them, and settings. */
 class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+
+    /** Files another app shared, until it is said where they go. */
+    private var shared by mutableStateOf<List<Uri>>(emptyList())
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sharedFiles(intent).takeIf { it.isNotEmpty() }?.let { shared = it }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Light bar icons over the dark theme, whatever the phone's own setting.
@@ -55,6 +73,8 @@ class MainActivity : ComponentActivity() {
             setContent { ConcatTheme { EngineFailedScreen(failure) } }
             return
         }
+        // Not again for the same intent, when the screen is made anew.
+        if (savedInstanceState == null) shared = sharedFiles(intent)
         Smoke.run(concat)
         // The screen stays on while the engine runs a job (#695).
         lifecycleScope.launch {
@@ -123,6 +143,18 @@ class MainActivity : ComponentActivity() {
                             tool = null
                         }, startTool = tool)
                     }
+                }
+                Box(Modifier.fillMaxSize()) { CopyingCard(concat.storage, Modifier.align(Alignment.TopCenter)) }
+                if (shared.isNotEmpty()) {
+                    ShareIn(shared, open = path, onOpen = { project ->
+                        shared = emptyList()
+                        if (project != open) {
+                            session += 1
+                            tool = null
+                            settings = false
+                            open = project
+                        }
+                    }, onDismiss = { shared = emptyList() })
                 }
                 }
             }

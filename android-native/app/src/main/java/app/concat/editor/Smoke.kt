@@ -55,6 +55,7 @@ object Smoke {
         app.scope.launch {
             try {
                 Log.i(TAG, "smoke: exporting ${clip.absolutePath}")
+                SmokeStorage.run(app, clip)
                 File(app.projectsDir, "smoke").deleteRecursively()
                 val path = app.api.createProject(app.projectsDir.absolutePath, "smoke", 1080, 1920, 30)
                 val imported = app.api.import(path, clip.absolutePath)
@@ -72,7 +73,7 @@ object Smoke {
                     is ExportState.Done -> {
                         nod(app, path, clipId)
                         panels(path)
-                        Log.i(TAG, "smoke: export finished: ${end.file} (${end.file.length()} bytes)")
+                        Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
                     }
                     is ExportState.Failed -> Log.e(TAG, "smoke: the export run failed: ${end.message}")
                     else -> Unit
@@ -125,7 +126,7 @@ object Smoke {
             Log.i(TAG, "smoke: shot: $tool")
             delay(4_000)
         }
-        for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "home")) {
+        for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "settings.Storage", "home")) {
             show.value = "" to page
             delay(2_000)
             Log.i(TAG, "smoke: shot: $page")
