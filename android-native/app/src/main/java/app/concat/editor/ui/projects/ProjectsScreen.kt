@@ -79,6 +79,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.sp
 import app.concat.editor.settings.AppSettings
+import app.concat.editor.storage.ProjectSize
 import app.concat.editor.ui.editor.Library
 import app.concat.editor.ui.editor.ReelClock
 import app.concat.editor.ui.editor.SmallTile
@@ -95,6 +96,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -103,8 +105,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** One project's card: its recents entry, its frame and its length when the editor left them, and what its folder takes on the phone. */
-data class ProjectCard(val info: ProjectInfo, val thumbnail: ImageBitmap?, val duration: Double?, val bytes: Long)
+/** One project's card: its recents entry, its frame and its length when the editor left them, and what it takes on the phone: its folder and, once [size] is known, the videos it uses. */
+data class ProjectCard(val info: ProjectInfo, val thumbnail: ImageBitmap?, val duration: Double?, val folderBytes: Long, val size: ProjectSize? = null) {
+    val bytes: Long get() = size?.whole ?: folderBytes
+}
 
 data class ProjectsUi(
     val projects: List<ProjectCard> = emptyList(),
@@ -136,10 +140,24 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                     list.filter { File(it.path).isDirectory }.map { info -> card(info) }
                 }
                 _ui.update { it.copy(projects = cards, loading = false, fake = app.api.engine.isFake) }
+                weigh()
             } catch (error: Exception) {
                 _ui.update { it.copy(loading = false, message = error.message) }
             }
         }
+    }
+
+    /** Each project's whole size, once every project is looked through; where that cannot be, the cards show the folders'. */
+    private suspend fun weigh() {
+        val sizes = try {
+            val survey = app.storage.survey()
+            withContext(Dispatchers.IO) { survey.sizes.associateBy { it.folder.path } }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return
+        }
+        _ui.update { ui -> ui.copy(projects = ui.projects.map { it.copy(size = sizes[it.info.path]) }) }
     }
 
     /** The frame the editor left in the folder; the in-memory engine paints one on asking. */
@@ -251,7 +269,11 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
                     app.api.close(project.path, save = false)
                 } catch (_: Exception) {
                 }
-                withContext(Dispatchers.IO) { File(project.path).deleteRecursively() }
+                if (app.api.engine.isFake) {
+                    withContext(Dispatchers.IO) { File(project.path).deleteRecursively() }
+                } else {
+                    app.storage.deleteProject(project.path)
+                }
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message) }
             }
@@ -375,7 +397,16 @@ fun ProjectsScreen(
             onDismissRequest = { deleting = null },
             containerColor = ConcatColors.launchRaised,
             title = { Text(stringResource(R.string.phoneProjects_deleteTitle, project.name), style = ConcatType.title) },
-            text = { Text(stringResource(R.string.phoneProjects_deleteBody), style = ConcatType.body, color = ConcatColors.fgMuted) },
+            text = {
+                val freed = ui.projects.firstOrNull { it.info.path == project.path }?.size?.freed
+                Text(
+                    listOfNotNull(
+                        stringResource(R.string.phoneProjects_deleteBody),
+                        freed?.let { stringResource(R.string.phoneStorage_deleteFrees, Formatter.formatShortFileSize(LocalContext.current, it)) },
+                    ).joinToString("\n\n"),
+                    style = ConcatType.body, color = ConcatColors.fgMuted,
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     model.delete(project)

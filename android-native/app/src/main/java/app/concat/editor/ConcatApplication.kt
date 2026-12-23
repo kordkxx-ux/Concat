@@ -12,11 +12,14 @@ import app.concat.editor.engine.EngineFactory
 import app.concat.editor.export.ExportManager
 import app.concat.editor.media.MediaCache
 import app.concat.editor.models.ModelStore
+import app.concat.editor.storage.PhoneStorage
 import app.concat.editor.ui.settings.AppLanguage
+import app.concat.editor.ui.share.Delivery
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** One editor per process: the API, and the export that outlives any screen. */
@@ -42,6 +45,11 @@ class ConcatApplication : Application() {
     val models: ModelStore by lazy { ModelStore(this, api, scope) }
     /** The timeline's filmstrips and waveforms, cached in memory. */
     val media: MediaCache by lazy { MediaCache(api, scope) }
+
+    /** What the picked files are used by, and the ones that can go. */
+    val storage: PhoneStorage by lazy { PhoneStorage(this) }
+    /** Files another app shared, on their way into a project. */
+    val inbox = MutableStateFlow<Delivery?>(null)
 
     /**
      * Where new projects are made: "Concat" in the app's folder on shared
