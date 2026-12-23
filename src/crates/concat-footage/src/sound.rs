@@ -34,6 +34,9 @@ const SEAM: f64 = 0.35;
 /// The quietest a level is said to be: digital silence.
 pub const SILENT: i8 = -100;
 
+/// Stretches of a file: where each starts and ends, in seconds.
+type Stretches = Vec<(f64, f64)>;
+
 /// What a file sounds like.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Sound {
@@ -86,7 +89,7 @@ impl Sound {
         stream: Option<u32>,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(f32),
-        voices: &mut dyn FnMut(&[f32]) -> Result<Vec<(f64, f64)>, String>,
+        voices: &mut dyn FnMut(&[f32]) -> Result<Stretches, String>,
     ) -> Result<Sound, Halt> {
         let told = |error: concat_media::Error| Halt::from(error.to_string());
         let whole = concat_media::probe(path)

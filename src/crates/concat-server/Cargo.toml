@@ -15,6 +15,11 @@ serde = { version = "1", features = ["derive"] }
 # hands out, so the server is never open to whoever reaches the socket.
 getrandom = "0.3"
 
+# Windows leaves a read that is waiting where it is when its socket is
+# shut down; a stop cancels it by name (see json.rs).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_IO"] }
+
 [dev-dependencies]
 tempfile = "3"
 

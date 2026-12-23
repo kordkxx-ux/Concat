@@ -91,3 +91,4 @@ space = "display"
 
 [card]
 moment = 0.3
+title = true

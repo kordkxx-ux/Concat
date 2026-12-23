@@ -507,7 +507,7 @@ pub enum Request {
         beats: Vec<BeatInfo>,
         /// How to edit.
         #[serde(default)]
-        plan: BeatPlan,
+        plan: Box<BeatPlan>,
     },
     /// A strip of `count` pictures from a video file, side by side at
     /// `height` pixels, evenly across `from`..`to` seconds of it (the whole

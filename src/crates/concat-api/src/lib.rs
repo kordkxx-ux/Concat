@@ -3051,7 +3051,7 @@ mod tests {
             video: None,
         }));
         let path = format!("{location}/Placed");
-        let mut run = |api: &mut Api, command: serde_json::Value| {
+        let run = |api: &mut Api, command: serde_json::Value| {
             view(ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
                 command: Box::new(serde_json::from_value(command).expect("a command")),
@@ -4699,14 +4699,14 @@ mod tests {
             path: path.clone(),
             clip_id: song_id.clone(),
             beats: beats.clone(),
-            plan: message::BeatPlan {
+            plan: Box::new(message::BeatPlan {
                 pace: Some("beat".into()),
                 shuffle: 3,
                 velocity: 80.0,
                 hit: Some("overflow.cut-hit".into()),
                 hit_amount: Some(60.0),
                 ..message::BeatPlan::default()
-            },
+            }),
         }));
         let laid: Vec<_> = clips(&api, &path)
             .into_iter()
@@ -4746,7 +4746,7 @@ mod tests {
             path: path.clone(),
             clip_id: song_id.clone(),
             beats,
-            plan: message::BeatPlan {
+            plan: Box::new(message::BeatPlan {
                 pace: Some("beat".into()),
                 shuffle: 2,
                 velocity: 90.0,
@@ -4758,7 +4758,7 @@ mod tests {
                 length: Some(5.0),
                 clear: vec!["overflow.cut-hit".into()],
                 ..message::BeatPlan::default()
-            },
+            }),
         }));
         let held = clips(&api, &path);
         let end = held

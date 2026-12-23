@@ -83,6 +83,8 @@ impl Socket for TcpStream {
     }
     fn hang_up(&self) {
         let _ = self.shutdown(Shutdown::Both);
+        #[cfg(windows)]
+        cancel_waiting(self);
     }
     fn read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
         self.set_read_timeout(timeout)
@@ -94,6 +96,24 @@ impl Socket for TcpStream {
         self.peer_addr()
             .map(|address| Peer::Ip(address.ip()))
             .unwrap_or(Peer::Local)
+    }
+}
+
+/// Ends the reads and writes other threads are waiting in on `stream`,
+/// which has been shut down. On Unix the shutdown ends them; on Windows it
+/// does not, and a connection's reader sat in its read, its seat and its
+/// subscription with it, until the caller closed its own end. A read begun
+/// after the shutdown returns at once by itself, so none slips between.
+#[cfg(windows)]
+fn cancel_waiting(stream: &TcpStream) {
+    use std::os::windows::io::AsRawSocket;
+    // SAFETY: the socket is open for as long as `stream` is borrowed, and
+    // no OVERLAPPED named means every operation under way on it.
+    unsafe {
+        windows_sys::Win32::System::IO::CancelIoEx(
+            stream.as_raw_socket() as windows_sys::Win32::Foundation::HANDLE,
+            std::ptr::null(),
+        );
     }
 }
 
