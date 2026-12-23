@@ -1225,7 +1225,10 @@ mod tests {
         assert!(playing.copies(small) && !playing.copies(whole_screen));
         assert!(Reading::Moving { behind: true }.copies(whole_screen));
         assert!(Reading::Scrub.copies(whole_screen));
-        assert!(!Reading::Exact.copies(small), "at rest it is the video itself");
+        assert!(
+            !Reading::Exact.copies(small),
+            "at rest it is the video itself"
+        );
     }
 
     #[test]

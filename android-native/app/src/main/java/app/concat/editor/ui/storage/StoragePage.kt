@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.concat.editor.R
 import app.concat.editor.concat
+import app.concat.editor.settings.AppSettings
 import app.concat.editor.storage.Hold
 import app.concat.editor.storage.ProjectSize
 import app.concat.editor.storage.Spare
@@ -72,6 +74,8 @@ data class StorageUi(
     val media: Long = 0,
     val projects: Long = 0,
     val models: Long = 0,
+    /** The light copies the previews read, which are part of [projects]. */
+    val copies: Long = 0,
     val free: Long = 0,
     val sizes: List<Pair<String, ProjectSize>> = emptyList(),
     val spare: List<Spare> = emptyList(),
@@ -102,6 +106,7 @@ class StorageViewModel(application: Application) : AndroidViewModel(application)
                     media = survey.mediaBytes,
                     projects = sizes.sumOf { it.own },
                     models = weigh(File(app.filesDir, "app.concat.editor/models")) + weigh(app.getExternalFilesDir("ai")),
+                    copies = sizes.sumOf { app.api.engine.copiesKept(it.folder.path) },
                     free = app.filesDir.usableSpace,
                     sizes = sizes.map { (names[it.folder.path] ?: it.folder.name) to it },
                     spare = survey.spare,
@@ -131,6 +136,12 @@ class StorageViewModel(application: Application) : AndroidViewModel(application)
     fun cleanExports() = clean { files ->
         withContext(Dispatchers.IO) { app.exports.forget(files.exports.map { it.file }) }
         null
+    }
+
+    /** Every project's light copies: only the preview reads them, so nothing has to be asked. */
+    fun cleanCopies() = clean { files ->
+        val freed = withContext(Dispatchers.IO) { files.sizes.sumOf { (_, taken) -> app.api.engine.clearCopies(taken.folder.path) } }
+        app.getString(R.string.phoneStorage_freed, Formatter.formatShortFileSize(app, freed))
     }
 
     private fun clean(how: suspend (StorageUi) -> String?) {
@@ -187,6 +198,19 @@ fun StoragePage(model: StorageViewModel = viewModel()) {
                 Files(ui.exports)
                 GhostButton(
                     stringResource(R.string.phoneStorage_free, size(ui.exports.sumOf { it.bytes })), { asking = Ask.Exports },
+                    Modifier.fillMaxWidth(), enabled = !ui.busy, icon = ConcatIcons.Trash,
+                )
+            }
+        }
+        Card {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.phoneStorage_copies), Modifier.weight(1f), style = ConcatType.heading, color = ConcatColors.fg)
+                Switch(checked = AppSettings.copies, onCheckedChange = { AppSettings.copies = it })
+            }
+            Note(stringResource(R.string.phoneStorage_copiesNote))
+            if (ui.copies > 0) {
+                GhostButton(
+                    stringResource(R.string.phoneStorage_free, size(ui.copies)), model::cleanCopies,
                     Modifier.fillMaxWidth(), enabled = !ui.busy, icon = ConcatIcons.Trash,
                 )
             }

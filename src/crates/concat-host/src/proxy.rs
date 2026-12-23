@@ -475,7 +475,15 @@ mod tests {
             Some(&target),
             path_for(&project, &source, None, false).as_ref()
         );
-        write(&source, &target, (320, 180), None, &Recipe::default(), &mut |_| true).expect("writes the proxy");
+        write(
+            &source,
+            &target,
+            (320, 180),
+            None,
+            &Recipe::default(),
+            &mut |_| true,
+        )
+        .expect("writes the proxy");
         let info = concat_media::probe(&target).expect("probes");
         let video = info.video.expect("has pictures");
         assert_eq!((video.codec.as_str(), video.signal), ("hevc", Signal::Hlg));
@@ -512,7 +520,17 @@ mod tests {
         );
         let dir = std::env::temp_dir().join(format!("concat-proxy-alpha-{}", std::process::id()));
         let target = dir.join("proxy.mp4");
-        assert!(write(source, &target, (64, 64), None, &Recipe::default(), &mut |_| true).is_err());
+        assert!(
+            write(
+                source,
+                &target,
+                (64, 64),
+                None,
+                &Recipe::default(),
+                &mut |_| true
+            )
+            .is_err()
+        );
         assert!(!target.exists(), "nothing written");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -550,7 +568,15 @@ mod tests {
         }
         let source = media.to_string_lossy().into_owned();
         let target = dir.join("proxy.mp4");
-        write(&source, &target, size_for(320, 576), None, &Recipe::default(), &mut |_| true).expect("writes the proxy");
+        write(
+            &source,
+            &target,
+            size_for(320, 576),
+            None,
+            &Recipe::default(),
+            &mut |_| true,
+        )
+        .expect("writes the proxy");
         let info = concat_media::probe(&target).expect("probes");
         let video = info.video.expect("has pictures");
         assert_eq!(

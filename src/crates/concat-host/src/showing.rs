@@ -170,7 +170,10 @@ mod tests {
             ]
         );
         assert_eq!(shown[0].effects[0].params[BLUR], 0.0);
-        assert!(shown[0].effects[0].keys.is_empty(), "keys would bring it back");
+        assert!(
+            shown[0].effects[0].keys.is_empty(),
+            "keys would bring it back"
+        );
         let cut = shown[1].transition.as_ref().expect("the transition stays");
         assert_eq!(cut.params[BLUR], 0.0);
         assert!(shown[2].effects.is_empty());

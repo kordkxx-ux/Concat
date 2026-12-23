@@ -207,9 +207,9 @@ fn videos(project: &Path, document: &Model) -> Vec<Source> {
             let range = media.range.as_ref().and_then(concat_export::engine_range);
             let hdr = matches!(media.color, ColorSpace::Hlg | ColorSpace::Pq);
             let size = proxy::size_for(picture.width.get(), picture.height.get());
-            let seconds = media
-                .length
-                .map_or(0.0, |length| concat_doc::TickDur::from(length).display_seconds());
+            let seconds = media.length.map_or(0.0, |length| {
+                concat_doc::TickDur::from(length).display_seconds()
+            });
             let rate = media.rate.map_or(30.0, |rate| rate.display_per_second());
             Some(Source {
                 target: proxy::path_for(project, &media.path, range, hdr)?,
@@ -393,8 +393,7 @@ mod tests {
             name: "Copies".to_owned(),
             frame: concat_doc::model::Frame::hd(),
         };
-        let mut session =
-            crate::Session::open(&folder.to_string_lossy(), settings).expect("opens");
+        let mut session = crate::Session::open(&folder.to_string_lossy(), settings).expect("opens");
         session
             .apply(&concat_doc::commands::Command::AddMedia {
                 media: Media {
@@ -413,7 +412,10 @@ mod tests {
     fn until(what: &str, met: impl Fn() -> bool) {
         let begun = Instant::now();
         while !met() {
-            assert!(begun.elapsed() < Duration::from_secs(30), "{what}: waited 30 s");
+            assert!(
+                begun.elapsed() < Duration::from_secs(30),
+                "{what}: waited 30 s"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -452,7 +454,10 @@ mod tests {
         copies.close();
         copies.playing(false);
         std::thread::sleep(Duration::from_millis(400));
-        assert!(!folder.join("cache").exists(), "a closed project is left alone");
+        assert!(
+            !folder.join("cache").exists(),
+            "a closed project is left alone"
+        );
     }
 
     #[test]

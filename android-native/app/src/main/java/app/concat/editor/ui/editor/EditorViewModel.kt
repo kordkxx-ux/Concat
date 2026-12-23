@@ -33,6 +33,7 @@ import app.concat.editor.api.shareAt
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.engine.PreviewBridge
+import app.concat.editor.engine.Showing
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.settings.AppSettings
 import java.io.File
@@ -128,6 +129,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 preview = made
                 val share = AppSettings.quality
                 made.setQuality(share)
+                made.setCopies(AppSettings.copies)
                 _ui.update { it.copy(quality = share) }
                 pending?.let { (surface, width, height) -> made.attachSurface(surface, width, height, MODE) }
             } catch (error: CancellationException) {
@@ -229,6 +231,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         AppSettings.quality = share
         _ui.update { it.copy(quality = share) }
         viewModelScope.launch(Dispatchers.IO) { preview?.setQuality(share) }
+    }
+
+    /** Leaves the blur or the effects out of the preview, until the project is closed. */
+    fun show(showing: Showing) {
+        viewModelScope.launch(Dispatchers.IO) { preview?.setShowing(showing) }
     }
 
     fun togglePlay() {

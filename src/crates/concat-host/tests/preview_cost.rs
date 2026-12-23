@@ -150,13 +150,17 @@ fn copies_cost() {
         size.1,
         begun.elapsed().as_secs_f64(),
         bytes / length * 60.0 / 1e6,
-        bytes
-            / (f64::from(size.0) * f64::from(size.1) * length * video.cadence.fps().as_f64())
+        bytes / (f64::from(size.0) * f64::from(size.1) * length * video.cadence.fps().as_f64())
     );
     for from_copy in [false, true] {
         let request = |seconds: f64| {
-            FrameRequest::new(&footage, Rational::approximate(seconds).expect("a time"), size.0, size.1)
-                .from_proxy(from_copy)
+            FrameRequest::new(
+                &footage,
+                Rational::approximate(seconds).expect("a time"),
+                size.0,
+                size.1,
+            )
+            .from_proxy(from_copy)
         };
         let pool = ReaderPool::new(256 << 20, 4);
         pool.adopt_proxy(std::path::Path::new(&footage), copy.clone());
@@ -193,7 +197,8 @@ fn copies_cost() {
             (0..60)
                 .map(|index| {
                     timed(&|| {
-                        pool.frame(&request(1.0 + f64::from(index) / 30.0)).expect("reads");
+                        pool.frame(&request(1.0 + f64::from(index) / 30.0))
+                            .expect("reads");
                     })
                 })
                 .collect(),
