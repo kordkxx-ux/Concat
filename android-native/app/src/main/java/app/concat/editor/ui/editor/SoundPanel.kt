@@ -264,12 +264,12 @@ private fun VoicePage(sound: SoundViewModel, now: SoundUi, editor: EditorViewMod
 
 @Composable
 private fun VolumePage(editor: EditorViewModel, ui: EditorUi, clip: Clip) {
-    val at = clip.shareAt(ui.position)
+    val at = clip.shareAt(editor.position)
     val heard = clip.volumeAt(at).toFloat()
     val keys = clip.volumeKeys
     val onKey = editor.onVolumeKey(clip)
     // What the finger has the slider at, until the edit says it back or the playhead goes elsewhere.
-    var held by remember(clip, if (ui.playing) -1.0 else ui.position) { mutableStateOf<Float?>(null) }
+    var held by remember(clip, if (ui.playing) -1.0 else editor.position) { mutableStateOf<Float?>(null) }
     VolumeLine(clip, at) { share -> editor.scrubTo((clip.start + share * clip.duration).coerceAtMost(clip.end - 1e-3)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconAction(ConcatIcons.StepBack, stringResource(R.string.phoneSound_keyBefore), { editor.seekVolumeKey(false) }, enabled = keys.isNotEmpty(), size = 20.dp)

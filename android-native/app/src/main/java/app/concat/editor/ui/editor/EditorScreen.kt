@@ -491,7 +491,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 if (at >= head.start && at < head.end) HeadOverlay(view, head, at, onPlace = { place -> bridge.placeHead(model, head, place, headAsk) })
                             }
                         }
-                        if (panel == Panel.Track && inlineEdit == null) TrackOverlay(track, model, ui.position)
+                        if (panel == Panel.Track && inlineEdit == null) AtPlayhead(model) { at -> TrackOverlay(track, model, at) }
                         inlineEdit?.let { id ->
                             view.clip(id)?.let { clip ->
                                 InlineTextEditor(clip, w, h, onDone = { content ->
@@ -650,8 +650,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
                                 Panel.Ai -> AiPanel(ai, beats, bridge, model, close)
                                 Panel.Critic -> CriticPanel(critic, beats, model, close)
-                                Panel.Script -> ScriptPanel(script, model, { ui.position }, close)
-                                Panel.CaptionList -> CaptionListPanel(captionList, model, { ui.position }, onHear = { panel = Panel.Captions }, onClose = close)
+                                Panel.Script -> ScriptPanel(script, model, { model.position }, close)
+                                Panel.CaptionList -> CaptionListPanel(captionList, model, { model.position }, onHear = { panel = Panel.Captions }, onClose = close)
                                 null -> Unit
                             }
                         }

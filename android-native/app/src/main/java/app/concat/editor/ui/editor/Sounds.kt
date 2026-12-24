@@ -222,7 +222,7 @@ class SoundViewModel(application: Application, private val path: String) : Andro
 
     /** The sound laid at the playhead as it is now. */
     fun place(sound: ShelfSound, editor: EditorViewModel) {
-        val at = editor.ui.value.position
+        val at = editor.position
         hush()
         having(sound, toLay = true) { here ->
             editor.edit(here.name) {

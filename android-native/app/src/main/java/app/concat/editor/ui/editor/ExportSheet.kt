@@ -82,7 +82,7 @@ fun ExportSheet(model: EditorViewModel, onDismiss: () -> Unit) {
     val items by model.exports.items.collectAsStateWithLifecycle()
     val editor by model.ui.collectAsStateWithLifecycle()
     // Where the playhead was as the sheet came up: the frame a picture is taken of.
-    val at = remember { model.ui.value.position }
+    val at = remember { model.position }
     var another by remember { mutableStateOf(false) }
     val close = {
         model.exports.dismiss()

@@ -1172,7 +1172,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** The clip the sound screen is for, chosen when none with sound is. */
     fun chooseSound() {
         val view = _ui.value.view ?: return
-        Sounding.clip(view, _ui.value.selected, _ui.value.position)?.let { select(it.id) }
+        Sounding.clip(view, _ui.value.selected, position)?.let { select(it.id) }
     }
 
     /** The selected video's sound onto a track of its own, left selected; or the two together again. */
