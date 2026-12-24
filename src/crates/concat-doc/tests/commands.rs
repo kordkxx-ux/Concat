@@ -3083,6 +3083,55 @@ fn a_look_goes_to_other_clips_with_its_keys_at_their_shares() {
 }
 
 #[test]
+fn an_effect_kept_in_a_mask_stays_in_it_on_a_copy_and_on_another_clip() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 4.0));
+    let b = add_media(&mut h, video("b", 2.0));
+    let from = clip_at(&mut h, a, 0.0);
+    let to = clip_at(&mut h, b, 4.0);
+    let patch = |patch| Command::UpdateClip { item: from, patch };
+    exec(
+        &mut h,
+        patch(ItemPatch {
+            masks: Some(vec![Mask::circle(placeholder())]),
+            ..ItemPatch::default()
+        }),
+    );
+    let mut effect = Effect::new(placeholder(), "overflow.shake");
+    effect.mask = Some(item(&h, from).masks[0].known().unwrap().id);
+    exec(
+        &mut h,
+        patch(ItemPatch {
+            effects: Some(vec![effect]),
+            ..ItemPatch::default()
+        }),
+    );
+    let kept_in = |item: &Item| {
+        let mask = item.masks[0].known().unwrap().id;
+        assert_eq!(item.effects[0].known().unwrap().mask, Some(mask));
+        mask
+    };
+    let own = kept_in(&item(&h, from));
+    exec(
+        &mut h,
+        Command::CopyLook {
+            from,
+            items: vec![to],
+            placement: false,
+        },
+    );
+    assert_ne!(kept_in(&item(&h, to)), own, "a mask of its own");
+    let copied = exec(
+        &mut h,
+        Command::CopyClips {
+            items: vec![from],
+            at: secs(10.0),
+        },
+    );
+    assert_ne!(kept_in(&item(&h, created(&copied))), own);
+}
+
+#[test]
 fn a_titles_look_leaves_the_words() {
     let mut h = project();
     let title = |content: &str, size: f64| Command::AddTextClip {
