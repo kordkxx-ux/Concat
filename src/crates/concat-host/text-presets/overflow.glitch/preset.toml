@@ -1,0 +1,11 @@
+id = "overflow.glitch"
+name = "Glitch"
+language = "Cyrillic"
+order = 203
+
+[style]
+content = "Сбой"
+fontFamily = "Rubik Glitch"
+fontWeight = 400
+fontSize = 0.12
+color = "#7df9ff"

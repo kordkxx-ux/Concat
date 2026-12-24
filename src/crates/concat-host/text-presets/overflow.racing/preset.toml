@@ -1,0 +1,13 @@
+id = "overflow.racing"
+name = "Racing"
+language = "Cyrillic"
+order = 202
+
+[style]
+content = "Погнали"
+fontFamily = "Russo One"
+fontWeight = 400
+fontSize = 0.1
+color = "#ff375f"
+strokeWidth = 0.008
+strokeColor = "#ffffff"

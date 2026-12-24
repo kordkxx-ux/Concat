@@ -59,6 +59,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -108,6 +109,7 @@ import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.DoneButton
 import app.concat.editor.ui.components.GlassIconButton
 import app.concat.editor.ui.components.IconAction
+import app.concat.editor.ui.components.LocalTakeBack
 import app.concat.editor.ui.components.ToolButton
 import app.concat.editor.ui.glass.AlertDialog
 import app.concat.editor.ui.glass.Backdrop
@@ -146,6 +148,15 @@ private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
 private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe }
+
+/** Panels that set something as it is touched, so their cross puts it all back; the others start work of their own. */
+private val SETTINGS = setOf(
+    Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.Colour, Panel.Aspect,
+    Panel.Background, Panel.Stickers, Panel.Cover, Panel.Hits, Panel.Remap, Panel.HeadBump, Panel.MotionBlur,
+)
+
+/** One opening of a panel on one clip. */
+private class Opening(var depth: Int)
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
@@ -237,6 +248,14 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var group by remember { mutableStateOf(Group.Main) }
     var shownPanel by remember { mutableStateOf(panel) }
     if (panel != null) shownPanel = panel
+    // Each opening of a panel, and how many steps there were to undo then: how far back its cross goes.
+    val opening = remember(panel, ui.selected.takeIf { panel in CLIP_PANELS }) { Opening(ui.view?.undoDepth ?: 0) }
+    opening.depth = minOf(opening.depth, ui.view?.undoDepth ?: 0)
+    val panelOpening = remember(panel) { Any() }
+    var shownOpening by remember { mutableStateOf(panelOpening) }
+    if (panel != null) shownOpening = panelOpening
+    /** The text studio at work, or last at work. */
+    var studio by remember { mutableStateOf<TitleStudio?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -335,7 +354,14 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             "hits" -> Panel.Hits
             "speed" -> Panel.Speed
             "transform", "curve" -> Panel.Transform
+            "text" -> Panel.TextEdit
             else -> null
+        }
+        if (wanted == Panel.TextEdit) {
+            model.select(view?.clips?.firstOrNull { it.kind == ClipKind.Text }?.id ?: return@LaunchedEffect)
+            delay(300)
+            panel = wanted
+            return@LaunchedEffect
         }
         if (library != null) model.selectAtPlayhead(mainTrackId)
         if (wanted == null || view == null) return@LaunchedEffect
@@ -346,7 +372,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     // A clip's panels go when the clip does.
     LaunchedEffect(selected?.id) {
         if (selected == null && panel in CLIP_PANELS) panel = null
-        if (selected != null && panel == Panel.TextNew) panel = null
+        // A new title is chosen as it is made; any other choice ends its making.
+        if (selected != null && panel == Panel.TextNew && selected.id != studio?.clipId) panel = null
     }
 
     // The timeline runs to the screen's very foot, under the glass that floats over it.
@@ -405,12 +432,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         inlineEdit?.let { id ->
                             view.clip(id)?.let { clip ->
                                 InlineTextEditor(clip, w, h, onDone = { content ->
-                                    val style = clip.text
-                                    model.saveText(
-                                        clip.id, content,
-                                        style?.optDouble("fontSize", 0.07) ?: 0.07,
-                                        style?.optString("color", "#ffffff") ?: "#ffffff",
-                                    )
+                                    model.setWords(clip.id, content)
                                     inlineEdit = null
                                 })
                             }
@@ -481,7 +503,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     PanelSlot(visible = panel != null, backdrop = backdrop, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = Dimens.float).padding(bottom = under).consumeWindowInsets(WindowInsets.safeDrawing)) {
                         Box(Modifier.fillMaxWidth().heightIn(max = room)) {
                             val close = { panel = null }
-                            when (shownPanel) {
+                            val back = {
+                                model.takeBack(opening.depth)
+                                panel = null
+                            }
+                            CompositionLocalProvider(LocalTakeBack provides if (shownPanel in SETTINGS) back else null) { when (shownPanel) {
                                 Panel.Transform -> selected?.let { TransformPanel(it, ui.position, model, anchoring, { on -> anchoring = on }, close, curving = startTool == "curve") }
                                 Panel.Speed -> selected?.let { SpeedPanel(it, model::setSpeed, model::setSpeedCurve, close) }
                                 Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
@@ -490,15 +516,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(R.string.clipInspector_crop, patch) }, close) }
                                 Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(R.string.mask_title, patch) }, close) }
                                 Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook(R.string.phoneClipLook_animation, patch) }, close) }
-                                Panel.TextNew -> TextPanel(null, { c, s, col, wt -> model.saveText(null, c, s, col, wt) }, close)
-                                Panel.TextEdit -> selected?.let { clip ->
-                                    TextPanel(
-                                        clip,
-                                        { c, s, col, wt -> model.saveText(clip.id, c, s, col, wt) },
-                                        close,
-                                        caption = view?.tracks?.firstOrNull { it.id == clip.trackId }?.captions != null,
-                                    )
-                                }
+                                Panel.TextNew -> key(shownOpening) { TextStudioPanel(model, null, { studio = it }, close) }
+                                Panel.TextEdit -> selected?.let { key(shownOpening, it.id) { TextStudioPanel(model, it.id, { made -> studio = made }, close) } }
                                 Panel.Colour -> ColourPanel(
                                     model,
                                     onPickPicture = { pickColour.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -539,7 +558,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Ai -> AiPanel(ai, beats, bridge, model, close)
                                 Panel.Critic -> CriticPanel(critic, beats, model, close)
                                 null -> Unit
-                            }
+                            } }
                         }
                     }
 

@@ -24,6 +24,8 @@ serde_json.workspace = true
 png = "0.17"
 # A frame handed back inline crosses as text.
 base64 = "0.22"
+# A letter with the marks on it, for letters that land on beats.
+unicode-segmentation = "1"
 schemars = { workspace = true, optional = true }
 
 [features]

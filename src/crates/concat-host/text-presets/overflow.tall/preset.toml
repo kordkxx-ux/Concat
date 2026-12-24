@@ -1,0 +1,12 @@
+id = "overflow.tall"
+name = "Tall"
+language = "Cyrillic"
+order = 208
+
+[style]
+content = "Однажды летом"
+fontFamily = "Amatic SC"
+fontWeight = 700
+fontSize = 0.13
+color = "#ffffff"
+tracking = 0.004

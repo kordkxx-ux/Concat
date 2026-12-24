@@ -35,7 +35,7 @@ import org.json.JSONObject
 
 /** A row of chips that scrolls sideways when it is wider than the panel. */
 @Composable
-private fun <T> Chips(options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> Chips(options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
@@ -193,17 +193,28 @@ private fun moveLabel(kind: String?): String = when (kind) {
  */
 @Composable
 fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
-    var phase by remember(clip.id) { mutableStateOf(Phase.Enter) }
+    ToolPanel(stringResource(R.string.phoneClipLook_animation), onClose = onClose, onConfirm = onClose) {
+        MotionPicker(clip.id, clip.motion, clip.duration, onChange = { onApply(JSONObject().put("motion", it ?: JSONObject.NULL)) })
+    }
+}
+
+/**
+ * The Animation panel's body, for whatever has a [motion] and lasts
+ * [duration]. [key] is whose it is. [live] tells of a length while it is
+ * dragged, not only when it is let go.
+ */
+@Composable
+fun MotionPicker(key: Any?, motion: JSONObject?, duration: Double, onChange: (JSONObject?) -> Unit, live: Boolean = false) {
+    var phase by remember(key) { mutableStateOf(Phase.Enter) }
     // Per phase: the move's name (null for none) and its seconds.
-    val motion = clip.motion
-    val kinds = remember(clip.id) {
+    val kinds = remember(key) {
         Phase.entries.associateWith { motion?.optJSONObject(it.field)?.optString("kind")?.ifEmpty { null } }.toMutableMap()
     }
-    val seconds = remember(clip.id) {
+    val seconds = remember(key) {
         Phase.entries.associateWith { (motion?.optJSONObject(it.field)).number("seconds", if (it == Phase.Loop) 1.0 else 0.5).toFloat() }.toMutableMap()
     }
-    var shown by remember(clip.id) { mutableStateOf(kinds[Phase.Enter]) }
-    var length by remember(clip.id) { mutableFloatStateOf(seconds.getValue(Phase.Enter)) }
+    var shown by remember(key) { mutableStateOf(kinds[Phase.Enter]) }
+    var length by remember(key) { mutableFloatStateOf(seconds.getValue(Phase.Enter)) }
     fun send() {
         kinds[phase] = shown
         seconds[phase] = length
@@ -214,34 +225,35 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
             if (each == Phase.Loop) move.put("amount", motion?.optJSONObject("loop").number("amount", 1.0))
             out.put(each.field, move)
         }
-        onApply(JSONObject().put("motion", if (out.length() == 0) JSONObject.NULL else out))
+        onChange(if (out.length() == 0) null else out)
     }
     // An entrance and an exit share the clip; each may take up to half of it.
-    val most = if (phase == Phase.Loop) 4f else (clip.duration / 2).coerceIn(0.1, 3.0).toFloat()
-    ToolPanel(stringResource(R.string.phoneClipLook_animation), onClose = onClose, onConfirm = onClose) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            for (each in Phase.entries) {
-                ChoiceChip(stringResource(each.title) + if (kinds[each] != null) " •" else "", phase == each, onClick = {
-                    phase = each
-                    shown = kinds[each]
-                    length = seconds.getValue(each)
-                })
-            }
+    val most = if (phase == Phase.Loop) 4f else (duration / 2).coerceIn(0.1, 3.0).toFloat()
+    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        for (each in Phase.entries) {
+            ChoiceChip(stringResource(each.title) + if (kinds[each] != null) " •" else "", phase == each, onClick = {
+                phase = each
+                shown = kinds[each]
+                length = seconds.getValue(each)
+            })
         }
-        PanelLabel(stringResource(if (phase == Phase.Loop) R.string.phoneClipLook_allAlong else if (phase == Phase.Enter) R.string.phoneClipLook_comesOn else R.string.phoneClipLook_goesOff))
-        Chips(listOf<String?>(null) + if (phase == Phase.Loop) LOOPS else ENTRANCES, shown, { moveLabel(it) }) {
-            shown = it
-            send()
-        }
-        if (shown != null) {
-            ValueSlider(
-                stringResource(if (phase == Phase.Loop) R.string.phoneClipLook_oneLap else R.string.motion_length),
-                length.coerceAtMost(most),
-                0.1f..most,
-                { "%.1fs".format(it) },
-                onChange = { length = it },
-                onDone = ::send,
-            )
-        }
+    }
+    PanelLabel(stringResource(if (phase == Phase.Loop) R.string.phoneClipLook_allAlong else if (phase == Phase.Enter) R.string.phoneClipLook_comesOn else R.string.phoneClipLook_goesOff))
+    Chips(listOf<String?>(null) + if (phase == Phase.Loop) LOOPS else ENTRANCES, shown, { moveLabel(it) }) {
+        shown = it
+        send()
+    }
+    if (shown != null) {
+        ValueSlider(
+            stringResource(if (phase == Phase.Loop) R.string.phoneClipLook_oneLap else R.string.motion_length),
+            length.coerceAtMost(most),
+            0.1f..most,
+            { "%.1fs".format(it) },
+            onChange = {
+                length = it
+                if (live) send()
+            },
+            onDone = ::send,
+        )
     }
 }

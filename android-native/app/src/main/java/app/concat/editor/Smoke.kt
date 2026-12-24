@@ -116,6 +116,8 @@ object Smoke {
             }
             // Two keyframes, for the curve between them to be shown.
             app.api.apply(path, Commands.batch(listOf(0.0 to 1.0, 1.0 to 1.4).map { (at, scale) -> Commands.setClipKey(clipId, "scale", at, scale, KeyEase.OVERSHOOT) }))
+            // A title in a font with Russian letters, for the text studio.
+            app.api.apply(path, Commands.addTextClip(0.0, JSONObject().put("content", "Качаем бит").put("fontFamily", "Russo One").put("fontSize", 0.06).put("strokeWidth", 0.004)))
             app.api.save(path)
         } catch (error: Exception) {
             Log.w(TAG, "smoke: note: the head bump did not work: ${error.message}")
@@ -127,7 +129,7 @@ object Smoke {
      * takes the app down with it. The script takes a picture at each line.
      */
     private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "text", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")

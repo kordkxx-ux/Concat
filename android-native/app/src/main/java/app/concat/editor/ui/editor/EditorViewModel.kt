@@ -1325,28 +1325,36 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         select(clip?.id)
     }
 
-    /** A new title at the playhead, or the selected one restyled when [clipId] names it. */
-    fun saveText(clipId: String?, content: String, fontSize: Double, color: String, fontWeight: Double? = null) {
-        if (content.isBlank()) return
-        val existing = _ui.value.view?.clip(clipId)
-        val lane = existing?.let { clip -> _ui.value.view?.tracks?.firstOrNull { it.id == clip.trackId } }
-        val captions = lane?.captions
-        change(t(R.string.common_text)) {
-            if (existing != null && lane != null && captions != null) {
-                // A caption: its words are its own, its look is the lane's,
-                // and the lane's look restyles every caption on it - one edit.
-                val words = Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight)))
-                val style = Commands.textStyle("", fontSize, color, captions.optJSONObject("style"), fontWeight)
-                val look = JSONObject(captions.toString()).put("style", style)
-                apply(Commands.batch(listOf(words, Commands.setCaptionLook(lane.id, look))))
-            } else if (existing != null) {
-                apply(Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight))))
-            } else {
-                val view = apply(Commands.addTextClip(_ui.value.position, Commands.textStyle(content, fontSize, color, fontWeight = fontWeight)))
-                view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
-                view
-            }
+    /** The text studio on [clipId], or on a title not made yet. */
+    fun titleStudio(clipId: String?) = TitleStudio(app, this, viewModelScope, clipId)
+
+    /** Other words in a title, its look kept. */
+    fun setWords(clipId: String, words: String) {
+        val studio = titleStudio(clipId)
+        if (words.isNotBlank() && words != studio.look.words) studio.change(studio.look.saying(words))
+        studio.finish()
+    }
+
+    /** An edit made as a finger moves, in turn with every other, its reply shown. What fails is only written down: the next one says it all again. */
+    suspend fun live(body: suspend () -> ProjectView?) = edits.withLock {
+        try {
+            val view = body() ?: return@withLock
+            saveSoon()
+            withContext(Dispatchers.IO) { preview?.refresh() }
+            _ui.update { it.copy(view = view) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "a live edit failed", error)
         }
+    }
+
+    /** Undoes back to where there were [mark] steps to undo: what a panel's cross does. */
+    fun takeBack(mark: Int) = change(t(R.string.studio_undo)) {
+        // Asked for again: an edit may have landed whose reply nobody waited for.
+        var view = api.get(path)
+        while (view.undoDepth > mark && view.canUndo) view = api.undo(path)
+        view
     }
 
     // -- cover --

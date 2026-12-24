@@ -14,8 +14,8 @@ use serde_json::{Map, Value, json};
 
 use crate::message::{
     API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
-    ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
-    SoundsInfo, Started, Suggestion, VersionInfo, Written,
+    ErrorCode, Event, FontInfo, JobStatus, Landing, ModelsInfo, PackageInfo, PeaksInfo, Picture,
+    Request, ShapeCard, SoundsInfo, Started, Suggestion, TitlePreset, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
@@ -120,6 +120,10 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "duck.find" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
         "sounds.list" => of::<SoundsInfo>(generator),
+        "fonts.list" | "fonts.import" => of::<Vec<FontInfo>>(generator),
+        "titles.presets" => of::<Vec<TitlePreset>>(generator),
+        "titles.card" => of::<Written>(generator),
+        "titles.beats" => of::<Landing>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
         "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),
         "captions.list" => of::<Vec<CaptionInfo>>(generator),

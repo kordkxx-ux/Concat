@@ -78,6 +78,7 @@ pub(crate) fn reply(view: &EditorView, document: &Model) -> Value {
     out.insert("project".into(), project(document));
     out.insert("canUndo".into(), json!(view.can_undo));
     out.insert("canRedo".into(), json!(view.can_redo));
+    out.insert("undoDepth".into(), json!(view.undo_depth));
     out.insert(
         "settings".into(),
         serde_json::to_value(&view.settings).unwrap_or_default(),

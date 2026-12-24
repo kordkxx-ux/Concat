@@ -1,0 +1,14 @@
+id = "overflow.impact"
+name = "Impact RU"
+language = "Cyrillic"
+order = 200
+
+[style]
+content = "Вот это да"
+fontFamily = "Fira Sans Extra Condensed"
+fontWeight = 900
+fontSize = 0.12
+color = "#ffffff"
+strokeWidth = 0.012
+strokeColor = "#000000"
+textCase = "upper"

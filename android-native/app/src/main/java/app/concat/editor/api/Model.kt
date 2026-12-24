@@ -190,6 +190,8 @@ data class ProjectView(
     val timelineId: String = "",
     /** The cover as the document holds it (`{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`), or none. */
     val cover: JSONObject? = null,
+    /** How many steps there are to undo: how far back a panel's cross goes. */
+    val undoDepth: Int = 0,
 ) {
     val fps: Double get() = rateNum.toDouble() / rateDen.coerceAtLeast(1)
     val duration: Double get() = clips.maxOfOrNull { it.end } ?: 0.0
@@ -221,6 +223,7 @@ data class ProjectView(
                 rateNum = video?.optLong("rateNum") ?: settings.optLong("rateNum", 30),
                 rateDen = (video?.optLong("rateDen") ?: settings.optLong("rateDen", 1)).coerceAtLeast(1),
                 cover = project.optJSONObject("cover"),
+                undoDepth = json.optInt("undoDepth"),
                 canUndo = json.optBoolean("canUndo"),
                 canRedo = json.optBoolean("canRedo"),
                 media = (project.optJSONArray("media") ?: JSONArray()).objects().map {

@@ -191,6 +191,28 @@ class ConcatApi(val engine: EngineBridge) {
 
     // -- stickers and bounds --
 
+    // -- titles --
+
+    /** `fonts.list`: what a title can be set in, and whether each has the letters of [text]. */
+    suspend fun fonts(text: String): List<FontCard> =
+        (request(method("fonts.list").put("text", text)) as? JSONArray)?.objects()?.map(FontCard::from) ?: emptyList()
+
+    /** `fonts.import`: a font file kept with the person's own; the families in it. */
+    suspend fun fontsImport(file: String): List<FontCard> =
+        (request(method("fonts.import").put("file", file)) as? JSONArray)?.objects()?.map(FontCard::from) ?: emptyList()
+
+    /** `titles.presets`: the ready looks, and whether each has the letters of [text]. */
+    suspend fun titlePresets(text: String): List<TitlePreset> =
+        (request(method("titles.presets").put("text", text)) as? JSONArray)?.objects()?.map(TitlePreset::from) ?: emptyList()
+
+    /** `titles.card`: a picture of [style] on its words, on nothing when [clear]; its file. */
+    suspend fun titleCard(style: JSONObject, clear: Boolean): String =
+        (request(method("titles.card").put("style", style).put("clear", clear)) as JSONObject).getString("path")
+
+    /** `titles.beats`: when each letter or word ([by]) of a title lands, for a song that was heard before. */
+    suspend fun titleBeats(path: String, clipId: String, by: String): Landing =
+        (request(method("titles.beats").put("path", path).put("clipId", clipId).put("by", by)) as JSONObject).let { Landing(it.getJSONArray("words"), it.getJSONObject("wordLooks")) }
+
     /** `shapes.list`: the Stickers page's cards, in order. */
     suspend fun shapes(): List<ShapeCard> =
         (request(method("shapes.list")) as? JSONArray)?.objects()?.map { ShapeCard(it.getString("id"), it.getJSONObject("style")) }
@@ -386,6 +408,9 @@ object Commands {
     fun addTextClip(start: Double, style: JSONObject, duration: Double? = null, trackId: String? = null) =
         op("addTextClip").put("trackId", trackId ?: JSONObject.NULL).put("above", true).put("start", start)
             .put("style", style).apply { if (duration != null) put("duration", duration) }
+
+    /** A font file the project's titles can name by [family]. */
+    fun addFont(family: String, file: String) = op("addFont").put("family", family).put("path", file)
 
     /** A caption lane's look ([look] is `{style, offsetY}`), every caption on it restyled to match, words kept. */
     fun setCaptionLook(trackId: String, look: JSONObject) = op("setCaptionLook").put("trackId", trackId).put("look", look)

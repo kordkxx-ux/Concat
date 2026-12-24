@@ -597,7 +597,7 @@ fn set_words(text: &mut Title, words: String, caret: Option<usize>) {
             run
         })
         .collect();
-    text.runs = crate::presets::tidy_runs(runs, &words);
+    text.runs = concat_host::text_presets::tidy_runs(runs, &words);
     text.content = words;
 }
 

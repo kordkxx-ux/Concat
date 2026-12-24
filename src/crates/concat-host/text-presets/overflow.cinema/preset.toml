@@ -1,0 +1,12 @@
+id = "overflow.cinema"
+name = "Cinema"
+language = "Cyrillic"
+order = 206
+
+[style]
+content = "Начало"
+fontFamily = "Yeseva One"
+fontWeight = 400
+fontSize = 0.09
+color = "#f4e7c5"
+tracking = 0.006
