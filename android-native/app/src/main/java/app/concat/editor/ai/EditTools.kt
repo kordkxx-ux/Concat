@@ -28,11 +28,11 @@ object EditTools {
     /** The engine's own actions by name (`bridge.run`). */
     val BRIDGE = listOf(
         "move_clip", "trim_clip", "split_clip", "remove_clips", "set_speed", "set_transform", "set_keys", "move_key", "remove_keys", "add_effect", "set_effect", "remove_effect",
-        "move_effect", "set_effect_keys", "shake", "head_bump", "remove_head_bump", "add_transition", "duplicate_over", "cutout_in", "face_zoom", "motion_blur", "reframe", "add_text", "mixtape",
+        "move_effect", "set_effect_keys", "shake", "head_bump", "remove_head_bump", "add_transition", "duplicate_over", "cutout_in", "face_zoom", "motion_blur", "reframe", "add_text", "mixtape", "football",
     )
     val HEAD_BUMPS = listOf("side_to_side", "aggressive_mixtape", "bass_impact", "hard_head_bump", "soft_head_bob", "smooth_bounce", "anime_head_bump")
     val SHAKES = listOf("mixtape_hard", "aggressive_shake", "smooth_ae", "phonk_impact", "velocity_shake", "anime_amv", "brainrot_chaos", "handheld_camera", "bass_hit", "micro_jitter")
-    private const val RUN_WORDS = "Does exact edits now, in the timeline's seconds, together as one step to undo, and says how each went; read that and put right what failed. For particular clips, keys, effects' knobs and order, shakes by name, head bumps and the mixtape style; for looks on everything the edit tool is simpler."
+    private const val RUN_WORDS = "Does exact edits now, in the timeline's seconds, together as one step to undo, and says how each went; read that and put right what failed. For particular clips, keys, effects' knobs and order, shakes by name, head bumps and the mixtape and football styles; for looks on everything the edit tool is simpler."
 
     /** What it may look at first. Each only reads. */
     val LOOKS: List<AiTool> = run {
@@ -57,7 +57,7 @@ object EditTools {
 
     /** What it may do to the edit while it is still at it: each says how it went, so it can put right what did not. */
     val HANDS: List<AiTool> = listOf(
-        AiTool(LISTEN, "Listens to the song on the timeline and watches the videos: its tempo, drop and beats, and where something happens in the footage. Needed once before a head_bump or a mixtape; may take a minute.", null),
+        AiTool(LISTEN, "Listens to the song on the timeline and watches the videos: its tempo, drop and beats, and where something happens in the footage. Needed once before a head_bump, a mixtape or a football edit; may take a minute.", null),
         AiTool(HEADS, "Looks through a video or a picture for whose head is where. Needed once for a video before head_bump or reframe. None found is an answer: then a head_bump needs a place.", JSONObject().put("type", "object").put("required", JSONArray(listOf("clip"))).put("properties", JSONObject().put("clip", kind("string", "The clip's id.")))),
         AiTool(RUN, RUN_WORDS, run {
             fun number(about: String) = kind("number", about)
@@ -95,22 +95,27 @@ object EditTools {
                 .put("params", JSONObject().put("type", "object").put("description", "Knobs by key, as get_effect_stack names them.").put("additionalProperties", JSONObject().put("type", "number")))
                 .put("param", kind("string", "set_effect_keys: the knob.")).put("enabled", kind("boolean", "set_effect."))
                 .put("preset", kind("string", "shake: ${SHAKES.joinToString()}. head_bump: ${HEAD_BUMPS.joinToString()}."))
-                .put("intensity", number("shake: 100 is its own strength. mixtape: 0 to 100."))
+                .put("intensity", number("shake: 100 is its own strength. mixtape, football: 0 to 100."))
                 .put("everyone", kind("boolean", "head_bump: every head in the picture.")).put("head", kind("integer", "head_bump: which head, 0 the largest."))
                 .put("bass", number("head_bump: how much the song's force tells, 0 to 100.")).put("place", place)
                 .put("cutout", kind("boolean", "duplicate_over: the copy is the character alone."))
                 .put("side", one(listOf("below", "left", "right", "front"), "cutout_in: where the character comes in from.")).put("dark", number("cutout_in: how dark the clip before goes, 0 to 100."))
                 .put("outline", kind("boolean", "cutout_in: a white line around them. Only when the person asks for an outline.")).put("subject", one(listOf("person", "object", "auto"), "duplicate_over, cutout_in: who is cut out; object for a drawn character."))
-                .put("cutouts", kind("boolean", "mixtape: characters come in cut out before some of the cuts.")).put("amount", number("motion_blur: 0 to 200, 60 is usual, 0 takes it off.")).put("motion_blur", number("mixtape: the same, 55 when left out."))
+                .put("cutouts", kind("boolean", "mixtape: characters come in cut out before some of the cuts.")).put("amount", number("motion_blur: 0 to 200, 60 is usual, 0 takes it off.")).put("motion_blur", number("The same. mixtape: 55 when left out; football: 150."))
                 .put("dark_look", kind("boolean", "mixtape: dark and cold after the drop."))
                 .put("second_wave", kind("boolean", "mixtape: after the drop a screen with foe_words, a silhouette, one more picture with a head bump, and a second drop.")).put("foe_words", kind("string", "mixtape: that screen's words, A new foe has appeared! when left out."))
                 .put("mirror", kind("boolean", "set_transform. mixtape: the pictures before a drop are mirrored on every beat."))
                 .put("transition", kind("string", "add_transition: its id.")).put("seconds", number("add_transition, cutout_in, face_zoom: how long."))
                 .put("text", kind("string", "add_text: the words.")).put("look", one(listOf("meme", "big", "tag"), "add_text: meme under the picture, big in the middle, tag in blackletter."))
                 .put("question", kind("string", "mixtape: the words under the first pictures, as WHO'S THE GOAT?")).put("answer", kind("string", "mixtape: a word put together a letter a beat, up to 8 letters."))
-                .put("tag", kind("string", "mixtape: the editor's name in the drop's flash.")).put("length", number("mixtape: seconds in all."))
-                .put("head_bump", one(HEAD_BUMPS, "mixtape: how the heads move.")).put("no_head_bump", kind("boolean", "mixtape.")).put("no_intro", kind("boolean", "mixtape: straight in at the drop."))
-                .put("flash_every", kind("integer", "mixtape: a white cut every so many beats, 2 to 16.")).put("shuffle", kind("integer", "mixtape: another number, another choice of moments."))
+                .put("tag", kind("string", "The editor's name. mixtape: in the drop's flash; football: on the black at the end.")).put("length", number("mixtape, football: seconds in all."))
+                .put("head_bump", one(HEAD_BUMPS, "mixtape: how the heads move.")).put("no_head_bump", kind("boolean", "mixtape.")).put("no_intro", kind("boolean", "mixtape, football: straight in at the drop."))
+                .put("flash_every", kind("integer", "mixtape: a white cut every so many beats, 2 to 16.")).put("shuffle", kind("integer", "mixtape, football: another number, another choice of moments."))
+                .put("caption", kind("string", "football: words on a white strip at the top until the drop."))
+                .put("zoom", one(listOf("in_turn", "in", "out"), "football: which way the shots zoom; in_turn when left out."))
+                .put("light", number("football: light at every cut, 0 to 100, 30 when left out.")).put("no_reverse", kind("boolean", "football: videos play only forward."))
+                .put("doubles", kind("boolean", "football: now and then two shots in a beat.")).put("strobe", kind("boolean", "football: every fourth shot flickers grey."))
+                .put("no_look", kind("boolean", "football: the colours stay as they are."))
             JSONObject().put("type", "object").put("required", JSONArray(listOf("actions"))).put(
                 "properties",
                 JSONObject().put("actions", JSONObject().put("type", "array").put("items", JSONObject().put("type", "object").put("required", JSONArray(listOf("do"))).put("properties", fields))),
@@ -219,6 +224,7 @@ object EditTools {
         tool("cut_out", "Cuts the person out of the background.", listOf("behind"), "behind" to one(BEHIND, "What is done to the background.")),
         tool("head_bump", "Makes a head nod to the beat while the body stays still.", listOf("preset", "scope"), "preset" to one(HEAD_BUMPS, "The kind. side_to_side when not said."), which),
         tool("mixtape_edit", "Makes a whole edit in the mixtape style: a question with nodding heads, a drop, a new shot on every beat.", emptyList(), "question" to kind("string", "The question's words, if the person gave them."), "length" to kind("number", "Seconds, when the person says how long.")),
+        tool("football_edit", "Makes a whole edit in the football style: the goal, a drop, then shots that zoom and play there and back on every beat.", emptyList(), "caption" to kind("string", "The words at the top, if the person gave them."), "length" to kind("number", "Seconds, when the person says how long.")),
         tool("clear_effects", "Takes all effects off.", listOf("scope"), which),
         tool("apply_fix", "Puts right one thing that check_project found.", listOf("number"), "number" to kind("integer", "Its number.")),
         tool(ANSWER, "Tells the person something and changes nothing. Use it after check_project when asked what is wrong or what to improve.", listOf("text"), "text" to kind("string", "One to three short sentences in the person's language.")),
@@ -255,6 +261,7 @@ object EditTools {
                 "make_edit" -> action.put("do", "beat_edit").also { take("style", "length") }
                 "head_bump" -> action.put("do", name).also { take("preset") }
                 "mixtape_edit" -> action.put("do", "mixtape").also { take("question", "length") }
+                "football_edit" -> action.put("do", "football").also { take("caption", "length") }
                 "set_colour" -> {
                     take("warmth", "contrast", "saturation")
                     if (input.has("brightness")) action.put("exposure", input.optDouble("brightness", 0.0) / 50)

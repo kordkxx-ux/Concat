@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.bouncy-zoom"
+name = "Bouncy Zoom"
+kind = "effect"
+category = "Zoom"
+shelves = ["Featured"]
+order = 0
+intensity = "zoom"
+description = "The zoom of the football edits: fast out of the cut, almost still in the middle of the shot and fast again into the next cut, there and back, blurred as far as it moves."
+
+[[param]]
+key = "way"
+label = "Way"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["In and Back", "Out and Back", "In", "Out"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "zoom"
+label = "Zoom"
+unit = "%"
+min = 0
+max = 150
+step = 1
+default = 28
+
+[[param]]
+key = "turn"
+label = "Turn"
+unit = "°"
+min = -45
+max = 45
+step = 1
+default = 0
+
+[[param]]
+key = "bend"
+label = "Hold"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "blur"
+label = "Motion Blur"
+unit = "%"
+min = 0
+max = 200
+step = 1
+default = 100
+
+[[param]]
+key = "light"
+label = "Light at the Cuts"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "strobe"
+label = "Grey Strobe"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "x"
+label = "Middle Across"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "y"
+label = "Middle Down"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "length"
+label = "Length"
+unit = "ms"
+min = 100
+max = 10000
+step = 10
+default = 670
+
+[[param]]
+key = "start"
+label = "Already Played"
+unit = "ms"
+min = 0
+max = 10000
+step = 10
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+
+[card]
+moment = 0.07

@@ -15,6 +15,7 @@ class MainTool(val id: String, val icon: ImageVector, @StringRes val label: Int)
 val MAIN_TOOLS: List<MainTool> = listOf(
     MainTool("beats", ConcatIcons.Wand, R.string.beats_title),
     MainTool("mixtape", ConcatIcons.Meter, R.string.phoneMixtape_title),
+    MainTool("football", ConcatIcons.Reverse, R.string.phoneFootball_title),
     MainTool("effects", ConcatIcons.Brush, R.string.common_effects),
     MainTool("presets", ConcatIcons.Sun, R.string.phoneLibrary_presets),
     MainTool("ai", ConcatIcons.Sparkle, R.string.phoneAi_title),

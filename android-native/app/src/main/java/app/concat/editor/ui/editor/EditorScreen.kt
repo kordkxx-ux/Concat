@@ -3,6 +3,7 @@
 
 package app.concat.editor.ui.editor
 
+import android.app.Activity
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -163,7 +164,7 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe, BeatMarks, Track, Script, CaptionList, Steady }
+private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, Track, Script, CaptionList, Steady }
 
 /** Panels that set something as it is touched, so their cross puts it all back; the others start work of their own. */
 private val SETTINGS = setOf(
@@ -271,6 +272,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "cutout" -> Panel.Cutout
                 "headbump" -> Panel.HeadBump
                 "mixtape" -> Panel.Mixtape
+                "football" -> Panel.Football
                 "motionblur" -> Panel.MotionBlur
                 "reframe" -> Panel.Reframe
                 "script" -> Panel.Script
@@ -315,7 +317,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     if (panel != null) shownOpening = panelOpening
     /** The text studio at work, or last at work. */
     var studio by remember { mutableStateOf<TitleStudio?>(null) }
-    var exporting by remember { mutableStateOf(startTool == "export") }
+    var exporting by remember { mutableStateOf(startTool?.startsWith("export") == true) }
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
@@ -339,6 +341,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+    val activity = LocalContext.current as? Activity
+    DisposableEffect(model) {
+        // An activity made anew shows this same model again.
+        onDispose { if (activity?.isChangingConfigurations != true) model.leave() }
     }
     BackHandler {
         when {
@@ -699,6 +706,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Steady -> SteadyPanel(steady, model, close)
                                 Panel.Track -> TrackPanel(track, model, model.position, close)
                                 Panel.Mixtape -> MixtapePanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
+                                Panel.Football -> FootballPanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.Hits -> HitsPanel(model, close)
                                 Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
                                 Panel.Ai -> AiPanel(ai, beats, bridge, model, close)
@@ -1193,6 +1201,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     "critic" -> (panel == Panel.Critic) to open(Panel.Critic)
                     "colour" -> (panel == Panel.Colour) to onClip(open(Panel.Colour))
                     "mixtape" -> (panel == Panel.Mixtape) to open(Panel.Mixtape)
+                    "football" -> (panel == Panel.Football) to open(Panel.Football)
                     "motionblur" -> (panel == Panel.MotionBlur) to open(Panel.MotionBlur)
                     "headbump" -> (panel == Panel.HeadBump) to onClip(open(Panel.HeadBump))
                     "cutout" -> (panel == Panel.Cutout) to onClip(open(Panel.Cutout))

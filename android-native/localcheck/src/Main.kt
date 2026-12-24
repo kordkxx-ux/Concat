@@ -35,6 +35,7 @@ private val ASKS = listOf(
     Ask("Make this character head bump to the bass, using an aggressive Mixtape style.", "head_bump, aggressive or bass") { _, a -> a.one("head_bump") { it.optString("preset") in listOf("aggressive_mixtape", "bass_impact") } },
     Ask("сделай хедбамп на выбранном фото", "head_bump on the selected") { _, a -> a.one("head_bump") { it.optString("scope") == "selected" } },
     Ask("собери эдит в стиле mixtape на 15 секунд с вопросом WHO'S THE GOAT?", "mixtape, 15 s, the question") { _, a -> a.one("mixtape") { it.optDouble("length") == 15.0 && "GOAT" in it.optString("question") } },
+    Ask("сделай футбольный эдит на 12 секунд", "football, 12 s") { _, a -> a.one("football") { it.optDouble("length") == 12.0 } },
     Ask("make everything black and white", "colour, no saturation") { _, a -> a.one("colour") { it.optDouble("saturation", 0.0) <= -80 } || a.one("add_effect") || a.one("add_preset") },
 )
 

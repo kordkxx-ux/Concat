@@ -195,8 +195,9 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             append("A whole montage to the music is one beat_edit, which needs a song on the timeline. ")
             append("You can look at the timeline first with the get_ tools and check_project; do it when the request needs it, and not for a plain beat_edit, effect or look on everything. ")
             append("Asked what could be better, call check_project and tell the person in `say`, with times, and change nothing unless they asked for it to be fixed. ")
-            append("run_actions edits at once and tells you how it went: use it for exact work on particular clips - keys, places, an effect's knobs, shakes by name - and for head_bump and mixtape; then call edit with what is left, or with no actions, and say what you did. ")
+            append("run_actions edits at once and tells you how it went: use it for exact work on particular clips - keys, places, an effect's knobs, shakes by name - and for head_bump, mixtape and football; then call edit with what is left, or with no actions, and say what you did. ")
             append("Mixtape, the team's first style, is one action: a question under pictures whose heads nod, the drop, then a new shot on every beat, each cut its own way, white every few beats; with second_wave a new foe appears after the drop and it drops again, with mirror the pictures turn round on every beat. Before it, or a head_bump, call listen_to_song; before a head_bump on a video, find_heads. ")
+            append("Football, the second style, is one action too: the goal, or a photo a beat, before the drop, then a shot on every beat that zooms and plays there and back, and a second of black with the tag. Asked for a football or bouncy zoom reverse edit, use it; call listen_to_song first. ")
             append("duplicate_over lays a copy of a clip on a layer over it, with cutout the character alone, so each can have effects of its own. cutout_in brings a clip's character in, cut out, over the clip before, and their background appears on the cut. face_zoom flies from one face into the next; call find_heads on both clips first. ")
             append("Characters come in without an outline: ask for one only when the person did. motion_blur is real motion blur, after the shakes, on every clip or some; asked for motion blur or RSMB, use it. ")
             append("reframe keeps the people of videos in the frame when the project is another shape than the footage, and can give the project that shape too; call find_heads on each video first. ")
@@ -265,6 +266,7 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
                 }
                 "clear_effects" -> editor.clearEffects(all)
                 "mixtape" -> bridge.makeMixtape(editor, JSONObject(action.toString()))
+                "football" -> bridge.makeFootball(editor, JSONObject(action.toString()))
                 "head_bump" -> {
                     val view = editor.ui.value.view
                     val clips = if (all) view?.clips.orEmpty().filter { it.isPicture() && !it.cutout } else listOfNotNull(view?.clip(editor.ui.value.selected)?.takeIf { it.isPicture() })
