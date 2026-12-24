@@ -11,22 +11,22 @@ use serde_json::{Value, json};
 use super::*;
 
 /// Ten seconds of a man reading.
-const VOICE: &str = concat!(
+pub(crate) const VOICE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../concat-speech/voices/mark-f-smith.flac"
 );
 
 /// An API in a scratch folder, one open project in it, and what its jobs
 /// said.
-struct Desk {
-    api: Api,
+pub(crate) struct Desk {
+    pub(crate) api: Api,
     scratch: tempfile::TempDir,
     events: Arc<Mutex<Vec<Event>>>,
-    path: String,
+    pub(crate) path: String,
 }
 
 impl Desk {
-    fn new() -> Desk {
+    pub(crate) fn new() -> Desk {
         let scratch = tempfile::tempdir().expect("scratch");
         let events = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&events);
@@ -52,7 +52,7 @@ impl Desk {
     }
 
     /// What `method` answers, sent as JSON with the project's path.
-    fn ask(&mut self, method: &str, mut params: Value) -> Result<Value, ApiError> {
+    pub(crate) fn ask(&mut self, method: &str, mut params: Value) -> Result<Value, ApiError> {
         params["method"] = json!(method);
         params["path"] = json!(self.path);
         let request: Request = serde_json::from_value(params).expect("a request");
@@ -70,7 +70,7 @@ impl Desk {
     }
 
     /// A job run to its end; its events.
-    fn run(&mut self, method: &str, params: Value) -> Vec<Event> {
+    pub(crate) fn run(&mut self, method: &str, params: Value) -> Vec<Event> {
         let started = self.ask(method, params).expect("started");
         self.api.finish();
         let job = started["job"].as_str().expect("a job");
@@ -84,7 +84,7 @@ impl Desk {
 
     /// A clip of `file` at `start`, on a lane of its own where the first
     /// is taken.
-    fn clip(&mut self, file: &str, start: f64) -> String {
+    pub(crate) fn clip(&mut self, file: &str, start: f64) -> String {
         let view = self
             .ask("media.import", json!({ "file": file }))
             .expect("imported");
@@ -96,7 +96,7 @@ impl Desk {
     }
 
     /// `seconds` of a steady tone: music, as far as anyone here can tell.
-    fn tone(&self, name: &str, seconds: usize) -> String {
+    pub(crate) fn tone(&self, name: &str, seconds: usize) -> String {
         const RATE: usize = 16_000;
         let samples = (0..seconds * RATE).flat_map(|i| {
             let wave = (i as f64 * 330.0 * std::f64::consts::TAU / RATE as f64).sin();

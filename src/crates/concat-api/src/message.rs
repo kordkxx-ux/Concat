@@ -33,6 +33,7 @@ use concat_host::templates::TemplateInfo;
 use concat_host::{AppDirs, ProjectInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The version of this contract. Bumped when a method's shape changes in a
 /// way a caller written against the previous one would misread; adding a
@@ -333,6 +334,58 @@ pub enum Request {
     CaptionsCancel {
         /// The job [`Started`] named.
         job: String,
+    },
+    /// Listens to everything on the timeline showing, as a job:
+    /// [`Event::TranscriptProgress`] as it goes, ending in
+    /// [`Event::TranscriptDone`] or [`Event::TranscriptFailed`]. With no
+    /// `model` it finds where somebody speaks, which takes seconds and is
+    /// all that pauses need; with one it hears the words too. Nothing is
+    /// changed. What was heard is kept with each file, so only what is new
+    /// on the timeline is listened to the next time.
+    #[serde(rename = "transcript.find")]
+    TranscriptFind {
+        /// The project folder.
+        path: String,
+        /// Who listens for the words.
+        #[serde(flatten)]
+        hearing: Hearing,
+    },
+    /// Stops the listening; what was heard by then is kept.
+    #[serde(rename = "transcript.cancel")]
+    TranscriptCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// What is said on the timeline showing, as text, from what
+    /// [`Request::TranscriptFind`] has heard: every word where the edit
+    /// plays it, the pauses between them, and which words are fillers.
+    #[serde(rename = "transcript.get")]
+    TranscriptGet {
+        /// The project folder.
+        path: String,
+        /// Whose words, as `transcript.find` was asked.
+        #[serde(flatten)]
+        hearing: Hearing,
+        /// What counts as a pause.
+        #[serde(default)]
+        pause: PauseLength,
+    },
+    /// Cuts words, pauses and fillers out of the video, and closes the
+    /// timeline over them, all in one undo step. Captions lose the words
+    /// that go. Refused when an id is of a text that has changed since, and
+    /// when there is nothing to cut.
+    #[serde(rename = "transcript.cut")]
+    TranscriptCut {
+        /// The project folder.
+        path: String,
+        /// Whose words, as `transcript.get` was asked.
+        #[serde(flatten)]
+        hearing: Hearing,
+        /// What counts as a pause, as `transcript.get` was asked.
+        #[serde(default)]
+        pause: PauseLength,
+        /// What goes.
+        cut: TranscriptAsk,
     },
     /// Hears the beats of a clip's sound as a job, ending in
     /// [`Event::BeatsDone`] or [`Event::BeatsFailed`]. Nothing is changed:
@@ -1028,6 +1081,10 @@ pub struct CaptionInfo {
     /// Its words as whitespace parts them, counted from zero as
     /// `captions.edit` counts them.
     pub words: Vec<CaptionWordInfo>,
+    /// The colour its keywords are drawn in, `#rrggbb[aa]`; absent when
+    /// they are drawn as its other words are.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub keyword_color: Option<String>,
     /// The clip it was heard in, which it moves, trims and splits with;
     /// absent for one placed by hand, from a script or from a file.
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -1095,6 +1152,17 @@ pub enum CaptionEditOp {
         /// A keyword.
         on: bool,
     },
+    /// The colour keywords are drawn in, on every caption, what is placed
+    /// later included. A word marked with `setKeyword` shows no difference
+    /// until its captions have one, from their style or from this.
+    SetKeywordColor {
+        /// `#rrggbb[aa]`; the caption's own when absent.
+        #[serde(default)]
+        color: Option<String>,
+        /// One caption lane; every one when absent.
+        #[serde(default)]
+        lane_id: Option<String>,
+    },
     /// `find` replaced by `with` in every caption, or those of one lane.
     Replace {
         /// What to find; not empty.
@@ -1129,6 +1197,158 @@ pub struct CaptionsEdited {
     pub view: EditorView,
     /// How many places the edits' replaces replaced; zero without one.
     pub replaced: usize,
+}
+
+/// Who listens for the words of the transcript requests.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hearing {
+    /// A downloaded transcriber, by its id in `models.list`; no words, only
+    /// pauses, when absent.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The language spoken, by its code ("ru"); told by ear when absent.
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+/// What counts as a pause in the transcript requests.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseLength {
+    /// The shortest that is cut, 0.1 to 10 seconds; 0.6 when absent.
+    #[serde(default)]
+    pub shortest: Option<f64>,
+    /// Seconds left of it beside the speech on each side, 0 to 2; 0.12 when
+    /// absent.
+    #[serde(default)]
+    pub keep: Option<f64>,
+}
+
+/// What [`Request::TranscriptCut`] takes out: any of these together.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptAsk {
+    /// Pieces of the text, by [`TranscriptPiece::id`]. A phrase is every
+    /// piece of it: the quiet between its words then goes with them.
+    #[serde(default)]
+    pub ids: Vec<String>,
+    /// Every pause.
+    #[serde(default)]
+    pub pauses: bool,
+    /// Every filler of these kinds.
+    #[serde(default)]
+    pub fillers: Vec<FillerKind>,
+}
+
+/// Why a word is thought a filler.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FillerKind {
+    /// "um", or a sound no word was written for: never meant.
+    Hesitation,
+    /// Said again at once; the first saying is the filler.
+    Repeat,
+    /// "you know": a habit, but a meaning too, so better shown than cut
+    /// unasked.
+    Phrase,
+}
+
+/// What is said on a timeline: [`Request::TranscriptGet`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptInfo {
+    /// The text, in order; empty until words were heard.
+    pub lines: Vec<TranscriptLine>,
+    /// The pauses, all of them.
+    pub pauses: TranscriptTotal,
+    /// Where each pause is cut, from and to in the timeline's seconds: to
+    /// show before any words were heard.
+    pub pause_spans: Vec<(f64, f64)>,
+    /// The fillers of each kind.
+    pub fillers: BTreeMap<FillerKind, TranscriptTotal>,
+    /// Whether every file's sound was heard: false asks for
+    /// `transcript.find`.
+    pub sound_known: bool,
+    /// Seconds with speech in them that this model has not listened to:
+    /// above zero asks for `transcript.find` with it.
+    pub unheard: f64,
+    /// Whether the words' times are good to a few hundredths of a second.
+    /// Whisper's are rougher, so a cut by them is worth listening to. False
+    /// until words were heard.
+    pub exact: bool,
+}
+
+/// A few words said on from one another by one voice.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptLine {
+    /// Seconds on the timeline.
+    pub start: f64,
+    /// The words, and the pauses among them, in order.
+    pub pieces: Vec<TranscriptPiece>,
+}
+
+/// One word, sound or pause of the text.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptPiece {
+    /// What `transcript.cut` names it by, until the timeline changes.
+    pub id: String,
+    /// What it is.
+    pub kind: TranscriptPieceKind,
+    /// The word, with the punctuation that touches it; empty for the rest.
+    pub text: String,
+    /// Seconds on the timeline.
+    pub start: f64,
+    /// Seconds on the timeline.
+    pub end: f64,
+    /// Why it might go; absent for what was meant.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub filler: Option<FillerKind>,
+}
+
+/// What a [`TranscriptPiece`] is.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptPieceKind {
+    /// A word.
+    Word,
+    /// Somebody's sound no word was written for.
+    Sound,
+    /// Nobody speaks.
+    Pause,
+}
+
+/// How many stretches, and how much shorter the video is without them.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptTotal {
+    /// How many.
+    pub count: usize,
+    /// Seconds.
+    pub seconds: f64,
+}
+
+/// [`Request::TranscriptCut`]'s answer: the project, and what went.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptCut {
+    /// The project after the cut.
+    #[serde(flatten)]
+    pub view: EditorView,
+    /// The stretches taken out, those that touched counted as one.
+    pub removed: TranscriptTotal,
 }
 
 /// What a request hands back. Serialised as the payload alone: the variant
@@ -1188,6 +1408,10 @@ pub enum Reply {
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
     CaptionsEdited(Box<CaptionsEdited>),
+    /// [`Request::TranscriptGet`].
+    Transcript(Box<TranscriptInfo>),
+    /// [`Request::TranscriptCut`].
+    TranscriptCut(Box<TranscriptCut>),
 }
 
 /// How the stabilized clips stand: [`Request::StabilizeStatus`]'s reply.
@@ -2280,6 +2504,36 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// Listening to the timeline moved on.
+    #[serde(rename = "transcript.progress")]
+    TranscriptProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// "listening" for speech, "loading" the model or "hearing" words.
+        stage: String,
+        /// How far along, `0..=1`: the listening by itself, then the words.
+        fraction: f32,
+    },
+    /// Everything on the timeline was listened to. The job is over.
+    #[serde(rename = "transcript.done")]
+    TranscriptDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+    },
+    /// The timeline was not listened to the end. The job is over.
+    #[serde(rename = "transcript.failed")]
+    TranscriptFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// Listening for speech moved on.
     #[serde(rename = "duck.progress")]
     DuckProgress {
@@ -2607,6 +2861,9 @@ impl Event {
             | Event::SoundsProgress { job, .. }
             | Event::SoundsDone { job, .. }
             | Event::SoundsFailed { job, .. }
+            | Event::TranscriptProgress { job, .. }
+            | Event::TranscriptDone { job, .. }
+            | Event::TranscriptFailed { job, .. }
             | Event::DuckProgress { job, .. }
             | Event::DuckDone { job, .. }
             | Event::DuckFailed { job, .. }

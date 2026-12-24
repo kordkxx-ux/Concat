@@ -33,7 +33,7 @@ pub struct Cuts {
 }
 
 /// A cut worked out against the timeline, ready to be made or shown.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
     /// The clips it cuts.
     pub clips: Vec<ItemId>,
@@ -47,6 +47,19 @@ impl Plan {
         self.spans
             .iter()
             .fold(TickDur::ZERO, |sum, (from, to)| sum + (*to - *from))
+    }
+
+    /// This cut and another of the same timeline as one: what either takes
+    /// out goes.
+    pub fn with(mut self, other: Plan) -> Plan {
+        self.clips.extend(other.clips);
+        self.clips.sort();
+        self.clips.dedup();
+        self.spans.extend(other.spans);
+        Plan {
+            clips: self.clips,
+            spans: joined(self.spans),
+        }
     }
 
     /// The edit. `None` when there is nothing to cut.
