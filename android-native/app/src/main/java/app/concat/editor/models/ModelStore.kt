@@ -5,7 +5,9 @@ package app.concat.editor.models
 
 import android.util.Log
 import android.content.Context
+import android.text.format.Formatter
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
 import app.concat.editor.api.ConcatApi
@@ -112,10 +114,7 @@ class ModelStore(private val context: Context, private val api: ConcatApi, priva
     }
 }
 
-/** "142 MB". */
+/** "142 MB", or "57 kB" of a small file, in the phone's own words. */
 @Composable
-fun sizeLabel(bytes: Long): String = when {
-    bytes <= 0 -> stringResource(R.string.phoneModels_builtIn)
-    bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1e9)
-    else -> "${(bytes / 1_000_000).coerceAtLeast(1)} MB"
-}
+fun sizeLabel(bytes: Long): String =
+    if (bytes <= 0) stringResource(R.string.phoneModels_builtIn) else Formatter.formatShortFileSize(LocalContext.current, bytes)

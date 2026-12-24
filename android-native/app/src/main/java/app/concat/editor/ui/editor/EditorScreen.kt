@@ -3,6 +3,7 @@
 
 package app.concat.editor.ui.editor
 
+import android.app.Activity
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -315,7 +316,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     if (panel != null) shownOpening = panelOpening
     /** The text studio at work, or last at work. */
     var studio by remember { mutableStateOf<TitleStudio?>(null) }
-    var exporting by remember { mutableStateOf(startTool == "export") }
+    var exporting by remember { mutableStateOf(startTool?.startsWith("export") == true) }
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
@@ -339,6 +340,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+    val activity = LocalContext.current as? Activity
+    DisposableEffect(model) {
+        // An activity made anew shows this same model again.
+        onDispose { if (activity?.isChangingConfigurations != true) model.leave() }
     }
     BackHandler {
         when {

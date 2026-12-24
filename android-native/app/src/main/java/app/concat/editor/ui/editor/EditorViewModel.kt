@@ -128,6 +128,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private val showings = Channel<Showing>(Channel.CONFLATED)
     @Volatile private var scrubbedAt = 0L
     private var closed = false
+    /** No screen shows this editor again: a preview still being made for it is let go. On the main thread. */
+    private var left = false
     /**
      * The app out of sight, from ON_STOP to ON_START: an edit that lands
      * then - one already on its way when the app went - is written as it
@@ -150,6 +152,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 }
                 _ui.update { it.copy(view = view) }
                 val made = withContext(Dispatchers.IO) { api.engine.preview(path).also { it.refresh() } }
+                if (left) {
+                    withContext(Dispatchers.IO) { made.release() }
+                    return@launch
+                }
                 preview = made
                 val share = AppSettings.quality
                 made.setQuality(share)
@@ -1806,6 +1812,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun close(done: () -> Unit) {
         if (closed) return done()
         closed = true
+        left = true
         val shown = preview
         preview = null
         viewModelScope.launch {
@@ -1854,11 +1861,21 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    override fun onCleared() {
-        val shown = preview
+    /**
+     * The screen is gone for good, closed or with another project opened
+     * over it. This model stays until the activity goes, so what the
+     * preview holds goes now: its surface, its sound stream and threads.
+     */
+    fun leave() {
+        left = true
+        val shown = preview ?: return
         preview = null
-        if (shown != null) app.scope.launch(Dispatchers.IO) { shown.release() }
+        // At once: the surface goes with the screen.
+        shown.detachSurface()
+        app.scope.launch(Dispatchers.IO) { shown.release() }
     }
+
+    override fun onCleared() = leave()
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }
     private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
