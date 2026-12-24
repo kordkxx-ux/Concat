@@ -6,7 +6,6 @@ package app.concat.editor.ui.projects
 import android.app.Application
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,14 +53,10 @@ import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Spacing
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
 
 data class TemplatesUi(
     val loading: Boolean = true,
@@ -103,32 +98,21 @@ class TemplatesViewModel(application: Application) : AndroidViewModel(applicatio
         _ui.update { it.copy(making = template.path) }
         viewModelScope.launch {
             try {
-                val files = withContext(Dispatchers.IO) { picked.map { copyIn(it) } }
-                val path = app.api.useTemplate(
-                    template.path, app.projectsDir.absolutePath, template.name,
-                    template.slots.zip(files).map { (slot, file) -> slot.mediaId to file.absolutePath },
-                )
-                app.api.close(path, save = true)
+                val path = app.storage.bring(picked) { files ->
+                    app.api.useTemplate(
+                        template.path, app.projectsDir.absolutePath, template.name,
+                        template.slots.zip(files).map { (slot, file) -> slot.mediaId to file.absolutePath },
+                    ).also { app.api.close(it, save = true) }
+                }
                 _ui.update { it.copy(making = null) }
                 onOpen(path)
             } catch (error: CancellationException) {
+                _ui.update { it.copy(making = null) }
                 throw error
             } catch (error: Exception) {
                 _ui.update { it.copy(making = null, message = error.message) }
             }
         }
-    }
-
-    private fun copyIn(uri: Uri): File {
-        val resolver = getApplication<Application>().contentResolver
-        var name = "picked-${System.currentTimeMillis()}"
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) name = it.getString(0) ?: name
-        }
-        val target = File(app.mediaDir, "${System.currentTimeMillis()}-${name.replace('/', '_')}")
-        val input = resolver.openInputStream(uri) ?: throw IOException("The provider would not open $uri")
-        input.use { stream -> target.outputStream().use { stream.copyTo(it, 1 shl 20) } }
-        return target
     }
 }
 

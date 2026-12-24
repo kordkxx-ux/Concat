@@ -4,22 +4,13 @@
 //! Voice isolation's jobs: each media file a clip asks to have its voice
 //! set apart is split once, in the background, into its voice and the
 //! rest, and every clip cut from it - a split, a copy - plays from the two.
-//! See `concat_speech::isolate` for the engine and `VoiceMix` for what a
+//! See `concat_speech::split` for the engine and `VoiceMix` for what a
 //! clip asks.
 
 use concat_core::Halt;
+use concat_speech::split::Split;
 
 use super::*;
-
-/// What isolating a file needs to know: where its sound is and where its
-/// two parts go.
-struct VoiceRequest {
-    /// The parts' folder; also the job's name.
-    dir: std::path::PathBuf,
-    source: std::path::PathBuf,
-    stream: Option<usize>,
-    kind: model::VoiceKind,
-}
 
 /// The sound stream an item plays, by its index in the file; none for the
 /// first, and for what is not a cut.
@@ -47,11 +38,6 @@ impl Studio {
         ))
     }
 
-    /// Whether `clip`'s sound has been split.
-    fn voice_ready(dir: &std::path::Path) -> bool {
-        dir.join("voice.wav").is_file() && dir.join("rest.wav").is_file()
-    }
-
     /// How far splitting `clip`'s sound has got, 0 to 1, or -1 when nothing
     /// is splitting it: done, failed, or never asked; and whether that is
     /// the model still downloading.
@@ -76,7 +62,7 @@ impl Studio {
             let Some(dir) = self.voice_dir(clip) else {
                 continue;
             };
-            if Self::voice_ready(&dir) || self.voice_failed.contains(&dir) {
+            if self.voice_failed.contains(&dir) {
                 continue;
             }
             let Some(media) = doc_view::media_of(self.doc(), clip) else {
@@ -85,38 +71,32 @@ impl Studio {
             if !media.has_sound {
                 continue;
             }
-            next = Some(VoiceRequest {
+            let split = Split {
                 dir,
                 source: std::path::PathBuf::from(&media.path),
                 stream: stream_of(clip).map(|index| index as usize),
-                kind: voice.kind.clone(),
-            });
+                vocals: voice.kind == model::VoiceKind::Vocals,
+            };
+            if split.is_ready() {
+                continue;
+            }
+            next = Some(split);
             break;
         }
         let Some(request) = next else {
             return;
         };
-        let vocals = request.kind == model::VoiceKind::Vocals;
-        self.voice_jobs.insert(request.dir.clone(), (vocals, 0.0));
+        self.voice_jobs
+            .insert(request.dir.clone(), (request.vocals, 0.0));
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.voice_cancel = Some(Arc::clone(&cancel));
         let epoch = crate::host::project_epoch();
-        let memory = concat_host::memory::total();
-        let workers = if vocals {
-            concat_speech::vocals::workers_for(memory)
-        } else {
-            concat_speech::isolate::workers_for(memory)
-        };
         let data = self.host.dirs.data.clone();
         // The job's own line, timed, is the splitter's; this is detail.
         let source = crate::studio::file_name_of(&request.source.to_string_lossy());
-        log::debug!("voice: splitting {source} on {workers} worker(s)");
+        log::debug!("voice: splitting {source}");
         spawn_long_in_project(
             move || {
-                let stems = concat_speech::isolate::Stems {
-                    voice: request.dir.join("voice.wav"),
-                    rest: request.dir.join("rest.wav"),
-                };
                 let reporting = request.dir.clone();
                 let report = move |fetching: bool, fraction: f32| {
                     let dir = reporting.clone();
@@ -134,56 +114,7 @@ impl Studio {
                         report(fetching, fraction);
                     }
                 };
-                let result = std::fs::create_dir_all(&request.dir)
-                    .map_err(|error| {
-                        Halt::Failed(format!(
-                            "could not create {}: {error}",
-                            request.dir.display()
-                        ))
-                    })
-                    .and_then(|()| match request.kind {
-                        // A kind this build does not know is never asked
-                        // for: `voice_dir` passes it by.
-                        model::VoiceKind::Speech | model::VoiceKind::Unknown(_) => {
-                            concat_speech::isolate::isolate(
-                                &request.source,
-                                request.stream,
-                                &stems,
-                                workers,
-                                &cancel,
-                                &mut |fraction| step(false, fraction),
-                            )
-                        }
-                        model::VoiceKind::Vocals => {
-                            // The two networks first, the first time: 39 MB.
-                            let mut fetch = |id| {
-                                concat_host::cutout::fetch_model(
-                                    &data,
-                                    id,
-                                    &cancel,
-                                    &mut |got, total| {
-                                        step(true, got as f32 / total.max(1) as f32);
-                                    },
-                                )
-                            };
-                            let networks = concat_speech::vocals::Networks {
-                                vocals: fetch(concat_vision::models::ModelId::SpleeterVocals)?,
-                                accompaniment: fetch(
-                                    concat_vision::models::ModelId::SpleeterAccompaniment,
-                                )?,
-                            };
-                            step(false, 0.0);
-                            concat_speech::vocals::separate(
-                                &request.source,
-                                request.stream,
-                                &networks,
-                                &stems,
-                                workers,
-                                &cancel,
-                                &mut |fraction| step(false, fraction),
-                            )
-                        }
-                    });
+                let result = request.run(&data, &cancel, &mut step);
                 (request.dir, result)
             },
             move |studio, _, _, (dir, result)| {

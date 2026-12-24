@@ -151,7 +151,7 @@ impl BumpPreset {
     }
 }
 
-fn long(item: &dm::Item) -> f64 {
+pub(crate) fn long(item: &dm::Item) -> f64 {
     item.len.dur().display_seconds()
 }
 
@@ -221,7 +221,7 @@ pub(crate) fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool
 
 /// Where in a clip, in seconds from its start, a moment of its file is seen.
 /// Good for a clip that runs one way.
-fn within(item: &dm::Item, source: f64) -> Option<f64> {
+pub(crate) fn within(item: &dm::Item, source: f64) -> Option<f64> {
     let whole = long(item);
     let at = |local: f64| -> Option<f64> {
         let dm::Content::Media(cut) = &item.content else {
@@ -391,6 +391,38 @@ fn ride(item: &dm::Item, path: &Track, of: impl Fn(&HeadAt) -> f64) -> dm::Param
     param
 }
 
+/// The beats a clip plays under, and the tempo felt there; see
+/// [`beats_under`].
+type Pulse = (Vec<(f64, f64, f64)>, f64);
+
+/// The clips whose sound a clip plays under, sounds before videos and its
+/// own sound last.
+pub(crate) fn songs_over<'a>(
+    document: &'a Model,
+    id: ItemId,
+    item: &'a dm::Item,
+) -> Vec<(ItemId, &'a dm::Item)> {
+    let on = |item: &dm::Item| document.lanes.get(item.lane).map(|lane| lane.sequence);
+    let (from, to) = (item.start, item.start + item.len);
+    let mut songs: Vec<(bool, ItemId, &dm::Item)> = document
+        .items
+        .iter()
+        .filter(|(other, song)| {
+            *other != id && song.start < to && song.start + song.len > from && on(song) == on(item)
+        })
+        .filter_map(|(other, song)| {
+            let dm::Content::Media(cut) = &song.content else {
+                return None;
+            };
+            let sound = document.media.get(cut.media)?.kind == dm::MediaKind::Audio;
+            Some((sound, other, &**song))
+        })
+        .collect();
+    songs.push((false, id, item));
+    songs.sort_by_key(|(sound, _, _)| !*sound);
+    songs.into_iter().map(|(_, id, song)| (id, song)).collect()
+}
+
 /// The beats a clip plays under: seconds into the clip, counted from the
 /// song's first bar, and how hard each hits. Also the tempo felt there.
 fn beats_under(
@@ -398,29 +430,8 @@ fn beats_under(
     document: &Model,
     id: ItemId,
     item: &dm::Item,
-) -> Option<(Vec<(f64, f64, f64)>, f64)> {
-    let sequence = document.lanes.get(item.lane)?.sequence;
-    let (from, to) = (item.start, item.start + item.len);
-    let mut songs: Vec<(bool, &dm::Item)> = document
-        .items
-        .iter()
-        .filter(|(other, song)| {
-            *other != id
-                && song.start < to
-                && song.start + song.len > from
-                && document.lanes.get(song.lane).map(|lane| lane.sequence) == Some(sequence)
-        })
-        .filter_map(|(_, song)| {
-            let dm::Content::Media(cut) = &song.content else {
-                return None;
-            };
-            let sound = document.media.get(cut.media)?.kind == dm::MediaKind::Audio;
-            Some((sound, &**song))
-        })
-        .collect();
-    songs.push((false, item));
-    songs.sort_by_key(|(sound, _)| !*sound);
-    let (song, heard) = songs
+) -> Option<Pulse> {
+    let (song, heard) = songs_over(document, id, item)
         .into_iter()
         .find_map(|(_, song)| Some((song, known_song(dirs, document, song)?)))?;
     let bar = heard.beats.iter().position(|beat| beat.bar).unwrap_or(0) as f64;

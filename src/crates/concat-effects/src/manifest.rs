@@ -139,6 +139,11 @@ pub struct CardSettings {
     /// colour, `#rrggbb`, for the key to take out.
     #[serde(default)]
     pub screen: Option<String>,
+    /// For an effect on what is cut out - an outline, a sticker's edge: a
+    /// title over the reference picture is treated instead of the picture,
+    /// which is whole and has no edge to go round.
+    #[serde(default)]
+    pub title: bool,
 }
 
 impl CardSettings {
@@ -817,6 +822,9 @@ impl Manifest {
                 return Err(self.invalid("[card] moment is outside 0..60 seconds"));
             }
         }
+        if card.title && (card.screen.is_some() || self.effect.kind == Kind::Transition) {
+            return Err(self.invalid("[card] title is for an effect, and without a screen"));
+        }
         if card.screen.is_some() {
             if transition {
                 return Err(self.invalid("[card] screen is for an effect, not a transition"));
@@ -977,6 +985,10 @@ mod tests {
         assert_eq!(
             keyed.card.and_then(|card| card.screen_rgb()),
             Some([0x20, 0xc0, 0x40])
+        );
+        rejects(
+            &with("screen = \"#20c040\"\n        title = true"),
+            "without a screen",
         );
         let cut = format!("{GOOD_TRANSITION}\n        [card]\n        progress = 0.2\n");
         assert_eq!(

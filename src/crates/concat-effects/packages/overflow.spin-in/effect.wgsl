@@ -28,11 +28,13 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     let open = pct(params.blur) / 24.0;
     let way = select(-1.0, 1.0, params.way > 0.5);
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < 16; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(16, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let t = max(frame.clip_time + f32(k) / 15.0 * open, 0.0);
         let x = clamp(t * 30.0 / max(params.length, 1.0), 0.0, 1.0);
         let left = pow(1.0 - x, 3.2);
         sum += sample(through(uv, vec2<f32>(0.0), way * 6.2831853 * pct(params.amount) * left, 1.0 + 0.9 * left * pct(params.zoom)));
     }
-    return sum / 16.0;
+    return sum / f32(taps);
 }

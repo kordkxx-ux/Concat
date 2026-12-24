@@ -311,36 +311,37 @@ fn smear(m: vec2<f32>) -> vec2<f32> {
 const TAPS: i32 = 17;
 
 fn effect(uv: vec2<f32>) -> vec4<f32> {
-    let still = sample(uv);
-    if (frame.gap <= 0.0 || params.amount <= 0.0) {
-        return still;
-    }
-    let grain = hash(floor(uv * frame.size), 1.0) - 0.5;
-    let near = most_at(uv + (vec2<f32>(hash(floor(uv * frame.size), 2.0), hash(floor(uv * frame.size), 3.0)) - vec2<f32>(0.5)) * most_texel() * 0.6);
-    let trust = near.z;
-    let way = smear(told(near)) * trust;
-    let long = length(way * frame.size);
-    if (long < 0.75) {
-        return still;
-    }
-    let own = length(smear(told(near_move_at(uv))) * frame.size) * trust;
-    var sum = vec4<f32>(still.rgb * still.a, still.a) * 0.6;
-    var weight = 0.6;
-    for (var k = 0; k < TAPS; k++) {
-        let t = (f32(k) + 0.5 + grain) / f32(TAPS) - 0.5;
-        let at = uv + way * t;
-        if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) {
-            continue;
+    // One way out: returning early from here, ahead of the loop, took the
+    // device down on Windows' software renderer.
+    var out = sample(uv);
+    if (frame.gap > 0.0 && params.amount > 0.0) {
+        let grain = hash(floor(uv * frame.size), 1.0) - 0.5;
+        let near = most_at(uv + (vec2<f32>(hash(floor(uv * frame.size), 2.0), hash(floor(uv * frame.size), 3.0)) - vec2<f32>(0.5)) * most_texel() * 0.6);
+        let trust = near.z;
+        let way = smear(told(near)) * trust;
+        let long = length(way * frame.size);
+        if (long >= 0.75) {
+            let own = length(smear(told(near_move_at(uv))) * frame.size) * trust;
+            var sum = vec4<f32>(out.rgb * out.a, out.a) * 0.6;
+            var weight = 0.6;
+            for (var k = 0; k < TAPS; k++) {
+                let t = (f32(k) + 0.5 + grain) / f32(TAPS) - 0.5;
+                let at = uv + way * t;
+                if (at.x < 0.0 || at.y < 0.0 || at.x > 1.0 || at.y > 1.0) {
+                    continue;
+                }
+                let gone = abs(t) * long;
+                // It is seen through here if it passed here, or if this point
+                // itself went that far.
+                let theirs = length(smear(told(near_move_at(at))) * frame.size) * trust;
+                let w = max(1.0 - smoothstep(theirs * 0.45, theirs * 0.6 + 1.0, gone), 1.0 - smoothstep(own * 0.45, own * 0.6 + 1.0, gone));
+                let c = sample(at);
+                sum += vec4<f32>(c.rgb * c.a, c.a) * w;
+                weight += w;
+            }
+            let mean = sum / weight;
+            out = vec4<f32>(mean.rgb / max(mean.a, 1e-5), mean.a);
         }
-        let gone = abs(t) * long;
-        // It is seen through here if it passed here, or if this point
-        // itself went that far.
-        let theirs = length(smear(told(near_move_at(at))) * frame.size) * trust;
-        let w = max(1.0 - smoothstep(theirs * 0.45, theirs * 0.6 + 1.0, gone), 1.0 - smoothstep(own * 0.45, own * 0.6 + 1.0, gone));
-        let c = sample(at);
-        sum += vec4<f32>(c.rgb * c.a, c.a) * w;
-        weight += w;
     }
-    let mean = sum / weight;
-    return vec4<f32>(mean.rgb / max(mean.a, 1e-5), mean.a);
+    return out;
 }

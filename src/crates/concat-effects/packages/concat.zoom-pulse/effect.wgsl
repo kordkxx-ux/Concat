@@ -22,11 +22,13 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     let open = beat * 0.25 * clamp(params.blur, 0.0, 100.0) / 100.0;
     let t = max(frame.clip_time, 0.0);
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < TAPS; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(TAPS, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let when = t - open * f32(k) / f32(TAPS - 1);
         let z = zoom_at(max(when, 0.0), beat, a);
         sum += sample_premultiplied((uv - vec2<f32>(0.5)) / z + vec2<f32>(0.5));
     }
-    let mean = sum / f32(TAPS);
+    let mean = sum / f32(taps);
     return vec4<f32>(mean.rgb / max(mean.a, 1e-6), mean.a);
 }

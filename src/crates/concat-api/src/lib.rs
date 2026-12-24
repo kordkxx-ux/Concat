@@ -33,6 +33,7 @@ mod beats;
 pub mod bridge;
 #[cfg(feature = "schema")]
 mod contract;
+mod duck;
 pub mod hands;
 pub mod heads;
 mod insight;
@@ -42,8 +43,13 @@ mod mixtape;
 #[cfg(test)]
 mod project_close_tests;
 mod ramps;
+mod react;
 pub mod rpc;
+#[cfg(test)]
+mod sound_tests;
+mod sounds;
 pub mod summary;
+mod voice;
 pub mod wire;
 
 use std::collections::BTreeMap;
@@ -65,6 +71,7 @@ use concat_host::preview::{FrameSpec, Monitor};
 use concat_host::stabilize::{StabilizeRequest, Stabilizers};
 use concat_host::templates::{self, SlotFill};
 use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
+use concat_speech::split::{Split, Splitters};
 pub use wire::{Command, VideoSettings};
 
 pub use message::{
@@ -72,7 +79,8 @@ pub use message::{
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, LookTool,
     ModelInfo, ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response,
-    SettingsView, ShapeCard, Started, Suggestion, VersionInfo, VoiceItem, Written,
+    SettingsView, ShapeCard, SoundInfo, SoundsInfo, Started, Suggestion, VersionInfo, VoiceItem,
+    Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -274,6 +282,11 @@ pub struct Api {
     reversers: Arc<concat_host::Reversers>,
     /// The same for copies with the frames between.
     smoothers: Arc<concat_host::Smoothers>,
+    /// The one-at-a-time slot voices are set apart through.
+    splitters: Arc<Splitters>,
+    /// The job each sound was last fetched by, so asking for one that is
+    /// still coming joins it rather than writing the same file twice.
+    fetching: BTreeMap<String, Started>,
     /// The stop flags of the looks for heads.
     looking: BTreeMap<String, Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -345,6 +358,8 @@ impl Api {
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
             smoothers: Arc::new(concat_host::Smoothers::new()),
+            splitters: Arc::new(Splitters::new()),
+            fetching: BTreeMap::new(),
             looking: BTreeMap::new(),
         }
     }
@@ -579,6 +594,16 @@ impl Api {
                 clip_id,
                 watch,
             } => Ok(Reply::Started(self.find_beats(&path, &clip_id, watch)?)),
+            Request::HitsFind { path, clip_id } => {
+                Ok(Reply::Started(self.find_hits(&path, &clip_id)?))
+            }
+            Request::EffectsReact {
+                path,
+                clip_id,
+                entry,
+                key,
+                react,
+            } => view(self.react(&path, &clip_id, entry, &key, &react)?),
             Request::ClipsBoomerang {
                 path,
                 clip_id,
@@ -618,6 +643,36 @@ impl Api {
                 self.cancel_cutouts(&job)?;
                 Ok(Reply::Done(Done {}))
             }
+            Request::VoicePrepare { path } => Ok(Reply::Started(self.prepare_voices(&path)?)),
+            Request::VoiceCancel { job }
+            | Request::SoundsCancel { job }
+            | Request::DuckCancel { job } => {
+                self.stop(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::SoundsList => Ok(Reply::Sounds(self.sounds())),
+            Request::SoundsRefresh => Ok(Reply::Started(self.refresh_sounds()?)),
+            Request::SoundsFetch { id } => Ok(Reply::Started(self.fetch_sound(&id)?)),
+            Request::SoundsPlace {
+                path,
+                id,
+                start,
+                track_id,
+            } => view(self.place_sound(&path, &id, start, track_id.as_deref())?),
+            Request::DuckFind {
+                path,
+                clip_ids,
+                voice_ids,
+            } => Ok(Reply::Started(
+                self.find_speech(&path, &clip_ids, &voice_ids)?,
+            )),
+            Request::DuckLay {
+                path,
+                clip_ids,
+                voice_ids,
+                level,
+                fade,
+            } => view(self.duck(&path, &clip_ids, &voice_ids, level, fade)?),
             Request::ClipsSeparate {
                 path,
                 clip_ids,
@@ -1072,6 +1127,7 @@ impl Api {
                 .into_iter()
                 .filter(|(_, request)| !Stabilizers::outstanding(request).is_empty())
                 .collect();
+        let voices: Vec<Split> = voice::outstanding(&document, &project_dir);
         // In a worker where this program serves them, as the window's own
         // exports are: a crash there is an `export.failed` for the caller,
         // not this process gone (#762). The worker paints the titles.
@@ -1087,12 +1143,16 @@ impl Api {
             ))),
             None => {
                 let titles = self.title_clips(session, width, height);
-                let mut request = export::request(session, &host_spec, titles);
-                request.width = width;
-                request.height = height;
-                request.rate_num = rate_num;
-                request.rate_den = rate_den;
-                Render::Here(Box::new(request))
+                let flattened = move || {
+                    let mut request =
+                        export::request_for(&document, &project_dir, &host_spec, titles.clone());
+                    request.width = width;
+                    request.height = height;
+                    request.rate_num = rate_num;
+                    request.rate_den = rate_den;
+                    request
+                };
+                Render::Here(Box::new(flattened))
             }
         };
 
@@ -1119,6 +1179,9 @@ impl Api {
             cutouts: Arc::clone(&self.cutouts),
             steadies,
             stabilizers: Arc::clone(&self.stabilizers),
+            voices,
+            splitters: Arc::clone(&self.splitters),
+            data: self.dirs.data.clone(),
             events: Arc::clone(&self.events),
         };
         // On the scheduler's foreground lane, across the cores it grants:
@@ -1652,7 +1715,18 @@ impl Api {
         label: &'static str,
         work: impl FnOnce() -> Event + Send + 'static,
     ) -> Result<Started, ApiError> {
-        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.stoppable(started, label, Arc::default(), work)
+    }
+
+    /// [`Api::background`] for work that watches `cancel`, which
+    /// [`Api::stop`] and a [`Stopper`] raise.
+    fn stoppable(
+        &mut self,
+        started: Started,
+        label: &'static str,
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+        work: impl FnOnce() -> Event + Send + 'static,
+    ) -> Result<Started, ApiError> {
         self.book
             .start(JobStatus::running(&started.job, &started.path, ""), cancel);
         let events = Arc::clone(&self.events);
@@ -1669,6 +1743,19 @@ impl Api {
         }
         self.jobs.running.push((started.job.clone(), ticket));
         Ok(started)
+    }
+
+    /// Asks a job begun with [`Api::stoppable`] to stop; it then ends in
+    /// its failed event, as cancelled.
+    fn stop(&mut self, job: &str) -> Result<(), ApiError> {
+        self.jobs.reap(&self.book);
+        if self.book.cancel(job) {
+            return Ok(());
+        }
+        Err(ApiError::new(
+            ErrorCode::NotFound,
+            format!("no job {job} is running"),
+        ))
     }
 
     /// [`Request::ModelsDownload`].
@@ -2191,8 +2278,9 @@ impl Jobs {
 
 /// Where an export is drawn.
 enum Render {
-    /// In this process, from the request made here.
-    Here(Box<ExportRequest>),
+    /// In this process, from the request this makes: once the voices are
+    /// set apart, since the flattening is what finds their files.
+    Here(Box<dyn Fn() -> ExportRequest + Send + Sync>),
     /// In a worker of [`concat_host::export_apart::program`], from the
     /// order it makes its request from; in this process if none starts.
     Apart(Box<concat_host::export_apart::Order>),
@@ -2209,6 +2297,10 @@ struct ExportJob {
     cutouts: Arc<Cutouts>,
     steadies: Vec<(String, StabilizeRequest)>,
     stabilizers: Arc<Stabilizers>,
+    voices: Vec<Split>,
+    splitters: Arc<Splitters>,
+    /// The app's data folder, where the voices' networks are.
+    data: PathBuf,
     events: EventSink,
 }
 
@@ -2219,6 +2311,7 @@ impl ExportJob {
         let outcome = self
             .masks(&slot)
             .and_then(|()| self.steadies(&slot))
+            .and_then(|()| self.voices(&slot))
             .and_then(|()| self.draw(&slot));
         let event = match outcome {
             Ok(output) => Event::ExportDone {
@@ -2252,7 +2345,7 @@ impl ExportJob {
         };
         let order = match &self.render {
             Render::Here(request) => {
-                return export::run(request, slot.cancel_flag(), progress);
+                return export::run(&request(), slot.cancel_flag(), progress);
             }
             Render::Apart(order) => order,
         };
@@ -2317,6 +2410,28 @@ impl ExportJob {
             })?;
         }
         Ok(())
+    }
+}
+
+impl ExportJob {
+    /// Sets apart every voice the timeline still needs, so the render that
+    /// follows mixes each clip as it asks to be.
+    fn voices(&self, slot: &concat_host::jobs::Job) -> Result<(), Halt> {
+        voice::set_apart(
+            &self.splitters,
+            &self.voices,
+            &self.data,
+            slot.cancel_flag(),
+            &mut |file, fetching, fraction| {
+                (self.events)(Event::VoiceProgress {
+                    job: self.name.clone(),
+                    path: self.path.clone(),
+                    file,
+                    fetching,
+                    fraction,
+                });
+            },
+        )
     }
 }
 
@@ -3068,7 +3183,7 @@ mod tests {
             video: None,
         }));
         let path = format!("{location}/Placed");
-        let mut run = |api: &mut Api, command: serde_json::Value| {
+        let run = |api: &mut Api, command: serde_json::Value| {
             view(ok(api.dispatch(Request::EditApply {
                 path: path.clone(),
                 gesture: None,
@@ -4199,6 +4314,90 @@ mod tests {
             height: Some(9),
         }));
         assert_eq!(refused.code, ErrorCode::Invalid);
+    }
+
+    /// Every blend mode the engine draws is taken by its name through
+    /// `updateClip`, kept by the project's file, and drawn: no two of them
+    /// alike over the same two colours.
+    #[test]
+    fn every_blend_mode_is_kept_and_drawn() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Blends");
+        let run = |api: &mut Api, command: serde_json::Value| {
+            view(ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+                gesture: None,
+            })))
+            .created_id
+        };
+        let lane = run(&mut api, json!({ "op": "addTrack" })).expect("minted");
+        let mut top = String::new();
+        for (name, colour) in [("under", [100, 150, 200]), ("over", [200, 100, 50])] {
+            let file = scratch.path().join(format!("{name}.png"));
+            let out = std::fs::File::create(&file).expect("a file");
+            let mut encoder = png::Encoder::new(out, 64, 36);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder
+                .write_header()
+                .and_then(|mut writer| writer.write_image_data(&colour.repeat(64 * 36)))
+                .expect("a PNG");
+            let mut item = still(&file.to_string_lossy());
+            (item.width, item.height) = (Some(64), Some(36));
+            let add = serde_json::to_value(Command::AddMedia { item }).expect("json");
+            let media = run(&mut api, add).expect("minted");
+            let place = if name == "under" {
+                json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": 0.0 })
+            } else {
+                json!({ "op": "addClip", "mediaId": media, "trackId": lane, "start": 0.0 })
+            };
+            top = run(&mut api, place).expect("minted");
+        }
+        let mut seen = std::collections::HashMap::new();
+        for mode in concat_core::Blend::ALL {
+            let name = mode.name();
+            run(
+                &mut api,
+                json!({ "op": "updateClip", "clipId": top, "patch": { "blend": name } }),
+            );
+            ok(api.dispatch(Request::ProjectClose {
+                path: path.clone(),
+                save: true,
+            }));
+            ok(api.dispatch(Request::ProjectOpen { path: path.clone() }));
+            let (_, item) = clips(&api, &path)
+                .into_iter()
+                .find(|(id, _)| id.to_string() == top)
+                .expect("the clip");
+            assert_eq!(
+                concat_export::flatten::blend_name(&item.picture.blend),
+                name,
+                "kept by its name"
+            );
+            let picture = match ok(api.dispatch(Request::PreviewFrame {
+                path: path.clone(),
+                time: 0.5,
+                output: None,
+                width: Some(64),
+                height: Some(36),
+            })) {
+                Reply::Picture(picture) => picture,
+                _ => panic!("not a picture"),
+            };
+            let png = base64::engine::general_purpose::STANDARD
+                .decode(picture.png)
+                .expect("base64");
+            let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+                .read_info()
+                .expect("a PNG");
+            let mut pixels = vec![0; reader.output_buffer_size()];
+            let info = reader.next_frame(&mut pixels).expect("its pixels");
+            let at = (18 * 64 + 32) * info.color_type.samples();
+            let drawn = [pixels[at], pixels[at + 1], pixels[at + 2]];
+            if let Some(other) = seen.insert(drawn, name) {
+                panic!("{name} and {other} both draw {drawn:?}");
+            }
+        }
     }
 
     #[test]
@@ -5359,14 +5558,14 @@ mod tests {
             path: path.clone(),
             clip_id: song_id.clone(),
             beats: beats.clone(),
-            plan: message::BeatPlan {
+            plan: Box::new(message::BeatPlan {
                 pace: Some("beat".into()),
                 shuffle: 3,
                 velocity: 80.0,
                 hit: Some("overflow.cut-hit".into()),
                 hit_amount: Some(60.0),
                 ..message::BeatPlan::default()
-            },
+            }),
         }));
         let laid: Vec<_> = clips(&api, &path)
             .into_iter()
@@ -5406,7 +5605,7 @@ mod tests {
             path: path.clone(),
             clip_id: song_id.clone(),
             beats,
-            plan: message::BeatPlan {
+            plan: Box::new(message::BeatPlan {
                 pace: Some("beat".into()),
                 shuffle: 2,
                 velocity: 90.0,
@@ -5418,7 +5617,7 @@ mod tests {
                 length: Some(5.0),
                 clear: vec!["overflow.cut-hit".into()],
                 ..message::BeatPlan::default()
-            },
+            }),
         }));
         let held = clips(&api, &path);
         let end = held
@@ -5749,5 +5948,261 @@ mod tests {
             &after.content,
             dm::Content::Media(cut) if cut.enhanced.as_ref().is_some_and(|copy| copy.on)
         ));
+    }
+
+    /// A song's drums, heard, and an effect tied to them: a jump on each
+    /// kick that is heard over the clip, wherever the song was cut, seen in
+    /// the preview, changed by hand and taken back in one step.
+    #[test]
+    fn an_effect_follows_the_kick_the_snare_and_the_bass() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Tied");
+        let file = |name: &str| scratch.path().join(name).to_string_lossy().into_owned();
+        let (picture, song) = (file("grey.png"), file("song.wav"));
+        write_png(
+            Path::new(&picture),
+            32,
+            18,
+            &[60, 60, 60, 255].repeat(32 * 18),
+        )
+        .expect("drawn");
+        // Eight seconds: a kick on every whole one, a snare on every half.
+        let rate = 24_000_u32;
+        let mut noise = 1_u32;
+        let sound: Vec<u8> = (0..8 * rate)
+            .flat_map(|n| {
+                let t = f64::from(n % rate) / f64::from(rate);
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let hiss = f64::from(noise >> 8) / f64::from(1 << 23) - 1.0;
+                let turn = std::f64::consts::TAU;
+                let kick = 0.7
+                    * (turn * (50.0 * t - 130.0 / 35.0 * (-t * 35.0).exp())).sin()
+                    * (-t * 12.0).exp();
+                let since = t - 0.5;
+                let snare = if since < 0.0 {
+                    0.0
+                } else {
+                    0.35 * hiss * (-since * 18.0).exp()
+                        + 0.3 * (turn * 190.0 * since).sin() * (-since * 25.0).exp()
+                };
+                (((kick + snare) * 32_000.0) as i16).to_le_bytes()
+            })
+            .collect();
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + sound.len() as u32).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+        wav.extend(rate.to_le_bytes());
+        wav.extend((rate * 2).to_le_bytes());
+        wav.extend(b"\x02\0\x10\0data");
+        wav.extend((sound.len() as u32).to_le_bytes());
+        wav.extend(sound);
+        std::fs::write(&song, wav).expect("written");
+
+        for file in [&picture, &song] {
+            let item = media::probe(file).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+        }
+        let media_of = |api: &Api, file: &str| {
+            doc(api, &path)
+                .media
+                .iter()
+                .find(|(_, media)| media.path == file)
+                .map(|(id, _)| id.to_string())
+                .expect("in the bin")
+        };
+        let of = |api: &Api, file: &str| -> Vec<(String, dm::Item)> {
+            let media = media_of(api, file);
+            let mut found: Vec<(String, dm::Item)> = clips(api, &path)
+                .into_iter()
+                .filter(|(_, item)| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media))
+                .map(|(id, item)| (id.to_string(), item))
+                .collect();
+            found.sort_by_key(|(_, item)| item.start);
+            found
+        };
+        let edit = |api: &mut Api, command: serde_json::Value| {
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+                gesture: None,
+            }));
+        };
+        for (file, start) in [(&picture, 1.2), (&song, 0.0)] {
+            let media = media_of(&api, file);
+            edit(
+                &mut api,
+                json!({ "op": "addClipAtFirstFree", "mediaId": media, "start": start }),
+            );
+        }
+        let clip = of(&api, &picture)[0].0.clone();
+        let run =
+            |api: &mut Api, actions: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: actions.as_array().expect("a list").clone(),
+                dry_run: false,
+            })) {
+                Reply::Bridge(report) => report,
+                _ => panic!("not a report"),
+            };
+        let added = run(
+            &mut api,
+            json!([{ "do": "add_effect", "clip": clip, "effect": "concat.exposure" }]),
+        );
+        assert!(added.actions[0].ok, "{:?}", added.actions);
+        let react = |key: &str, react: serde_json::Value| Request::EffectsReact {
+            path: path.clone(),
+            clip_id: clip.clone(),
+            entry: 0,
+            key: key.to_owned(),
+            react: serde_json::from_value(react).expect("an ask"),
+        };
+        let early = err(api.dispatch(react("stops", json!({}))));
+        assert!(early.message.contains("hits.find"), "{}", early.message);
+
+        let song_id = of(&api, &song)[0].0.clone();
+        ok(api.dispatch(Request::HitsFind {
+            path: path.clone(),
+            clip_id: song_id.clone(),
+        }));
+        api.finish();
+        let (kicks, snares, levels) = events
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|event| match event {
+                Event::HitsDone {
+                    kicks,
+                    snares,
+                    levels,
+                    ..
+                } => Some((kicks.clone(), snares.clone(), levels.clone())),
+                Event::HitsFailed { error, .. } => panic!("{error}"),
+                _ => None,
+            })
+            .expect("heard");
+        assert_eq!((kicks.len(), snares.len()), (8, 8), "{kicks:?} {snares:?}");
+        assert_eq!(levels.low.len(), 200);
+
+        // The song is cut in two and its second half moved half a second on.
+        edit(
+            &mut api,
+            json!({ "op": "splitClips", "clipIds": [song_id], "time": 3.7 }),
+        );
+        let second = of(&api, &song)[1].0.clone();
+        let moved = run(
+            &mut api,
+            json!([{ "do": "move_clip", "clip": second, "start": 4.2 }]),
+        );
+        assert!(moved.actions[0].ok, "{:?}", moved.actions);
+
+        // The timeline's seconds at which the knob is highest.
+        let tops = |api: &Api| -> Vec<f64> {
+            let (_, item) = &of(api, &picture)[0];
+            let effect = item.effects.iter().find_map(dm::Entry::known).expect("on");
+            let keys = &effect.params["stops"].keys;
+            keys.iter()
+                .filter(|key| key.value > 0.5)
+                .map(|key| secs(item.start) + (key.at - item.offset).display_seconds())
+                .collect()
+        };
+        let near = |tops: Vec<f64>, wanted: &[f64]| {
+            assert_eq!(tops.len(), wanted.len(), "{tops:?} for {wanted:?}");
+            for (top, wanted) in tops.iter().zip(wanted) {
+                assert!((top - wanted).abs() < 0.02, "{top} for {wanted}");
+            }
+        };
+        ok(api.dispatch(react("stops", json!({ "strength": 50.0, "release": 0.3 }))));
+        let end = {
+            let (_, item) = &of(&api, &picture)[0];
+            secs(item.start) + long(item.len)
+        };
+        let inside = |all: &[f64]| -> Vec<f64> {
+            all.iter()
+                .copied()
+                .filter(|at| *at > 1.2 && *at < end)
+                .collect()
+        };
+        near(tops(&api), &inside(&[2.0, 3.0, 4.5, 5.5, 6.5, 7.5]));
+
+        // As bright on the kick as asked, as it was between.
+        let light = |api: &mut Api, time: f64| -> u8 {
+            let (_, _, pixels) = api.pixels(&path, time, Some((32, 18))).expect("drawn");
+            pixels[(9 * 32 + 16) * 4]
+        };
+        let (rest, kick) = (light(&mut api, 1.8), light(&mut api, 2.0));
+        assert!(rest.abs_diff(60) <= 2, "{rest}");
+        assert!(kick > 85, "{kick}");
+
+        // And the export has the same.
+        let output = file("out.mp4");
+        ok(api.dispatch(Request::ExportRun {
+            path: path.clone(),
+            spec: ExportSpec {
+                output: output.clone(),
+                width: Some(64),
+                height: Some(36),
+                ..ExportSpec::default()
+            },
+        }));
+        api.finish();
+        let shown = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-i", &output, "-vf", "scale=1:1:flags=area"])
+            .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output();
+        // No ffmpeg on this machine leaves the preview's word for it.
+        if let Ok(shown) = shown {
+            let rate = 30.0;
+            for time in [1.8, 2.0, 2.1, 3.0, 5.5] {
+                let there = shown.stdout[(time * rate + 0.5) as usize * 3];
+                let here = light(&mut api, time);
+                assert!(there.abs_diff(here) <= 6, "{time}: {there} for {here}");
+            }
+        }
+
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        let (_, item) = &of(&api, &picture)[0];
+        let effect = item.effects.iter().find_map(dm::Entry::known).expect("on");
+        assert!(
+            effect
+                .params
+                .get("stops")
+                .is_none_or(|knob| knob.keys.is_empty())
+        );
+
+        // By name, on the snare; again on it goes from the same rest, and a
+        // sound that is not over the clip is said so.
+        let report = run(
+            &mut api,
+            json!([
+                { "do": "react", "clip": clip, "index": 0, "param": "stops", "part": "snare", "strength": 50.0 },
+                { "do": "react", "clip": clip, "index": 0, "param": "stops", "part": "snare", "strength": 40.0 },
+                { "do": "react", "clip": clip, "index": 0, "param": "nothing" },
+                { "do": "react", "clip": clip, "index": 3, "param": "stops" },
+                { "do": "react", "clip": clip, "index": 0, "param": "stops", "to": 90.0 },
+                { "do": "react", "clip": clip, "index": 0, "param": "stops", "song": clip }
+            ]),
+        );
+        let went: Vec<bool> = report.actions.iter().map(|one| one.ok).collect();
+        assert_eq!(
+            went,
+            [true, true, false, false, false, false],
+            "{:?}",
+            report.actions
+        );
+        near(tops(&api), &inside(&[1.5, 2.5, 3.5, 5.0, 6.0, 7.0, 8.0]));
+
+        // The low end, from one value to another and back.
+        ok(api.dispatch(react(
+            "stops",
+            json!({ "part": "low", "from": 1.0, "to": -1.0, "strength": 100.0, "threshold": 20.0 }),
+        )));
+        let (_, item) = &of(&api, &picture)[0];
+        let effect = item.effects.iter().find_map(dm::Entry::known).expect("on");
+        let knob = &effect.params["stops"];
+        assert_eq!(knob.value, Some(1.0));
+        let values = || knob.keys.iter().map(|key| key.value);
+        assert!(values().all(|value| (-1.0..=1.0).contains(&value)));
+        assert!(values().fold(1.0, f64::min) < -0.8 && values().fold(-1.0, f64::max) > 0.95);
     }
 }

@@ -118,10 +118,13 @@ fn pair_at(a: f32, centre: f32, s: f32) -> vec2<f32> {
     let wa = weight(a - centre, s);
     let wb = weight(a + 1.0 - centre, s);
     let both = wa + wb;
-    if (both <= 0.0) {
-        return vec2<f32>(a, 0.0);
+    // One way out: a return from inside this, called in the blurs' loops,
+    // took the device down on Windows' software renderer.
+    var at = a;
+    if (both > 0.0) {
+        at = a + wb / both;
     }
-    return vec2<f32>(a + wb / both, both);
+    return vec2<f32>(at, both);
 }
 
 /// The light weighed along its row about `uv`, two pixels to a fetch.

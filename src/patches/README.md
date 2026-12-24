@@ -127,3 +127,20 @@ Textures, buffers the GPU alone uses, readback buffers and Direct3D 12 are
 gated exactly as published. Nothing else differs from the published crate;
 `Cargo.lock` and the registry metadata files are left out. Drop the copy
 once wgpu's own gate follows the allocator's fallback.
+
+## wgpu-core 30.0.1
+
+`Device::maintain` reads the fence and then looks at the queue. A wait that
+timed out reads a value short of the one it waits for; if another thread's
+poll or submit empties the queue before this one looks, the published crate
+asserts ("If the queue is empty, the current submission index ...") and the
+process ends. Concat waits in looks of a few milliseconds on a device the
+monitor, an export and the effect cards share, so it met this at random:
+`compositors_sharing_a_device_draw_at_once_and_none_is_lost` failed on it on
+both lavapipe and WARP.
+
+One change, marked `Concat:` in `src/device/resource.rs`: in that case the
+poll answers with the timeout it had, and the caller's next poll finds the
+work done. wgpu's trunk does the same; 30.0.2 does not. Nothing else differs
+from the published crate; `Cargo.lock` and the registry metadata files are
+left out. Drop the copy once Concat is on a wgpu release with the fix.

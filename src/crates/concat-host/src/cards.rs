@@ -7,7 +7,8 @@
 //! drawn by the same shader and the same compositor a clip's frames go
 //! through, so a card shows what the effect does and cannot drift from it.
 //! An effect or a look treats the picture; a text effect treats a title set
-//! over it; a transition cuts from the picture to a mirrored, hue-turned
+//! over it, and so does one for a cutout, which needs an edge to go round;
+//! one that follows movement sees the picture slide; a transition cuts from the picture to a mirrored, hue-turned
 //! copy of it, partway through. A package with no shader - someone's own
 //! format 1 package - is drawn through its FFmpeg chain. Whatever a card
 //! leaves transparent - a mask, a key - shows a checkerboard. A package
@@ -74,7 +75,8 @@ enum Drawing {
         pass: ShaderPass,
         screen: Option<[u8; 3]>,
     },
-    /// A title over the still, the pass on the title.
+    /// A title over the still, the pass on the title: a text effect's, or
+    /// a cutout's.
     Title(ShaderPass),
     /// A cut from the still to its turned copy.
     Cut(TransitionPass),
@@ -111,7 +113,7 @@ impl Card {
             )?)
         } else {
             let pass = package.pass(&set, None)?;
-            if package.category().eq_ignore_ascii_case("Text") {
+            if settings.title || package.category().eq_ignore_ascii_case("Text") {
                 Drawing::Title(pass)
             } else {
                 Drawing::Picture {
@@ -199,6 +201,9 @@ fn fingerprint(drawing: &Drawing, moment: f64) -> u64 {
             feed(stage.entry.as_bytes());
             feed(&stage.shrink[0].to_le_bytes());
             feed(&stage.shrink[1].to_le_bytes());
+            if stage.kept {
+                feed(b"slid");
+            }
         }
     };
     match drawing {
@@ -289,6 +294,18 @@ impl Painter {
                 let mut picture = PlannedLayer::picture(detached_clip(), subject);
                 picture.track = 1;
                 picture.effects = vec![pass.clone()];
+                // A pass that looks back at the frame before finds nothing
+                // on a card's first, so it is given one: the picture a
+                // little to the side, as if it were sliding into place.
+                if pass.stages.iter().any(|stage| stage.kept) {
+                    let mut before = picture.clone();
+                    before.source = before.source.as_deref().map(|it| Arc::new(slid(it)));
+                    self.compositor.render(&FramePlan {
+                        time: moment - Rational::new(1, 30),
+                        layers: vec![ground.clone(), before],
+                        ..FramePlan::empty(width, height)
+                    });
+                }
                 self.compositor.render(&FramePlan {
                     time: moment,
                     layers: vec![ground, picture],
@@ -484,6 +501,22 @@ fn checker(width: u32, height: u32) -> Frame {
     frame
 }
 
+/// `picture` a frame before it slid into place: a twentieth of its width
+/// to the left of where it ends, its last column drawn out over the gap.
+fn slid(picture: &Frame) -> Frame {
+    let (width, height) = (picture.width(), picture.height());
+    let mut out = picture.clone();
+    for y in 0..height {
+        for x in 0..width {
+            let from = (x + width / 20).min(width - 1);
+            if let Some(pixel) = picture.pixel(from, y) {
+                out.set_pixel(x, y, pixel);
+            }
+        }
+    }
+    out
+}
+
 /// The still before a screen of `colour`: everything left of the person,
 /// and the strip right of her shoulder, painted that colour, as a key's
 /// card needs something to take out.
@@ -640,8 +673,8 @@ mod tests {
     }
 
     /// Every card draws on the GPU, and every one shows its package at
-    /// work: the picture it was drawn from - the still, or the still
-    /// before its screen - comes out changed, where the FFmpeg-drawn cards
+    /// work: the picture it was drawn from - the still, the still before
+    /// its screen, or the title - comes out changed, where the FFmpeg-drawn cards
     /// of old came out all but untouched for a mask, a key or a mirror. Set
     /// `CONCAT_CARDS_DIR` to keep the cards for a look.
     ///
@@ -678,6 +711,16 @@ mod tests {
             };
             assert_eq!((frame.width(), frame.height()), (WIDTH, HEIGHT));
             let untreated = match &card.drawing {
+                // The title changes the still by itself: what the package
+                // does to it is told from the title left alone.
+                Drawing::Title(pass) => {
+                    let mut plain = card.clone();
+                    plain.drawing = Drawing::Title(ShaderPass {
+                        intensity: 0.0,
+                        ..pass.clone()
+                    });
+                    painter.frame(&plain).expect("the title alone")
+                }
                 Drawing::Picture {
                     screen: Some(colour),
                     ..

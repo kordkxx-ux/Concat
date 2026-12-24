@@ -32,7 +32,35 @@ interface EngineBridge {
 
     /** The picture and sound of an open project. */
     fun preview(projectPath: String): PreviewBridge
+
+    /** The light copies of videos kept in a project's folder, in bytes. */
+    fun copiesKept(projectPath: String): Long = 0
+
+    /** Deletes a project's light copies and says how many bytes that freed. They are made again when its preview wants them. */
+    fun clearCopies(projectPath: String): Long = 0
 }
+
+/** What the preview shows of the edit. An export always has all of it. */
+enum class Showing(val id: String) { Everything("all"), NoBlur("no-blur"), NoEffects("no-effects") }
+
+/** How far the light copies of an open project's videos are: how many are there, how many are to come, and the share done of the one being made. */
+data class CopiesAt(val ready: Int, val waiting: Int, val fraction: Float)
+
+/**
+ * What the preview's own thread measured since the surface came: how many
+ * frames it showed, how many a second in the last second of playing, how long
+ * the usual and the slow ones of that second took, how many came too late to
+ * show, and how long a finger waits for its frame. The times are in
+ * milliseconds.
+ */
+data class FrameTimes(
+    val shown: Long = 0,
+    val perSecond: Double = 0.0,
+    val typical: Double = 0.0,
+    val slow: Double = 0.0,
+    val late: Long = 0,
+    val scrub: Double = 0.0,
+)
 
 /** One project's picture and sound. */
 interface PreviewBridge {
@@ -62,6 +90,14 @@ interface PreviewBridge {
 
     /** Draws at a share of the size each way: 1 full, 2 half, 3 a third, 4 a quarter. Exports are untouched. */
     fun setQuality(share: Int) = Unit
+
+    /** Leaves the blur or all the effects out of the preview, for speed. Exports are untouched. */
+    fun setShowing(showing: Showing) = Unit
+
+    /** Whether light copies of large videos are made and read while the picture moves. Exports read the videos themselves. */
+    fun setCopies(on: Boolean) = Unit
+    fun copies(): CopiesAt = CopiesAt(0, 0, 0f)
+    fun frameTimes(): FrameTimes = FrameTimes()
 }
 
 /** Why a release build has no engine: it shows this rather than run on the stand-in. */

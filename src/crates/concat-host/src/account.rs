@@ -1055,12 +1055,10 @@ mod tests {
     #[test]
     fn the_file_kept_is_readable_by_this_account_alone() {
         use std::os::unix::fs::PermissionsExt;
-        let (store, _folder) = store();
+        let (store, folder) = store();
         store.save("first").expect("kept");
         store.save("second").expect("kept again");
-        let Store::File(path) = &store else {
-            panic!("a file store");
-        };
+        let path = folder.path().join("deep").join("hub-sign-in");
         let mode = std::fs::metadata(path)
             .expect("the file")
             .permissions()

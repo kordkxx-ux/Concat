@@ -28,7 +28,9 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     let old = from_at(uv);
     let ground = vec4<f32>(old.rgb * (1.0 - smoothstep(0.0, 0.3, p)), old.a);
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < 10; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(10, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let t = p + (f32(k) / 9.0 - 0.5) * 0.08 * pct(params.blur);
         let low = (1.0 - out((t - 0.1) / (LAND - 0.1))) * 0.8;
         let at = uv - vec2<f32>(0.0, low);
@@ -37,5 +39,5 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
         let c = to_at(clamp(at, vec2<f32>(0.0), vec2<f32>(1.0)));
         sum += mix(ground, c, seen * smoothstep(0.08, 0.2, p));
     }
-    return sum / 10.0;
+    return sum / f32(taps);
 }

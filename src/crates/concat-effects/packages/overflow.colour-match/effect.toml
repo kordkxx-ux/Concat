@@ -107,4 +107,6 @@ entry = "effect.wgsl"
 space = "display"
 
 [card]
+# As it comes it is set to change nothing: a warmer picture's colour.
 moment = 0.3
+params = { r_to = 60, g_to = 50, b_to = 38, spread_to = 26, sat = 115 }

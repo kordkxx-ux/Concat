@@ -63,10 +63,12 @@ const TAPS: i32 = 9;
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     let open = clamp(params.blur, 0.0, 100.0) / 100.0 / 24.0;
     var gathered = vec4<f32>(0.0);
-    for (var k = 0; k < TAPS; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(TAPS, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let when = (f32(k) / f32(TAPS - 1) - 0.5) * open;
         gathered += sample_premultiplied(camera(uv, when));
     }
-    let mean = gathered / f32(TAPS);
+    let mean = gathered / f32(taps);
     return vec4<f32>(mean.rgb / max(mean.a, 1e-6), mean.a);
 }

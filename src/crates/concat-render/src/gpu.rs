@@ -67,6 +67,31 @@ struct Vertex {
     shape_a: [f32; 4],
     shape_b: [f32; 4],
     shape_c: [f32; 4],
+    /// Which mode `fs_ground` draws, see `ground_mode`; zero and unread for
+    /// a fixed-function blend.
+    mode: f32,
+}
+
+/// The modes the hardware blends by itself, each a pipeline of its own; any
+/// other is worked out in the shader from a copy of the ground.
+const FIXED: [Blend; 4] = [Blend::Normal, Blend::Multiply, Blend::Screen, Blend::Add];
+
+/// The number `fs_ground` in [`SHADER`] knows a mode by.
+fn ground_mode(blend: Blend) -> f32 {
+    match blend {
+        Blend::Normal | Blend::Multiply | Blend::Screen | Blend::Add | Blend::Lighten => 0.0,
+        Blend::Darken => 1.0,
+        Blend::Overlay => 2.0,
+        Blend::SoftLight => 3.0,
+        Blend::HardLight => 4.0,
+        Blend::ColorDodge => 5.0,
+        Blend::ColorBurn => 6.0,
+        Blend::Difference => 7.0,
+        Blend::Exclusion => 8.0,
+        Blend::Subtract => 9.0,
+        Blend::Color => 10.0,
+        Blend::Luminosity => 11.0,
+    }
 }
 
 /// Vertex data as raw bytes. `Vertex` is `repr(C)` and all `f32`, so its byte
@@ -257,6 +282,7 @@ struct VsIn {
     @location(7) shape_a: vec4<f32>,
     @location(8) shape_b: vec4<f32>,
     @location(9) shape_c: vec4<f32>,
+    @location(10) mode: f32,
 }
 
 struct VsOut {
@@ -270,6 +296,7 @@ struct VsOut {
     @location(6) @interpolate(flat) shape_a: vec4<f32>,
     @location(7) @interpolate(flat) shape_b: vec4<f32>,
     @location(8) @interpolate(flat) shape_c: vec4<f32>,
+    @location(9) @interpolate(flat) mode: f32,
 }
 
 @vertex
@@ -285,6 +312,7 @@ fn vs_main(in: VsIn) -> VsOut {
     out.shape_a = in.shape_a;
     out.shape_b = in.shape_b;
     out.shape_c = in.shape_c;
+    out.mode = in.mode;
     return out;
 }
 
@@ -292,8 +320,8 @@ fn vs_main(in: VsIn) -> VsOut {
 @group(0) @binding(1) var layer_sampler: sampler;
 @group(1) @binding(0) var mask_texture: texture_2d<f32>;
 @group(1) @binding(1) var mask_sampler: sampler;
-// The ground as it stood before this layer, for the two blends that need
-// to see it; bound only for their pipelines.
+// The ground as it stood before this layer, for the blends that need
+// to see it; bound only for their pipeline.
 @group(2) @binding(0) var ground_texture: texture_2d<f32>;
 @group(2) @binding(1) var ground_sampler: sampler;
 
@@ -320,27 +348,93 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(s.rgb * s.a, s.a);
 }
 
-fn ground_at(position: vec4<f32>) -> vec3<f32> {
+fn ground_at(position: vec4<f32>) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(ground_texture));
-    return textureSample(ground_texture, ground_sampler, position.xy / size).rgb;
+    return textureSample(ground_texture, ground_sampler, position.xy / size);
 }
 
-// Lighten and Darken weigh the lighter (darker) of the layer and the
-// ground in by the layer's alpha - a white layer at 30 % over mid grey
-// lightens it 30 % of the way to white - which no fixed-function blend
-// expresses. The ground is a copy taken just before this draw; the
-// result is premultiplied and blended source-over, so what lands is
-// max(colour, ground) * alpha + ground * (1 - alpha), the CPU's own line.
+// The modes no fixed-function blend expresses, told apart by the number
+// `ground_mode` gives each. The ground is a copy taken just before this
+// draw; the result is premultiplied and blended source-over, so what lands
+// is the mode's colour * alpha + ground * (1 - alpha), the CPU's own line.
+//
+// Lighten and Darken weigh the lighter (darker) of the layer and the ground
+// in by the layer's alpha - a white layer at 30 % over mid grey lightens it
+// 30 % of the way to white. The rest run on gamma-encoded values, and are
+// `blended` in the CPU reference line for line; see there for the why.
 @fragment
-fn fs_lighten(in: VsOut) -> @location(0) vec4<f32> {
+fn fs_ground(in: VsOut) -> @location(0) vec4<f32> {
     let s = shade(in);
-    return vec4<f32>(max(s.rgb, ground_at(in.position)) * s.a, s.a);
+    let under = ground_at(in.position);
+    let mode = i32(in.mode + 0.5);
+    if (mode == 0) {
+        return vec4<f32>(max(s.rgb, under.rgb) * s.a, s.a);
+    }
+    if (mode == 1) {
+        return vec4<f32>(min(s.rgb, under.rgb) * s.a, s.a);
+    }
+    let coverage = clamp(under.a, 0.0, 1.0);
+    let ground = under.rgb / max(coverage, 1e-4);
+    let met = meet(mode, signal_of(s.rgb), signal_of(ground));
+    let light = pow(clamp(met, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(2.4))
+        * max(ground, vec3<f32>(1.0));
+    return vec4<f32>((light * coverage + s.rgb * (1.0 - coverage)) * s.a, s.a);
 }
 
-@fragment
-fn fs_darken(in: VsOut) -> @location(0) vec4<f32> {
-    let s = shade(in);
-    return vec4<f32>(min(s.rgb, ground_at(in.position)) * s.a, s.a);
+fn signal_of(light: vec3<f32>) -> vec3<f32> {
+    return pow(clamp(light, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.4));
+}
+
+fn meet(mode: i32, s: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
+    switch mode {
+        case 2: { return hard_light(d, s); }
+        case 3: { return soft_light(s, d); }
+        case 4: { return hard_light(s, d); }
+        case 5: {
+            let dodged = min(d / max(1.0 - s, vec3<f32>(1e-4)), vec3<f32>(1.0));
+            return select(dodged, vec3<f32>(0.0), d < vec3<f32>(0.001));
+        }
+        case 6: {
+            let burnt = 1.0 - min((1.0 - d) / max(s, vec3<f32>(1e-4)), vec3<f32>(1.0));
+            return select(burnt, vec3<f32>(1.0), d > vec3<f32>(0.999));
+        }
+        case 7: { return abs(s - d); }
+        case 8: { return s + d - 2.0 * s * d; }
+        case 9: { return max(d - s, vec3<f32>(0.0)); }
+        case 10: { return with_luma(s, luma_of(d)); }
+        case 11: { return with_luma(d, luma_of(s)); }
+        default: { return s; }
+    }
+}
+
+fn hard_light(s: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
+    let screened = 1.0 - 2.0 * (1.0 - s) * (1.0 - d);
+    return select(screened, 2.0 * s * d, s <= vec3<f32>(0.5));
+}
+
+fn soft_light(s: vec3<f32>, d: vec3<f32>) -> vec3<f32> {
+    let shaded = d - (1.0 - 2.0 * s) * d * (1.0 - d);
+    let lifted = select(sqrt(d), ((16.0 * d - 12.0) * d + 4.0) * d, d <= vec3<f32>(0.25));
+    let lit = d + (2.0 * s - 1.0) * (lifted - d);
+    return select(lit, shaded, s <= vec3<f32>(0.5));
+}
+
+fn luma_of(rgb: vec3<f32>) -> f32 {
+    return dot(vec3<f32>(0.2126, 0.7152, 0.0722), rgb);
+}
+
+fn with_luma(rgb: vec3<f32>, to: f32) -> vec3<f32> {
+    let moved = rgb + (to - luma_of(rgb));
+    let low = min(moved.r, min(moved.g, moved.b));
+    let high = max(moved.r, max(moved.g, moved.b));
+    var keep = 1.0;
+    if (low < 0.0) {
+        keep = min(keep, to / max(to - low, 1e-4));
+    }
+    if (high > 1.0) {
+        keep = min(keep, (1.0 - to) / max(high - to, 1e-4));
+    }
+    return to + (moved - to) * keep;
 }
 "#;
 
@@ -1116,9 +1210,9 @@ struct Draw {
     texture: usize,
     blend: Blend,
     mask: (u32, u32, usize),
-    /// For a Lighten or Darken layer: the pooled texture, at the output
+    /// For a blend that is not [`FIXED`]: the pooled texture, at the output
     /// size, that the ground is copied into just before the draw, for its
-    /// fragment stage to sample. See `fs_lighten` in [`SHADER`].
+    /// fragment stage to sample. See `fs_ground` in [`SHADER`].
     ground: Option<usize>,
 }
 
@@ -1301,11 +1395,11 @@ pub struct Rung {
 pub struct WgpuCompositor {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    /// One pipeline per blend mode, indexed as `Blend::ALL` is.
+    /// One pipeline per fixed-function blend, indexed as [`FIXED`] is.
     pipelines: Vec<wgpu::RenderPipeline>,
-    /// Lighten, then Darken: the two blends that sample the ground, drawn
-    /// with a third bind group and plain source-over.
-    ground_pipelines: [wgpu::RenderPipeline; 2],
+    /// Every other blend: they sample the ground, and are drawn with a
+    /// third bind group and plain source-over.
+    ground_pipeline: wgpu::RenderPipeline,
     /// An uploaded frame into the working format.
     upload_pipeline: wgpu::RenderPipeline,
     /// A finished frame out of the working format into eight bits: as it
@@ -2061,12 +2155,13 @@ impl WgpuCompositor {
             attributes: &wgpu::vertex_attr_array![
                 0 => Float32x2, 1 => Float32x2, 2 => Float32, 3 => Float32,
                 4 => Float32x3, 5 => Float32x2, 6 => Float32x2,
-                7 => Float32x4, 8 => Float32x4, 9 => Float32x4
+                7 => Float32x4, 8 => Float32x4, 9 => Float32x4,
+                10 => Float32
             ],
         };
 
         // ONE / ONE_MINUS_SRC_ALPHA over premultiplied shader output is
-        // source-over. The other modes are the fixed-function blends the
+        // source-over. The others here are the fixed-function blends the
         // CPU reference spells the same way (see `Blend`), one pipeline
         // each, since a blend state is baked into a pipeline. Alpha always
         // accumulates as source-over; the readback forces the final frame
@@ -2076,7 +2171,7 @@ impl WgpuCompositor {
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let pipelines: Vec<wgpu::RenderPipeline> = Blend::ALL
+        let pipelines: Vec<wgpu::RenderPipeline> = FIXED
             .into_iter()
             .map(|mode| {
                 use wgpu::{BlendFactor, BlendOperation};
@@ -2101,16 +2196,7 @@ impl WgpuCompositor {
                         dst_factor: BlendFactor::One,
                         operation: BlendOperation::Add,
                     },
-                    Blend::Lighten => wgpu::BlendComponent {
-                        src_factor: BlendFactor::One,
-                        dst_factor: BlendFactor::One,
-                        operation: BlendOperation::Max,
-                    },
-                    Blend::Darken => wgpu::BlendComponent {
-                        src_factor: BlendFactor::One,
-                        dst_factor: BlendFactor::One,
-                        operation: BlendOperation::Min,
-                    },
+                    _ => unreachable!("not a fixed-function blend"),
                 };
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("concat compositor"),
@@ -2140,47 +2226,45 @@ impl WgpuCompositor {
             })
             .collect();
 
-        // Lighten and Darken: source-over of a fragment that has already
-        // taken the max or min against a copy of the ground, bound as a
+        // The other blends: source-over of a fragment that has already
+        // met a copy of the ground, bound as a
         // third group of the same shape as the layer and its mask.
         let ground_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("concat compositor ground"),
             bind_group_layouts: &[Some(&bind_layout), Some(&bind_layout), Some(&bind_layout)],
             immediate_size: 0,
         });
-        let ground_pipelines = ["fs_lighten", "fs_darken"].map(|entry| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&ground_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(vertex_layout.clone())],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: work,
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::One,
-                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha,
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+        let ground_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("fs_ground"),
+            layout: Some(&ground_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(vertex_layout.clone())],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_ground"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: work,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
         });
 
         // The two copies in and out of the working format; see COPY_SHADER.
@@ -2328,7 +2412,7 @@ impl WgpuCompositor {
             device,
             queue,
             pipelines,
-            ground_pipelines,
+            ground_pipeline,
             upload_pipeline,
             resolve_pipeline,
             tone_mapped_pipeline,
@@ -2742,8 +2826,7 @@ impl WgpuCompositor {
             Some(stack) => self.mask_pass(layer.mask.as_deref(), &stack, &geometry),
             None => self.mask_of(layer.mask.as_deref()),
         };
-        let ground = matches!(layer.blend, Blend::Lighten | Blend::Darken)
-            .then(|| self.claim(plan.width, plan.height));
+        let ground = (!FIXED.contains(&layer.blend)).then(|| self.claim(plan.width, plan.height));
         draws.push(Draw {
             size,
             texture,
@@ -2751,7 +2834,7 @@ impl WgpuCompositor {
             mask,
             ground,
         });
-        vertices.extend_from_slice(&Self::quad(
+        let mut quad = Self::quad(
             &geometry,
             &uvs,
             flips,
@@ -2760,7 +2843,11 @@ impl WgpuCompositor {
             layer.shape_uniform(&geometry),
             plan.width,
             plan.height,
-        ));
+        );
+        for vertex in &mut quad {
+            vertex.mode = ground_mode(layer.blend);
+        }
+        vertices.extend_from_slice(&quad);
     }
 
     /// The layer's masks drawn into a matte by one pass - at the size the
@@ -2894,6 +2981,7 @@ impl WgpuCompositor {
                 shape_a: MaskUniform::NONE.a,
                 shape_b: MaskUniform::NONE.b,
                 shape_c: MaskUniform::NONE.c,
+                mode: 0.0,
             }
         };
         let vertices = [
@@ -2937,6 +3025,7 @@ impl WgpuCompositor {
             shape_a: MaskUniform::NONE.a,
             shape_b: MaskUniform::NONE.b,
             shape_c: MaskUniform::NONE.c,
+            mode: 0.0,
         };
         vertices.extend_from_slice(&[
             corner(-1.0, 1.0, 0.0, 0.0),
@@ -3319,12 +3408,11 @@ impl WgpuCompositor {
         for &(index, draw) in draws {
             match draw.ground {
                 Some(ground) => {
-                    let which = usize::from(draw.blend == Blend::Darken);
-                    pass.set_pipeline(&self.ground_pipelines[which]);
+                    pass.set_pipeline(&self.ground_pipeline);
                     pass.set_bind_group(2, &self.pool[&size][ground].bind_group, &[]);
                 }
                 None => {
-                    let which = Blend::ALL
+                    let which = FIXED
                         .iter()
                         .position(|mode| *mode == draw.blend)
                         .unwrap_or(0);
@@ -4686,6 +4774,7 @@ impl WgpuCompositor {
                 shape_a: shape.a,
                 shape_b: shape.b,
                 shape_c: shape.c,
+                mode: 0.0,
             }
         };
 

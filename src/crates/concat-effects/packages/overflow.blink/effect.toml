@@ -62,4 +62,6 @@ entry = "effect.wgsl"
 space = "display"
 
 [card]
-moment = 0.5
+# While it is black, and not all the way, so the card is not a black square.
+moment = 0
+params = { amount = 70 }

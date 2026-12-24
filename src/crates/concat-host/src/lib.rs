@@ -30,6 +30,7 @@ pub mod carried;
 pub mod consolidate;
 #[cfg(test)]
 mod consolidate_tests;
+pub mod copies;
 pub mod crash;
 pub mod cutout;
 pub mod dirs;
@@ -60,6 +61,7 @@ pub mod record;
 pub mod reverse;
 mod route;
 pub mod session;
+pub mod showing;
 pub mod smooth;
 pub mod sounds;
 pub mod srt;

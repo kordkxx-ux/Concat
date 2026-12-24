@@ -128,12 +128,18 @@ pub struct Clip {
 
 /// How a layer's colour meets what is beneath it.
 ///
-/// Source-over is the ordinary case. The rest are the fixed-function
-/// blends a GPU offers over premultiplied colour, spelled the same way on
-/// the CPU so the two paths agree pixel for pixel: with `s` the layer's
-/// colour times its alpha and `d` the ground, Multiply is `s·d + d(1-a)`,
-/// Screen `s(1-d) + d`, Add `s + d`, Lighten `max(s, d)`, Darken
-/// `min(s, d)`.
+/// Source-over is the ordinary case. Multiply, Screen and Add are the
+/// fixed-function blends a GPU offers over premultiplied colour, spelled
+/// the same way on the CPU so the two paths agree pixel for pixel: with `s`
+/// the layer's colour times its alpha and `d` the ground, Multiply is
+/// `s·d + d(1-a)`, Screen `s(1-d) + d`, Add `s + d`. The rest are worked
+/// out from the layer's colour and a copy of the ground, and weighed in by
+/// the layer's alpha.
+///
+/// Overlay and all after it are the formulas of the W3C's Compositing and
+/// Blending (Subtract, which it lacks, is the plain one), on gamma-encoded
+/// values: their halfway point is mid grey as it is seen, which in linear
+/// light would sit three quarters of the way up.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Blend {
     /// Source over: the layer covers what is beneath by its alpha.
@@ -149,17 +155,47 @@ pub enum Blend {
     Lighten,
     /// The darker of the two, per channel.
     Darken,
+    /// Hard Light with the two swapped: the ground's contrast, the layer's colour.
+    Overlay,
+    /// A gentle Overlay: lit and shaded without blowing out.
+    SoftLight,
+    /// Multiplies where the layer is dark, screens where it is light.
+    HardLight,
+    /// Brightens the ground towards white by how light the layer is.
+    ColorDodge,
+    /// Darkens the ground towards black by how dark the layer is.
+    ColorBurn,
+    /// How far apart the two are, per channel.
+    Difference,
+    /// A softer Difference, grey where either is mid grey.
+    Exclusion,
+    /// The ground less the layer, stopping at black.
+    Subtract,
+    /// The layer's hue and saturation on the ground's lightness.
+    Color,
+    /// The layer's lightness on the ground's hue and saturation.
+    Luminosity,
 }
 
 impl Blend {
     /// Every mode, in menu order.
-    pub const ALL: [Blend; 6] = [
+    pub const ALL: [Blend; 16] = [
         Blend::Normal,
         Blend::Multiply,
         Blend::Screen,
         Blend::Add,
         Blend::Lighten,
         Blend::Darken,
+        Blend::Overlay,
+        Blend::SoftLight,
+        Blend::HardLight,
+        Blend::ColorDodge,
+        Blend::ColorBurn,
+        Blend::Difference,
+        Blend::Exclusion,
+        Blend::Subtract,
+        Blend::Color,
+        Blend::Luminosity,
     ];
 
     /// The mode's name in a document: "normal", "multiply", ...
@@ -171,6 +207,16 @@ impl Blend {
             Blend::Add => "add",
             Blend::Lighten => "lighten",
             Blend::Darken => "darken",
+            Blend::Overlay => "overlay",
+            Blend::SoftLight => "soft_light",
+            Blend::HardLight => "hard_light",
+            Blend::ColorDodge => "color_dodge",
+            Blend::ColorBurn => "color_burn",
+            Blend::Difference => "difference",
+            Blend::Exclusion => "exclusion",
+            Blend::Subtract => "subtract",
+            Blend::Color => "color",
+            Blend::Luminosity => "luminosity",
         }
     }
 
