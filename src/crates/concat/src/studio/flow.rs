@@ -9,14 +9,15 @@
 use std::sync::Arc;
 
 use concat_api::hands;
-use concat_api::message::{BeatInfo, BeatPlan, CurvePoint};
+use concat_api::message::{BeatInfo, BeatPlan, BridgeResult, CurvePoint, Suggestion};
 use concat_api::wire;
 use concat_core::Halt;
 use concat_doc::commands::{self, Command, ItemPatch, speed_from_decimal};
-use concat_doc::model::{Content, Effect, Item, ItemId, Subject};
-use concat_doc::{Origin, Revision};
+use concat_doc::model::{Content, Effect, Item, ItemId, Model, Subject};
+use concat_doc::{Document, Origin, Revision};
+use serde_json::Value;
 
-use super::{Studio, vision::covered_seconds};
+use super::{Studio, heads::BUMP, vision::covered_seconds};
 use crate::doc_view::{self, Kind};
 use crate::flow::{self, Link};
 use crate::host::{on_ui_in_project, spawn_long_in_project};
@@ -36,6 +37,36 @@ fn effects(chain: Vec<Effect>) -> ItemPatch {
         effects: Some(chain),
         ..ItemPatch::default()
     }
+}
+
+/// The clips whose heads a mixtape has to know: every picture there is when
+/// characters come in cut out; else, for the heads that nod before the drop,
+/// the stills, or the first videos when there are none.
+pub(crate) fn mixtape_heads(document: &Document<Model>, cutouts: bool, bump: bool) -> Vec<String> {
+    let mut pictures: Vec<(f64, Kind, String)> = doc_view::items(document)
+        .into_iter()
+        .filter(|(_, item)| item.picture.cutout.is_none())
+        .map(|(id, item)| {
+            (
+                doc_view::start_s(item),
+                doc_view::kind(document, item),
+                id.to_string(),
+            )
+        })
+        .filter(|(_, kind, _)| matches!(kind, Kind::Video | Kind::Image))
+        .collect();
+    pictures.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if !cutouts {
+        if !bump {
+            return Vec::new();
+        }
+        if pictures.iter().any(|(_, kind, _)| *kind == Kind::Image) {
+            pictures.retain(|(_, kind, _)| *kind == Kind::Image);
+        } else {
+            pictures.truncate(3);
+        }
+    }
+    pictures.into_iter().map(|(_, _, id)| id).collect()
 }
 
 impl Studio {
@@ -687,5 +718,250 @@ impl Studio {
     /// How far a reverse under way has got.
     pub(crate) fn flow_reversing(&self) -> Option<f32> {
         self.reverse_jobs.values().next().copied()
+    }
+
+    // ── the bridge: Mixtape, Head Bump and Check ──
+
+    /// The document as it stands: one pointer.
+    pub(crate) fn flow_document(&self) -> Document<Model> {
+        self.document.clone()
+    }
+
+    /// The sounds an edit can go by, the longest first: a video's own sound
+    /// is none.
+    pub(crate) fn flow_music(&self) -> Vec<(String, String)> {
+        let mut songs = self.flow_songs();
+        songs.retain(|(id, _)| self.kind_by(id) == Kind::Audio);
+        songs
+    }
+
+    /// How many videos and stills there are.
+    pub(crate) fn flow_shots(&self) -> usize {
+        doc_view::items(self.doc())
+            .into_iter()
+            .filter(|(_, item)| matches!(self.kind(item), Kind::Video | Kind::Image))
+            .count()
+    }
+
+    /// The clips a head bump goes on: a character cut out over their own
+    /// background is not nodded with everything else.
+    pub(crate) fn flow_bump_clips(&self, everywhere: bool) -> Vec<String> {
+        let mut clips = self.flow_pictures(everywhere);
+        if everywhere {
+            clips.retain(|id| {
+                self.clip(id)
+                    .is_some_and(|clip| clip.picture.cutout.is_none())
+            });
+        }
+        clips
+    }
+
+    /// The clip whose head the page and the ring are about.
+    pub(crate) fn flow_head_clip(&self) -> Option<String> {
+        self.flow_pictures(false).into_iter().next()
+    }
+
+    /// The clip's head bump, the first when several heads nod.
+    pub(crate) fn flow_bump(&self, clip: &str) -> Option<Effect> {
+        doc_view::chain_owned(&self.clip(clip)?.effects)
+            .into_iter()
+            .find(|effect| effect.package == BUMP)
+    }
+
+    /// Chooses the picture under the playhead when no picture is chosen.
+    pub(crate) fn flow_choose_picture(&mut self) {
+        if let Some(id) = self.flow_head_clip()
+            && !self.selection.contains(&id)
+        {
+            self.selection = vec![id];
+        }
+    }
+
+    /// Hears the song, and with it looks through the videos when that is
+    /// asked for, then looks for the heads in the clips: all on a worker,
+    /// all kept, so what was known is only read. The page is told as it
+    /// goes and when it is over.
+    pub(crate) fn flow_prepare(
+        &mut self,
+        on: &Document<Model>,
+        song: Option<(&str, bool)>,
+        heads: &[String],
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<(), String> {
+        let listening = song
+            .map(|(song, watch)| hands::listen(on, song, watch))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let mut lookings: Vec<hands::Looking> = Vec::new();
+        for clip in heads {
+            // Pieces of one file are looked through once.
+            if let Ok(looking) = hands::look_for_heads(on, clip)
+                && !lookings.contains(&looking)
+            {
+                lookings.push(looking);
+            }
+        }
+        let dirs = self.host.dirs.clone();
+        let epoch = crate::host::project_epoch();
+        spawn_long_in_project(
+            move || {
+                let mut last = ("", -1.0_f32);
+                let mut said = |stage: &'static str, fraction: f32| {
+                    if stage != last.0 || fraction - last.1 >= 0.01 {
+                        last = (stage, fraction);
+                        on_ui_in_project(epoch, move |studio, _, _| {
+                            studio.handle(Msg::Flow(FlowMsg::Working(stage, fraction)));
+                        });
+                    }
+                };
+                if let Some(listening) = listening {
+                    listening.run(&dirs, &cancel, &mut said)?;
+                }
+                let count = lookings.len().max(1) as f32;
+                for (index, looking) in lookings.iter().enumerate() {
+                    let mut on = |fraction: f32| said("heads", (index as f32 + fraction) / count);
+                    match looking.run(&dirs, &cancel, &mut on) {
+                        Err(Halt::Cancelled) => return Err(Halt::Cancelled),
+                        // What cannot be looked through is said by the edit
+                        // that needed it, and does not stop the others.
+                        Err(Halt::Failed(error)) => {
+                            log::warn!(
+                                "overflow: a clip was not looked through for heads: {error}"
+                            );
+                        }
+                        Ok(()) => {}
+                    }
+                }
+                Ok(())
+            },
+            |studio, _, _, went| studio.handle(Msg::Flow(FlowMsg::Worked(went))),
+        );
+        Ok(())
+    }
+
+    /// Does the engine's named actions, all that work as one step, or as a
+    /// move of `gesture`'s; how each went.
+    pub(crate) fn flow_bridge(
+        &mut self,
+        actions: &[Value],
+        gesture: Option<&str>,
+    ) -> Result<Vec<BridgeResult>, String> {
+        self.flush_commit();
+        let project = self
+            .session
+            .as_ref()
+            .map(|session| std::path::PathBuf::from(session.path()))
+            .unwrap_or_default();
+        let (command, went) = hands::run(&self.host.dirs, &project, &self.document, actions)
+            .map_err(|error| error.to_string())?;
+        // An analysis that failed before is tried again: it was asked for.
+        self.failed_analyses.clear();
+        match (command, gesture) {
+            (None, _) => {}
+            (Some(command), None) => {
+                self.flow_apply(vec![command]);
+            }
+            (Some(command), Some(gesture)) => {
+                let now = std::time::Instant::now();
+                self.continue_gesture(gesture, now);
+                self.apply_within(gesture, command);
+                self.last_commit = Some((gesture.to_owned(), now));
+            }
+        }
+        Ok(went)
+    }
+
+    /// Chooses nothing: the last piece an edit made is no choice of anybody's.
+    pub(crate) fn flow_let_go(&mut self) {
+        self.selection.clear();
+    }
+
+    /// One knob of the clips' head bumps, on the echo and then committed as
+    /// the inspector's are: a drag is one step. A head that goes the other
+    /// way goes on doing so.
+    pub(crate) fn flow_turn_heads(&mut self, knob: &str, value: f64, everywhere: bool) {
+        let clips: Vec<String> = self
+            .flow_bump_clips(everywhere)
+            .into_iter()
+            .filter(|id| self.flow_bump(id).is_some())
+            .collect();
+        if clips.is_empty() {
+            return;
+        }
+        // A commit still waiting for other clips lands first.
+        if self.commit_targets != clips {
+            self.flush_commit();
+        }
+        self.begin_echo();
+        for id in &clips {
+            self.echo_edit(id, |clip| {
+                for bump in clip
+                    .effects
+                    .iter_mut()
+                    .filter_map(concat_doc::model::Entry::known_mut)
+                    .filter(|effect| effect.package == BUMP)
+                {
+                    let other = matches!(knob, "tilt" | "sway")
+                        && doc_view::param(bump, knob).is_some_and(|now| now < 0.0);
+                    doc_view::set_param(bump, knob, if other { -value } else { value });
+                }
+            });
+        }
+        self.commit_targets = clips;
+        self.clip_commit();
+    }
+
+    /// What could be better in the edit.
+    pub(crate) fn flow_check(&mut self) -> Vec<Suggestion> {
+        self.flush_commit();
+        hands::check(&self.host.dirs, &self.document)
+    }
+
+    /// Makes the edit that puts a suggestion right.
+    pub(crate) fn flow_fix(&mut self, fix: &Value) -> bool {
+        let made = hands::fix(&self.document, fix);
+        self.flow_made(made)
+    }
+
+    /// Goes to a moment, and chooses the clip it is about when it is one.
+    pub(crate) fn flow_show(&mut self, time: f64, clips: &[String]) {
+        // A hair in, so the clip that starts there is the one shown.
+        self.seek((time + 0.001) as f32);
+        if let [clip] = clips
+            && self.clip(clip).is_some()
+        {
+            self.selection = vec![clip.clone()];
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use concat_doc::model::MediaKind;
+
+    use super::*;
+    use crate::doc_view::bench::Bench;
+
+    #[test]
+    fn a_mixtape_looks_for_heads_only_where_it_needs_them() {
+        let mut bench = Bench::new();
+        let lane = bench.main_lane();
+        let clips: Vec<String> = ["a.mov", "b.mov", "c.mov", "d.mov"]
+            .iter()
+            .enumerate()
+            .map(|(at, name)| {
+                let media = bench.add_media(name, MediaKind::Video, 2.0);
+                bench.add_clip(media, lane, at as f64 * 2.0).to_string()
+            })
+            .collect();
+        let song = bench.add_media("song.wav", MediaKind::Audio, 20.0);
+        let under = bench.lane(0);
+        bench.add_clip(song, under, 0.0);
+        assert_eq!(mixtape_heads(&bench.document, true, true), clips);
+        assert_eq!(mixtape_heads(&bench.document, false, true), clips[..3]);
+        assert!(mixtape_heads(&bench.document, false, false).is_empty());
+        let still = bench.add_media("face.png", MediaKind::Image, 0.0);
+        let still = bench.add_clip(still, lane, 8.0).to_string();
+        assert_eq!(mixtape_heads(&bench.document, false, true), [still]);
     }
 }

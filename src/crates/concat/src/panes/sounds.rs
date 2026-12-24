@@ -603,26 +603,12 @@ impl Studio {
             .as_ref()
             .map(|session| PathBuf::from(session.path()))
             .ok_or_else(|| t("sounds.openProjectFirst"))?;
-        let folder = project.join("audio");
-        let size = std::fs::metadata(path)
-            .map_err(|error| format!("{}: {error}", path.display()))?
-            .len();
-        let stem = path
-            .file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_else(|| name.to_owned());
+        let target = sounds::adopt(&project, path)
+            .map_err(|error| tf("sounds.couldNotCopy", &[&name, &error]))?;
         let extension = path
             .extension()
             .map(|extension| format!(".{}", extension.to_string_lossy()))
             .unwrap_or_default();
-        let mut target = folder.join(format!("{stem}{extension}"));
-        let mut n = 2;
-        while target.exists()
-            && std::fs::metadata(&target).map(|meta| meta.len()).ok() != Some(size)
-        {
-            target = folder.join(format!("{stem} {n}{extension}"));
-            n += 1;
-        }
         let target_text = target.to_string_lossy().into_owned();
         let in_bin = |studio: &Studio| {
             crate::doc_view::bin(studio.committed())
@@ -631,11 +617,6 @@ impl Studio {
         };
         if let Some(id) = in_bin(self) {
             return Ok(id);
-        }
-        if !target.exists() {
-            std::fs::create_dir_all(&folder)
-                .and_then(|()| std::fs::copy(path, &target).map(drop))
-                .map_err(|error| tf("sounds.couldNotCopy", &[&name, &error]))?;
         }
         let summary = concat_host::media::probe(&target_text)?;
         let mut media = summary.to_new_media();

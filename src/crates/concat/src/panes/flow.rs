@@ -10,6 +10,8 @@
 //! callbacks: a thing done to a named choice, a value set, a text typed,
 //! and the page shown.
 
+mod bridge;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -60,6 +62,9 @@ pub enum FlowMsg {
     /// A key tried: the models it may use, or why not.
     Checked(Provider, Result<Vec<String>, String>),
     Answered(Result<Answer, String>),
+    /// What Mixtape, Head Bump or Check needs first: what, and how far.
+    Working(&'static str, f32),
+    Worked(Result<(), Halt>),
 }
 
 /// The page's lists, as the window holds them.
@@ -76,6 +81,7 @@ pub struct FlowModels {
     behind: Rc<VecModel<FlowChip>>,
     providers: Rc<VecModel<FlowChip>>,
     models: Rc<VecModel<FlowChip>>,
+    bridge: bridge::BridgeModels,
 }
 
 /// A beat edit's hearing under way.
@@ -91,6 +97,8 @@ struct Hearing {
 #[derive(Default)]
 pub struct FlowPane {
     pub shown: bool,
+    /// Mixtape, Head Bump and Check.
+    pub bridge: bridge::BridgePane,
     dirs: Option<concat_host::AppDirs>,
     kept: Kept,
     /// Cards already decoded, by name.
@@ -224,22 +232,28 @@ impl FlowPane {
     }
 
     pub fn update(&mut self, msg: FlowMsg, studio: &mut Studio) {
+        self.bridge.settle();
         match msg {
             FlowMsg::Shown(on) => {
                 self.shown = on;
+                self.bridge.shown(on);
                 if on && !self.asked_who {
                     self.asked_who = true;
                     self.ask_who();
                 }
             }
             FlowMsg::Act(what, on) => self.act(&what, &on, studio),
+            FlowMsg::Working(stage, done) => self.bridge.working(stage, done),
+            FlowMsg::Worked(went) => self.bridge.worked(went, studio),
             FlowMsg::Set(what, value) => match what.as_str() {
+                _ if self.bridge.set(&what, value, studio) => {}
                 "velocity" => self.style.velocity = value,
                 "density" => self.style.density = value,
                 "strength" => self.strength = value,
                 _ => {}
             },
             FlowMsg::Typed(what, text) => match what.as_str() {
+                _ if self.bridge.typed(&what, &text) => {}
                 "query" => self.query = text,
                 "name" => self.name = text,
                 "pasted" => self.pasted = text,
@@ -503,6 +517,12 @@ impl FlowPane {
                 self.save();
             }
             "ask" => self.ask(studio),
+            "check-smooth" => {
+                if self.bridge.choose_choppy(on, studio) {
+                    self.smooth(studio);
+                }
+            }
+            _ if self.bridge.act(what, on, studio) => {}
             _ => log::warn!("overflow: nothing is done by {what:?}"),
         }
     }
@@ -776,11 +796,11 @@ impl FlowPane {
                 }
                 studio.flow_put(&[link], all);
             }
-            "add_transition" => {
-                if is(text("id"), concat_effects::manifest::Kind::Transition).is_some() {
-                    let long = number("seconds").unwrap_or(0.36).clamp(0.1, 2.0);
-                    studio.flow_transitions(text("id"), long, all);
-                }
+            "add_transition"
+                if is(text("id"), concat_effects::manifest::Kind::Transition).is_some() =>
+            {
+                let long = number("seconds").unwrap_or(0.36).clamp(0.1, 2.0);
+                studio.flow_transitions(text("id"), long, all);
             }
             "add_preset" => {
                 if let Some(preset) = self.preset(text("id")).cloned() {
@@ -947,6 +967,7 @@ impl FlowPane {
         if !self.shown {
             return;
         }
+        self.bridge.publish(studio, app, &models.bridge);
         let page = app.global::<crate::ui::Flow>();
         let chip = |id: &str, label: String, on: bool| FlowChip {
             id: id.into(),
@@ -1224,6 +1245,7 @@ impl FlowModels {
         page.set_behind(of(&self.behind));
         page.set_providers(of(&self.providers));
         page.set_models(of(&self.models));
+        self.bridge.bind(app);
     }
 }
 

@@ -646,6 +646,75 @@ component MaskItem inherits Rectangle {
     }
 }
 
+/// The head bump's ring: an oval on the head and a point on the neck. The
+/// middle moves both, the point the neck alone, and the side sizes the
+/// ring. Numbered from 30; see `heads::HeadGrip`.
+component HeadItem inherits Rectangle {
+    in property <StageItemData> item;
+
+    callback grip-pressed(grip: int, x: float, y: float);
+    callback dragged(x: float, y: float, snap: bool);
+    callback released();
+
+    background: transparent;
+
+    // A dark line under a light one, so the ring reads over any picture.
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        fit: fill;
+        commands: root.item.head-path;
+        stroke: Theme.stage;
+        stroke-width: 4px;
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        fit: fill;
+        commands: root.item.head-path;
+        stroke: Theme.accent;
+        stroke-width: 2px;
+    }
+
+    Grip {
+        turn: true;
+        at-x: root.item.head-cx * root.width;
+        at-y: root.item.head-cy * root.height;
+        stage-w: root.width; stage-h: root.height;
+        cursor: MouseCursor.move;
+        pressed(x, y) => { root.grip-pressed(30, x, y); }
+        dragged(x, y, snap) => { root.dragged(x, y, snap); }
+        released => { root.released(); }
+    }
+    Grip {
+        at-x: root.item.head-sx * root.width;
+        at-y: root.item.head-sy * root.height;
+        stage-w: root.width; stage-h: root.height;
+        cursor: MouseCursor.ew-resize;
+        pressed(x, y) => { root.grip-pressed(32, x, y); }
+        dragged(x, y, snap) => { root.dragged(x, y, snap); }
+        released => { root.released(); }
+    }
+    Grip {
+        turn: true;
+        at-x: root.item.head-nx * root.width;
+        at-y: root.item.head-ny * root.height;
+        stage-w: root.width; stage-h: root.height;
+        cursor: MouseCursor.move;
+        pressed(x, y) => { root.grip-pressed(31, x, y); }
+        dragged(x, y, snap) => { root.dragged(x, y, snap); }
+        released => { root.released(); }
+    }
+}
+
 /// One snap line, dashed by hand: Slint's Path strokes have no dash pattern,
 /// so the line is a run of short rectangles along the axis it marks. Thin and
 /// in the accent, the same as the box it is guiding.
@@ -849,6 +918,17 @@ component StageOverlay inherits Rectangle {
         }
         // Over the clip's own box, so a mask grip on its edge wins.
         if entry.selected && entry.mask >= 0 && !root.painting && !root.picking: MaskItem {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            item: entry;
+            grip-pressed(grip, x, y) => { root.grip-pressed(entry.id, grip, x, y); }
+            dragged(x, y, snap) => { root.dragged(x, y, snap); }
+            released => { root.released(); }
+        }
+        // Over both: its page is up because the head is what is being set.
+        if entry.head && !entry.cropping && !root.painting && !root.picking: HeadItem {
             x: 0;
             y: 0;
             width: parent.width;

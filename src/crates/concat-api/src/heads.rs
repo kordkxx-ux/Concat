@@ -151,15 +151,57 @@ impl BumpPreset {
     }
 }
 
-fn long(item: &dm::Item) -> f64 {
+pub(crate) fn long(item: &dm::Item) -> f64 {
     item.len.dur().display_seconds()
 }
 
 /// The file a clip's picture is of, whether it moves, and the seconds of it
 /// the clip shows.
+/// What has to be looked through before the heads in a clip are known.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Looking {
+    file: String,
+    moves: bool,
+    span: (f64, f64),
+}
+
+impl Looking {
+    pub(crate) fn of(document: &Model, item: &dm::Item) -> Result<Looking, ApiError> {
+        let (file, moves, span) = footage(document, item)
+            .ok_or_else(|| ApiError::invalid("only a video or a picture has a head to find"))?;
+        Ok(Looking { file, moves, span })
+    }
+
+    /// Looks, or reads what an earlier look kept; on a thread that has the
+    /// minutes. `said` is told how far.
+    pub fn run(
+        &self,
+        dirs: &concat_host::AppDirs,
+        cancel: &AtomicBool,
+        said: &mut dyn FnMut(f32),
+    ) -> Result<(), concat_core::Halt> {
+        self.people(dirs, cancel, said).map(|_| ())
+    }
+
+    fn people(
+        &self,
+        dirs: &concat_host::AppDirs,
+        cancel: &AtomicBool,
+        said: &mut dyn FnMut(f32),
+    ) -> Result<People, concat_core::Halt> {
+        let file = Path::new(&self.file);
+        let looked = if self.moves {
+            People::within(dirs, file, self.span, 2, cancel, said)
+        } else {
+            People::of(dirs, file, 1, cancel, said)
+        };
+        looked.map(|(people, _)| people)
+    }
+}
+
 /// A video no longer than [`WHOLE`] seconds counts as shown whole: it is
 /// looked through once, and every piece an edit cuts of it is known.
-fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool, (f64, f64))> {
+pub(crate) fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool, (f64, f64))> {
     let dm::Content::Media(cut) = &item.content else {
         return None;
     };
@@ -179,7 +221,7 @@ fn footage(document: &Model, item: &dm::Item) -> Option<(String, bool, (f64, f64
 
 /// Where in a clip, in seconds from its start, a moment of its file is seen.
 /// Good for a clip that runs one way.
-fn within(item: &dm::Item, source: f64) -> Option<f64> {
+pub(crate) fn within(item: &dm::Item, source: f64) -> Option<f64> {
     let whole = long(item);
     let at = |local: f64| -> Option<f64> {
         let dm::Content::Media(cut) = &item.content else {
@@ -382,6 +424,38 @@ fn ride(item: &dm::Item, path: &Track, of: impl Fn(&HeadAt) -> f64) -> dm::Param
     param
 }
 
+/// The beats a clip plays under, and the tempo felt there; see
+/// [`beats_under`].
+type Pulse = (Vec<(f64, f64, f64)>, f64);
+
+/// The clips whose sound a clip plays under, sounds before videos and its
+/// own sound last.
+pub(crate) fn songs_over<'a>(
+    document: &'a Model,
+    id: ItemId,
+    item: &'a dm::Item,
+) -> Vec<(ItemId, &'a dm::Item)> {
+    let on = |item: &dm::Item| document.lanes.get(item.lane).map(|lane| lane.sequence);
+    let (from, to) = (item.start, item.start + item.len);
+    let mut songs: Vec<(bool, ItemId, &dm::Item)> = document
+        .items
+        .iter()
+        .filter(|(other, song)| {
+            *other != id && song.start < to && song.start + song.len > from && on(song) == on(item)
+        })
+        .filter_map(|(other, song)| {
+            let dm::Content::Media(cut) = &song.content else {
+                return None;
+            };
+            let sound = document.media.get(cut.media)?.kind == dm::MediaKind::Audio;
+            Some((sound, other, &**song))
+        })
+        .collect();
+    songs.push((false, id, item));
+    songs.sort_by_key(|(sound, _, _)| !*sound);
+    songs.into_iter().map(|(_, id, song)| (id, song)).collect()
+}
+
 /// The beats a clip plays under: seconds into the clip, counted from the
 /// song's first bar, and how hard each hits. Also the tempo felt there.
 fn beats_under(
@@ -389,29 +463,8 @@ fn beats_under(
     document: &Model,
     id: ItemId,
     item: &dm::Item,
-) -> Option<(Vec<(f64, f64, f64)>, f64)> {
-    let sequence = document.lanes.get(item.lane)?.sequence;
-    let (from, to) = (item.start, item.start + item.len);
-    let mut songs: Vec<(bool, &dm::Item)> = document
-        .items
-        .iter()
-        .filter(|(other, song)| {
-            *other != id
-                && song.start < to
-                && song.start + song.len > from
-                && document.lanes.get(song.lane).map(|lane| lane.sequence) == Some(sequence)
-        })
-        .filter_map(|(_, song)| {
-            let dm::Content::Media(cut) = &song.content else {
-                return None;
-            };
-            let sound = document.media.get(cut.media)?.kind == dm::MediaKind::Audio;
-            Some((sound, &**song))
-        })
-        .collect();
-    songs.push((false, item));
-    songs.sort_by_key(|(sound, _)| !*sound);
-    let (song, heard) = songs
+) -> Option<Pulse> {
+    let (song, heard) = songs_over(document, id, item)
         .into_iter()
         .find_map(|(_, song)| Some((song, known_song(dirs, document, song)?)))?;
     let bar = heard.beats.iter().position(|beat| beat.bar).unwrap_or(0) as f64;
@@ -681,19 +734,15 @@ pub(crate) fn on_frame(
 impl Api {
     /// [`crate::Request::ClipsHeads`].
     pub(crate) fn find_heads(&mut self, path: &str, clip_id: &str) -> Result<Started, ApiError> {
-        let (item, file, moves, span, project) = {
+        let (item, looking, project) = {
             let session = self.session(path)?;
             let document = session.document();
             let no = || ApiError::invalid(format!("no clip {clip_id} on the timeline"));
             let id: ItemId = clip_id.parse().map_err(|_| no())?;
             let item = document.items.get(id).ok_or_else(no)?;
-            let (file, moves, span) = footage(&document, item)
-                .ok_or_else(|| ApiError::invalid("only a video or a picture has a head to find"))?;
             (
                 dm::Item::clone(item),
-                file,
-                moves,
-                span,
+                Looking::of(&document, item)?,
                 session.path().to_owned(),
             )
         };
@@ -721,15 +770,9 @@ impl Api {
                     });
                 }
             };
-            let file = Path::new(&file);
-            let looked = if moves {
-                People::within(&dirs, file, span, 2, &stop, &mut said)
-            } else {
-                People::of(&dirs, file, 1, &stop, &mut said)
-            };
-            match looked {
-                Ok((people, _)) => Event::HeadsDone {
-                    heads: followed(&item, &people, moves)
+            match looking.people(&dirs, &stop, &mut said) {
+                Ok(people) => Event::HeadsDone {
+                    heads: followed(&item, &people, looking.moves)
                         .into_iter()
                         .map(|(found, _)| found)
                         .collect(),

@@ -1014,6 +1014,26 @@ impl ReaderPool {
         self.proxies.lock().ok()?.get(original).cloned()
     }
 
+    /// Forgets every proxy kept under `folder`, for when the files there are
+    /// to be deleted: the originals are read from then on.
+    pub fn abandon_proxies(&self, folder: &Path) {
+        let gone: Vec<PathBuf> = match self.proxies.lock() {
+            Ok(mut proxies) => {
+                let gone = proxies
+                    .values()
+                    .filter(|proxy| proxy.starts_with(folder))
+                    .cloned()
+                    .collect();
+                proxies.retain(|_, proxy| !proxy.starts_with(folder));
+                gone
+            }
+            Err(_) => return,
+        };
+        for proxy in gone {
+            self.forget(&proxy);
+        }
+    }
+
     /// Drops every cached frame cut from `path` and its probed facts: for
     /// a file that changed on disk.
     pub fn forget(&self, path: &Path) {

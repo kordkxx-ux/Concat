@@ -43,9 +43,8 @@ fn settle(t: f32, frames: f32) -> f32 {
     return x * x;
 }
 
-fn move_at(uv: vec2<f32>, dt: f32, lag: f32) -> vec2<f32> {
+fn move_at(uv: vec2<f32>, dt: f32, lag: f32, a: f32) -> vec2<f32> {
     let t = frame.clip_time + dt;
-    let a = pct(params.amount) * settle(frame.clip_time, params.settle);
     let q = (t - lag) * clamp(params.speed, 1.0, 40.0);
     let s = params.seed * 17.0;
     let off = vec2<f32>(wobble(q, s + 1.0), wobble(q * 1.07 + 40.0, s + 2.0)) * 0.11 * a;
@@ -59,15 +58,20 @@ const TAPS: i32 = 8;
 fn effect(uv: vec2<f32>) -> vec4<f32> {
     let open = pct(params.blur) / 22.0;
     let lag = pct(params.split) * 0.02;
+    // Once, here: worked out for every sample in the loop, its early return
+    // took the device down on Windows' software renderer.
+    let a = pct(params.amount) * settle(frame.clip_time, params.settle);
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < TAPS; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(TAPS, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let when = (f32(k) / f32(TAPS - 1) - 0.5) * open;
-        let g = sample(move_at(uv, when, 0.0));
+        let g = sample(move_at(uv, when, 0.0, a));
         if (lag > 0.0005) {
-            sum += vec4<f32>(sample(move_at(uv, when, -lag)).r, g.g, sample(move_at(uv, when, lag)).b, g.a);
+            sum += vec4<f32>(sample(move_at(uv, when, -lag, a)).r, g.g, sample(move_at(uv, when, lag, a)).b, g.a);
         } else {
             sum += g;
         }
     }
-    return sum / f32(TAPS);
+    return sum / f32(taps);
 }

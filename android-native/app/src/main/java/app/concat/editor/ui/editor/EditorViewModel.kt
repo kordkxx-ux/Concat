@@ -10,7 +10,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.SystemClock
-import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
@@ -34,6 +33,7 @@ import app.concat.editor.api.shareAt
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.engine.PreviewBridge
+import app.concat.editor.engine.Showing
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.settings.AppSettings
 import java.io.File
@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -116,12 +117,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     init {
         viewModelScope.launch {
             try {
-                val view = api.open(path)
+                app.storage.files.opened(path)
+                val view = try {
+                    api.open(path)
+                } catch (error: Exception) {
+                    app.storage.files.closed(path)
+                    throw error
+                }
                 _ui.update { it.copy(view = view) }
                 val made = withContext(Dispatchers.IO) { api.engine.preview(path).also { it.refresh() } }
                 preview = made
                 val share = AppSettings.quality
                 made.setQuality(share)
+                made.setCopies(AppSettings.copies)
                 _ui.update { it.copy(quality = share) }
                 pending?.let { (surface, width, height) -> made.attachSurface(surface, width, height, MODE) }
             } catch (error: CancellationException) {
@@ -129,6 +137,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } catch (error: Exception) {
                 Log.e(TAG, "could not open $path", error)
                 say(error.message ?: t(R.string.phoneEditor_wouldNotOpen))
+            }
+        }
+        // What another app shared into this project, once it is open.
+        viewModelScope.launch {
+            ui.first { it.view != null }
+            app.inbox.collect { delivery ->
+                if (delivery == null || delivery.path != path || closed || !app.inbox.compareAndSet(delivery, null)) return@collect
+                import(delivery.pictures, audio = false)
+                import(delivery.sounds, audio = true)
             }
         }
         // The painted blocks of the titles and shapes, again whenever the
@@ -216,6 +233,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         viewModelScope.launch(Dispatchers.IO) { preview?.setQuality(share) }
     }
 
+    /** Leaves the blur or the effects out of the preview, until the project is closed. */
+    fun show(showing: Showing) {
+        viewModelScope.launch(Dispatchers.IO) { preview?.setShowing(showing) }
+    }
+
     fun togglePlay() {
         val shown = preview ?: return
         viewModelScope.launch(Dispatchers.IO) {
@@ -275,7 +297,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    private suspend fun apply(command: JSONObject) = api.apply(path, command)
+    private suspend fun apply(command: JSONObject, gesture: String? = null) = api.apply(path, command, gesture)
 
     /**
      * Named actions done by the engine as one undo step, in turn with every
@@ -422,14 +444,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         liveChains.trySend(Triple(clipId, field, chain))
     }
 
-    private val liveCommands = Channel<JSONObject>(Channel.CONFLATED)
+    /** An edit made as a finger moves, and the gesture it is a move of. */
+    private val liveCommands = Channel<Pair<JSONObject, String?>>(Channel.CONFLATED)
 
     init {
         viewModelScope.launch {
-            for (command in liveCommands) {
+            for ((command, gesture) in liveCommands) {
                 edits.withLock {
                     try {
-                        val view = apply(command)
+                        val view = apply(command, gesture)
                         saveSoon()
                         withContext(Dispatchers.IO) { preview?.refresh() }
                         _ui.update { it.copy(view = view) }
@@ -445,7 +468,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** One knob keyed at a share of the clip, as its slider moves. */
     fun setKeyLive(clipId: String, entry: Int, key: String, at: Double, value: Double) {
-        liveCommands.trySend(Commands.setEffectKey(clipId, entry, key, at, value))
+        liveCommands.trySend(Commands.setEffectKey(clipId, entry, key, at, value) to null)
     }
 
     fun setKey(clipId: String, entry: Int, key: String, at: Double, value: Double) =
@@ -854,8 +877,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val clip = selectedClip() ?: return
         if (uri == null) return
         change(t(R.string.export_replace)) {
-            val file = withContext(Dispatchers.IO) { copyIn(uri) }
-            api.clipsReplace(path, clip.id, file.absolutePath)
+            app.storage.bring(listOf(uri)) { (file) -> api.clipsReplace(path, clip.id, file.absolutePath) }
         }
     }
 
@@ -1220,9 +1242,51 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** How the picture comes to the keyframe at the playhead, or to the next one when it is between two. */
     fun setEase(ease: KeyEase) {
         val clip = selectedClip() ?: return
-        send(t(R.string.phoneMove_ease), clip.tracks.mapNotNull { (property, _) ->
-            easedKey(clip, property)?.let { Commands.setClipKey(clip.id, property, it.at, it.value, ease) }
-        })
+        val keys = easedKeys(clip)
+        if (keys.isNotEmpty()) send(t(R.string.phoneMove_ease), listOf(Commands.setEase(clip.id, keys, ease)))
+    }
+
+    /**
+     * [setEase] as a finger pulls the curve: the picture follows, and all
+     * of one [gesture] is one undo step. [keys] are the ones it began
+     * with, so a playhead that moves meanwhile does not change them.
+     */
+    fun pullEase(clipId: String, keys: List<Pair<String, ClipKey>>, ease: KeyEase, gesture: String) {
+        if (keys.isNotEmpty()) liveCommands.trySend(Commands.setEase(clipId, keys, ease) to gesture)
+    }
+
+    /** The keyframe of each number that [setEase] changes with the playhead where it is. */
+    fun easedKeys(clip: Clip): List<Pair<String, ClipKey>> = clip.tracks.keys.mapNotNull { property -> easedKey(clip, property)?.let { property to it } }
+
+    private var watching: Job? = null
+
+    /**
+     * Plays the way from [from] to [to], shares of [clip], and stops on the
+     * keyframe there; anything that stops the preview sooner ends it.
+     */
+    fun playWay(clip: Clip, from: Double, to: Double) {
+        val shown = preview ?: return
+        // Past the keyframe it starts from, which would otherwise be the one shown.
+        val start = clip.start + (from.coerceAtLeast(0.0) + reach(clip) * 1.5).coerceAtMost(to) * clip.duration
+        val end = (clip.start + to * clip.duration).coerceAtMost(clip.end - 1e-3)
+        watching?.cancel()
+        watching = viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                shown.pause()
+                shown.seek(start)
+                shown.play()
+            }
+            _ui.update { it.copy(position = start, playing = true) }
+            while (true) {
+                delay(16)
+                val (at, playing) = withContext(Dispatchers.IO) { shown.position() to shown.isPlaying() }
+                if (!playing) break
+                if (at >= end) {
+                    scrubTo(end)
+                    break
+                }
+            }
+        }
     }
 
     /** The keyframe [setEase] changes for one number: the one at the playhead or after it, never the first. */
@@ -1297,8 +1361,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun setCoverPicture(uri: Uri?) {
         if (uri == null) return
         change(t(R.string.phoneCover_title)) {
-            val file = withContext(Dispatchers.IO) { copyIn(uri) }
-            apply(Commands.setCover(picture = file.absolutePath))
+            app.storage.bring(listOf(uri)) { (file) -> apply(Commands.setCover(picture = file.absolutePath)) }
         }
     }
 
@@ -1325,18 +1388,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun import(uris: List<Uri>, audio: Boolean) {
         if (uris.isEmpty()) return
         change(t(R.string.mediaPane_import)) {
-            var view: ProjectView? = null
-            val ids = mutableListOf<String>()
-            for (uri in uris) {
-                val file = withContext(Dispatchers.IO) { copyIn(uri) }
-                val after = api.import(path, file.absolutePath)
-                view = after
-                val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
-                if (id != null) ids += id
+            app.storage.bring(uris) { files ->
+                var view: ProjectView? = null
+                val ids = mutableListOf<String>()
+                for (file in files) {
+                    val after = api.import(path, file.absolutePath)
+                    view = after
+                    val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
+                    if (id != null) ids += id
+                }
+                if (ids.isEmpty()) return@bring view
+                val start = if (audio) _ui.value.position else view?.pictureEnd ?: 0.0
+                apply(Commands.addClipsInSequence(ids, start))
             }
-            if (ids.isEmpty()) return@change view
-            val start = if (audio) _ui.value.position else view?.pictureEnd ?: 0.0
-            apply(Commands.addClipsInSequence(ids, start))
         }
     }
 
@@ -1347,18 +1411,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun importOverlay(uris: List<Uri>) {
         if (uris.isEmpty()) return
         change(t(R.string.phoneEditor_overlay)) {
-            var view: ProjectView? = null
-            for (uri in uris) {
-                val file = withContext(Dispatchers.IO) { copyIn(uri) }
-                val after = api.import(path, file.absolutePath)
-                val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
-                    ?: continue
-                val lane = apply(Commands.addTrack(bottom = false))
-                val trackId = lane.createdId ?: lane.tracks.last().id
-                view = apply(Commands.addClip(id, trackId, _ui.value.position, ripple = false))
-                view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+            app.storage.bring(uris) { files ->
+                var view: ProjectView? = null
+                for (file in files) {
+                    val after = api.import(path, file.absolutePath)
+                    val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
+                        ?: continue
+                    val lane = apply(Commands.addTrack(bottom = false))
+                    val trackId = lane.createdId ?: lane.tracks.last().id
+                    view = apply(Commands.addClip(id, trackId, _ui.value.position, ripple = false))
+                    view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+                }
+                view
             }
-            view
         }
     }
 
@@ -1366,26 +1431,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** A SubRip file as captions, low on the frame at the middle size. */
     fun importSubtitles(uri: Uri) {
         change(t(R.string.captions_captions)) {
-            val file = withContext(Dispatchers.IO) { copyIn(uri) }
-            try {
-                api.captionsImport(path, file.absolutePath, "bottom", "medium")
-            } finally {
-                file.delete()
+            app.storage.bring(listOf(uri)) { (file) ->
+                try {
+                    api.captionsImport(path, file.absolutePath, "bottom", "medium")
+                } finally {
+                    file.delete()
+                }
             }
         }
-    }
-
-    private fun copyIn(uri: Uri): File {
-        val resolver = getApplication<Application>().contentResolver
-        var name = "picked-${System.currentTimeMillis()}"
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) name = it.getString(0) ?: name
-        }
-        // Each pick its own file: two picks of one name are two files.
-        val target = File(app.mediaDir, "${System.currentTimeMillis()}-${name.replace('/', '_')}")
-        val input = resolver.openInputStream(uri) ?: throw IOException("The provider would not open $uri")
-        input.use { stream -> target.outputStream().use { stream.copyTo(it, 1 shl 20) } }
-        return target
     }
 
     // -- export --
@@ -1471,6 +1524,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     shown?.release()
                     writeCard()
                     api.close(path, save = true)
+                    app.storage.files.closed(path)
                 } catch (error: Exception) {
                     Log.w(TAG, "close failed", error)
                 }

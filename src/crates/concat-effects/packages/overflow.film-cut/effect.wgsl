@@ -33,8 +33,10 @@ fn reel(uv: vec2<f32>, p: f32) -> vec4<f32> {
 fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
     let on = step(0.001, progress) * step(progress, 0.999);
-    for (var k = 0; k < 12; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(12, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         sum += reel(uv, progress + (f32(k) / 11.0 - 0.5) * 0.09 * pct(params.blur) * on);
     }
-    return sum / 12.0;
+    return sum / f32(taps);
 }

@@ -67,6 +67,14 @@ impl Book {
                 status.stage = Some("cutout".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
+            Event::VoiceProgress { fraction, .. } => {
+                status.stage = Some("voice".to_owned());
+                status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
+            }
+            Event::DuckProgress { fraction, .. } => {
+                status.stage = Some("listening".to_owned());
+                status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
+            }
             Event::StabilizeProgress { fraction, .. } => {
                 status.stage = Some("stabilize".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
@@ -105,10 +113,14 @@ impl Book {
             Event::ExportFailed { error, .. }
             | Event::CaptionsFailed { error, .. }
             | Event::BeatsFailed { error, .. }
+            | Event::HitsFailed { error, .. }
             | Event::ModelsFailed { error, .. }
             | Event::SpeechFailed { error, .. }
             | Event::SmoothFailed { error, .. }
             | Event::CutoutFailed { error, .. }
+            | Event::VoiceFailed { error, .. }
+            | Event::DuckFailed { error, .. }
+            | Event::SoundsFailed { error, .. }
             | Event::ScenesFailed { error, .. }
             | Event::HeadsFailed { error, .. }
             | Event::TrackFailed { error, .. }
@@ -128,9 +140,13 @@ impl Book {
             }
             Event::CaptionsDone { .. }
             | Event::CutoutDone { .. }
+            | Event::VoiceDone { .. }
+            | Event::DuckDone { .. }
+            | Event::SoundsListed { .. }
             | Event::ScenesDone { .. }
             | Event::HeadsDone { .. }
             | Event::BeatsDone { .. }
+            | Event::HitsDone { .. }
             | Event::ModelsDone { .. } => {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
@@ -144,6 +160,7 @@ impl Book {
                 });
             }
             Event::SpeechDone { file, .. }
+            | Event::SoundsDone { file, .. }
             | Event::SmoothDone { file, .. }
             | Event::ReverseDone { file, .. } => {
                 status.state = JobState::Done;
@@ -160,6 +177,10 @@ impl Book {
                 stage, fraction, ..
             } => {
                 status.stage = Some(stage.clone());
+                status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
+            }
+            Event::HitsProgress { fraction, .. } => {
+                status.stage = Some("listening".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
             Event::ScenesProgress { fraction, .. } | Event::HeadsProgress { fraction, .. } => {
@@ -179,6 +200,9 @@ impl Book {
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
             Event::ModelsProgress {
+                received, total, ..
+            }
+            | Event::SoundsProgress {
                 received, total, ..
             } => {
                 status.stage = Some("download".to_owned());
@@ -229,6 +253,15 @@ impl Book {
     /// How many jobs are running: begun and not yet finished.
     pub(crate) fn running(&self) -> usize {
         self.inner().running.len()
+    }
+
+    /// Raises `job`'s stop flag, and says whether it is running.
+    pub(crate) fn cancel(&self, job: &str) -> bool {
+        self.inner()
+            .running
+            .get(job)
+            .map(|flag| flag.store(true, Ordering::Relaxed))
+            .is_some()
     }
 
     /// Raises every running job's stop flag. How many there were.

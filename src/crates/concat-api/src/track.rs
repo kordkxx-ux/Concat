@@ -94,12 +94,10 @@ pub struct AttachAsk {
     pub scale: bool,
     /// Turns as it does.
     pub rotation: bool,
-    /// The timeline's second at which the clip is where it should be
-    /// against the thing; when left out, the moment following began at, or
-    /// the nearest both are on screen.
+    /// The timeline's second at which the clip is where it should be; the
+    /// moment following began at when left out.
     pub at: Option<f64>,
-    /// Puts the clip's middle on the thing, instead of keeping it as far
-    /// from it as it is.
+    /// Puts it on the thing, instead of keeping it as far off as it is.
     pub snap: bool,
     /// With `snap`, how far to the right of the thing's middle, in widths
     /// of it.
@@ -108,8 +106,7 @@ pub struct AttachAsk {
     pub dy: f64,
     /// While it is not seen.
     pub lost: Lost,
-    /// How much of the shaking is evened out, 0 to 100; when left out, none
-    /// for a point and a little for a head.
+    /// How much shaking is evened out, 0 to 100.
     pub smooth: Option<f64>,
 }
 
@@ -151,7 +148,7 @@ pub struct EffectAsk {
     pub outside: bool,
     /// While it is not seen.
     pub lost: Lost,
-    /// How much of the shaking is evened out, 0 to 100, as for `attach`.
+    /// How much shaking is evened out, 0 to 100.
     pub smooth: Option<f64>,
 }
 

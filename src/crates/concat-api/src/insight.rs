@@ -16,10 +16,12 @@ use concat_doc::model::{self as dm, ItemId, LaneId, Model};
 use concat_doc::{Rate, TickDur};
 use concat_effects::Catalogue;
 use concat_footage::action::{Action, STEP};
+use concat_footage::hits::Hit;
 use serde_json::{Value, json};
 
 use crate::beats::{Song, known_song, source_of};
 use crate::message::{Event, LookTool, Started, Suggestion};
+use crate::react::known_hits;
 use crate::summary::{self, round};
 use crate::{Api, ApiError, view_of};
 
@@ -282,12 +284,27 @@ impl Api {
                                 }))
                             })
                             .collect();
-                        json!({
+                        let mut map = json!({
                             "known": true,
                             "tempo": song.tempo,
                             "drop": song.drop.and_then(|at| seen_at(item, at)).map(|at| round(at, 3)),
                             "beats": beats,
-                        })
+                        });
+                        if let Some(hits) = known_hits(&dirs, &document, item) {
+                            let on = |hits: &[Hit]| -> Vec<Value> {
+                                hits.iter()
+                                    .filter_map(|hit| {
+                                        Some(json!({
+                                            "time": round(seen_at(item, hit.time)?, 3),
+                                            "force": round(f64::from(hit.force), 2),
+                                        }))
+                                    })
+                                    .collect()
+                            };
+                            map["kicks"] = json!(on(&hits.kicks));
+                            map["snares"] = json!(on(&hits.snares));
+                        }
+                        map
                     }
                 }
             }
@@ -534,7 +551,8 @@ impl Found {
     }
 }
 
-fn judged(dirs: &concat_host::AppDirs, document: &Model) -> Vec<Suggestion> {
+/// What could be better in the edit; see [`crate::Request::ProjectCheck`].
+pub(crate) fn judged(dirs: &concat_host::AppDirs, document: &Model) -> Vec<Suggestion> {
     let mut found = Found(Vec::new());
     let Some(sequence) = document.view.showing else {
         return found.0;

@@ -40,6 +40,10 @@ use crate::panes::Msg;
 use crate::panes::settings::{SettingsMsg, installed};
 use crate::studio::Studio;
 
+/// A file still to listen to: which it is, its path, how it sounds, the
+/// stretches of it on the timeline, and the seconds of them not heard yet.
+type Unheard = (Source, String, Arc<Sound>, Vec<(f64, f64)>, f64);
+
 /// Everything that can happen to the Transcript page.
 #[derive(Debug)]
 pub enum TranscriptMsg {
@@ -832,16 +836,15 @@ impl TranscriptPane {
         if self.work != Work::Idle {
             return;
         }
-        let jobs: Vec<(Source, String, Arc<Sound>, Vec<(f64, f64)>, f64)> =
-            files(studio.committed())
-                .into_iter()
-                .filter_map(|(source, windows)| {
-                    let known = self.facts.get(&source)?;
-                    let left = left(known, &windows);
-                    let path = self.paths.get(&source)?.clone();
-                    (left > 0.0).then(|| (source, path, Arc::clone(&known.sound), windows, left))
-                })
-                .collect();
+        let jobs: Vec<Unheard> = files(studio.committed())
+            .into_iter()
+            .filter_map(|(source, windows)| {
+                let known = self.facts.get(&source)?;
+                let left = left(known, &windows);
+                let path = self.paths.get(&source)?.clone();
+                (left > 0.0).then(|| (source, path, Arc::clone(&known.sound), windows, left))
+            })
+            .collect();
         let whole: f64 = jobs.iter().map(|job| job.4).sum();
         if whole <= 0.0 {
             return;

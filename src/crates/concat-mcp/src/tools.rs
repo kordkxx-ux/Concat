@@ -34,11 +34,11 @@ const WAIT_DEFAULT: f64 = 60.0;
 const WAIT_LONGEST: f64 = 600.0;
 /// How many places `export_wait` counts an export's stages in, each an
 /// equal share of the one figure it reports for the whole job.
-const STAGE_PLACES: f64 = 5.0;
+const STAGE_PLACES: f64 = 6.0;
 
 /// Where `stage` falls among [`STAGE_PLACES`], from 0: the analyses an
 /// export may start with - "cutout" while masks are found, "stabilize"
-/// while shake is measured - then each
+/// while shake is measured, "voice" while voices are set apart - then each
 /// stage the exporter reports - "rendering" (or "rendering in software",
 /// going again after the hardware encoder stopped), "mixing audio",
 /// "muxing" - in the words the API reports them in. A stage this build
@@ -47,9 +47,10 @@ fn stage_place(stage: &str) -> f64 {
     match stage {
         "cutout" => 0.0,
         "stabilize" => 1.0,
-        "rendering" | "rendering in software" => 2.0,
-        "mixing audio" => 3.0,
-        "muxing" => 4.0,
+        "voice" => 2.0,
+        "rendering" | "rendering in software" => 3.0,
+        "mixing audio" => 4.0,
+        "muxing" => 5.0,
         _ => 0.0,
     }
 }
@@ -324,7 +325,7 @@ pub fn catalogue() -> Vec<Tool> {
         command(
             "clip_update",
             "Change a clip",
-            "Changes only the fields given in `patch`: volume (gain, 1 is unchanged, may exceed 1), fadeIn/fadeOut (seconds), opacity (0-1), muted, flipH/flipV, blend, crop (fractions off each edge, null to remove), videoEffects and filters (the whole chain: a list of {id, params}; ids from `effects_list`), transitionIn ({id, duration} on the cut into the clip, null to remove), text (a title's style, null to remove), masks (see `clip_masks`), background (the clip's own background, null to follow the timeline's) and audioStream.",
+            "Changes only the fields given in `patch`: volume (gain, 1 is unchanged, may exceed 1), fadeIn/fadeOut (seconds), opacity (0-1), muted, flipH/flipV, blend (normal, multiply, screen, add, lighten, darken, overlay, soft_light, hard_light, color_dodge, color_burn, difference, exclusion, subtract, color or luminosity), crop (fractions off each edge, null to remove), videoEffects and filters (the whole chain: a list of {id, params}; ids from `effects_list`), transitionIn ({id, duration} on the cut into the clip, null to remove), text (a title's style, null to remove), masks (see `clip_masks`), background (the clip's own background, null to follow the timeline's) and audioStream.",
             "updateClip",
         ),
         Tool {
@@ -483,6 +484,91 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         ),
         method(
+            "voice_prepare",
+            "Set voices apart",
+            "Splits the sound of every clip that asks for it and is not split yet, as a job: returns a `job` id; follow it with `export_status`. A clip asks with `edit_apply` and `setClipVoice`: `voice` is `{kind, voice, background}`, `kind` \"vocals\" (singing from music) or \"speech\" (talking from noise), the other two their gains - voice 0 and background 1 takes the singer out of a song. Until this has run the clip plays whole; an export runs it first by itself. Vocals download 39 MB the first time.",
+            "voice.prepare",
+            Raw,
+        ),
+        method(
+            "voice_cancel",
+            "Stop setting voices apart",
+            "Stops a `voice_prepare` job; files already split stay split, the one in hand is begun again next time.",
+            "voice.cancel",
+            Raw,
+        ),
+        method(
+            "sounds_list",
+            "List sounds",
+            "The sound library: whooshes, impacts, risers, ambience and music of Concat's (`own` false) and the person's own, each with its `id`, name, category, seconds and, once it is on this device, its `file`. `listed` false means Concat's list was never fetched here: `sounds_refresh` fetches it.",
+            "sounds.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "sounds_refresh",
+            "Fetch the list of sounds",
+            "Fetches the list of Concat's sounds from the network, as a job: returns a `job` id; follow it with `export_status`, then read `sounds_list`.",
+            "sounds.refresh",
+            Raw,
+        ),
+        method(
+            "sounds_fetch",
+            "Download a sound",
+            "Downloads one sound of `sounds_list` by its `id`, as a job: returns a `job` id; follow it with `export_status`. `sounds_place` then lays it.",
+            "sounds.fetch",
+            Raw,
+        ),
+        method(
+            "sounds_cancel",
+            "Stop a sound's download",
+            "Stops a `sounds_fetch` job; the sound comes the next time it is asked for.",
+            "sounds.cancel",
+            Raw,
+        ),
+        method(
+            "sounds_place",
+            "Lay a sound",
+            "Lays a downloaded sound (`id`) on the timeline at `start` seconds, on the lane `trackId` or the first free one; the project gets its own copy. One step to undo; `created` is the clip.",
+            "sounds.place",
+            Summary,
+        ),
+        method(
+            "duck_find",
+            "Listen for speech over music",
+            "Listens for speech in the clips that play over music, as a job: returns a `job` id; follow it with `export_status`. `clipIds` is every clip of the music; `voiceIds` the clips that speak, or none for every other clip heard. It is kept with each file. `duck_lay` then turns the music down.",
+            "duck.find",
+            Raw,
+        ),
+        method(
+            "duck_cancel",
+            "Stop listening for speech",
+            "Stops a `duck_find` job; files already listened to are not listened to again.",
+            "duck.cancel",
+            Raw,
+        ),
+        method(
+            "duck_lay",
+            "Turn music down under speech",
+            "Turns the music (`clipIds`) down while somebody speaks over it, by volume keys in one step to undo, after `duck_find` with the same clips. `level` is what is left of its volume, 0 to 1 (0.25 by default); `fade` the seconds down and back (0.3). It replaces the volume keys the music had, so it can be laid again at another level.",
+            "duck.lay",
+            Summary,
+        ),
+        method(
+            "hits_find",
+            "Find a song's kicks and snares",
+            "Listens to a clip's sound for its kicks and snares and for how loud its low end, middle and top are, as a job: returns a `job` id; follow it with `export_status`. It is kept, so it is done once. Then `effect_react`, or `bridge_run`'s `react` (clip, index, param and the same settings), ties a knob of an effect to them.",
+            "hits.find",
+            Raw,
+        ),
+        method(
+            "effect_react",
+            "Tie an effect to the sound",
+            "Makes one knob (`key`) of the effect at `entry` on a clip follow the sound over it: `react.part` is `kick`, `snare`, `low`, `mid` or `high`, with `strength` and `threshold` 0 to 100, and `attack` and `release` in seconds. Needs `hits_find` on the song first. It lays ordinary keys in place of those there, so they can be changed one by one, and takes one undo.",
+            "effects.react",
+            Raw,
+        ),
+        method(
             "clips_heads",
             "Find the heads in a clip",
             "Looks through a video or a picture (`clipId`) for whose head is where, as a job: returns a `job` id; follow it with `export_status`. It is kept with the file. A video needs it before `bridge_run`'s `head_bump`; a picture does not. Real faces are found surely; drawn and covered ones only by their outline, or not at all - then give `head_bump` a `place`.",
@@ -499,7 +585,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "clips_track",
             "Follow something in a clip",
-            "Follows one thing through a clip's picture, before and after the moment `at` (the timeline's seconds; the clip's first moment by default), as a job: returns a `job` id; follow it with `export_status`. `target` is `{kind: \"point\", x, y, size}` for whatever is there (`size`: how large it is, a share of the picture's shorter side, 0.12 by default) or `{kind: \"head\"}` for a head, with `index` as `clips_heads` counts them or `x`, `y` on it. Places are shares of the clip's picture from its top left, or of the frame with `space: \"frame\"`. Once done, the status's `track` has its `id`, the share of the clip it is `seen` in and where on the timeline it is `lost`. It changes nothing: `bridge_run`'s `attach` and `attach_effect` take the `id`. Where it went wrong or lost the thing, ask again with `fixes`: [{time, x, y}].",
+            "Follows one thing through a clip's picture, before and after `at`, as a job: returns a `job` id; follow it with `export_status`, whose `track` then has its `id`, the share of the clip it is `seen` in and where it is `lost`. It changes nothing: `bridge_run`'s `attach` and `attach_effect` take the `id`. Where it went wrong, ask again with `fixes`.",
             "clips.track",
             Raw,
         ),
@@ -513,7 +599,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "bridge_run",
             "Edit by name",
-            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `attach` makes a title, sticker, picture or video (`clip`) go along with what `clips_track` followed in another (`to`, `track`), by keys on its place, size and turn; `snap: true` puts it on the thing, `dy: -1` over it, `lost` is `glide`, `hold` or `hide`. `attach_effect` puts an effect (`effect`, `params`) on `clip` only where the thing is, such as a blur over a face. `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
+            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `attach` makes a title, sticker or video go along with what `clips_track` followed in another clip; `attach_effect` works an effect only where that is, such as a blur over a face. `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `reframe` keeps the people of videos in the frame when the footage is another shape, on `clips` or on every one, with `width` and `height` giving the timeline that frame in the same step; run `clips_heads` on each video first. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat; `second_wave` adds a screen, a silhouette, one more nodding picture and another drop, `mirror` turns the pictures before a drop round on every beat. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
             "bridge.run",
             Raw,
         ),
@@ -550,7 +636,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "export_status",
             "Export status",
-            "How an export job stands, at once: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`), or the error.",
+            "How an export job stands, at once: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"voice\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`), or the error.",
             "export.status",
             Raw,
         )
@@ -1205,6 +1291,30 @@ mod tests {
                 "beats_find",
                 json!({ "path": "/tmp/Cut", "clipId": "c1", "watch": true }),
             ),
+            ("voice_prepare", json!({ "path": "/tmp/Cut" })),
+            ("voice_cancel", json!({ "job": "j1" })),
+            ("sounds_list", json!({})),
+            ("sounds_refresh", json!({})),
+            ("sounds_fetch", json!({ "id": "concat-whoosh" })),
+            ("sounds_cancel", json!({ "job": "j1" })),
+            (
+                "sounds_place",
+                json!({ "path": "/tmp/Cut", "id": "concat-whoosh", "start": 1.5, "trackId": null }),
+            ),
+            (
+                "duck_find",
+                json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "voiceIds": ["c2"] }),
+            ),
+            ("duck_cancel", json!({ "job": "j1" })),
+            (
+                "duck_lay",
+                json!({ "path": "/tmp/Cut", "clipIds": ["c1"], "level": 0.2, "fade": 0.4 }),
+            ),
+            ("hits_find", json!({ "path": "/tmp/Cut", "clipId": "c1" })),
+            (
+                "effect_react",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "entry": 0, "key": "amount", "react": { "part": "snare", "strength": 80.0, "release": 0.25 } }),
+            ),
             ("clips_heads", json!({ "path": "/tmp/Cut", "clipId": "c1" })),
             ("heads_cancel", json!({ "job": "j1" })),
             (
@@ -1387,7 +1497,7 @@ mod tests {
             status("running", Some("muxing"), 100, 100, 1.0),
             status("done", Some("muxing"), 100, 100, 1.0),
         ]);
-        assert_eq!(figures(&heard), [50.0, 60.0, 99.9, 100.0]);
+        assert_eq!(figures(&heard), [58.3, 66.7, 99.9, 100.0]);
         assert!(heard.iter().all(|(_, total, _)| *total == 100.0));
         assert_eq!(heard[0].2, "running rendering 50/100");
     }
@@ -1396,10 +1506,11 @@ mod tests {
     fn each_stage_has_its_place_and_one_without_a_known_word_is_the_first() {
         assert_eq!(stage_place("cutout"), 0.0);
         assert_eq!(stage_place("stabilize"), 1.0);
-        assert_eq!(stage_place("rendering"), 2.0);
-        assert_eq!(stage_place("rendering in software"), 2.0);
-        assert_eq!(stage_place("mixing audio"), 3.0);
-        assert_eq!(stage_place("muxing"), 4.0);
+        assert_eq!(stage_place("voice"), 2.0);
+        assert_eq!(stage_place("rendering"), 3.0);
+        assert_eq!(stage_place("rendering in software"), 3.0);
+        assert_eq!(stage_place("mixing audio"), 4.0);
+        assert_eq!(stage_place("muxing"), 5.0);
         assert_eq!(stage_place("pondering"), 0.0);
         assert_eq!(stage_place(""), 0.0);
         let heard = reported(vec![
@@ -1407,7 +1518,7 @@ mod tests {
             status("running", Some("stabilize"), 0, 0, 0.5),
             status("done", None, 10, 10, 1.0),
         ]);
-        assert_eq!(figures(&heard), [10.0, 30.0, 100.0]);
+        assert_eq!(figures(&heard), [8.3, 25.0, 100.0]);
     }
 
     #[test]
@@ -1419,7 +1530,7 @@ mod tests {
             status("running", Some("rendering in software"), 80, 100, 0.8),
             status("done", Some("muxing"), 100, 100, 1.0),
         ]);
-        assert_eq!(figures(&heard), [50.0, 56.0, 100.0]);
+        assert_eq!(figures(&heard), [58.3, 63.3, 100.0]);
     }
 
     #[test]

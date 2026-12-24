@@ -12,19 +12,23 @@
 //! same commands a hand's edit is, and stays as editable.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
 
 use concat_doc::commands::{self, Command as Doc, ItemPatch};
 use concat_doc::model::{self as dm, ItemId, Model};
 use concat_doc::{Document, Origin, Tick};
 use concat_effects::Catalogue;
 use concat_effects::manifest::Kind;
+use concat_footage::people::People;
+use concat_footage::reframe;
+use concat_footage::shots::Shots;
 use concat_host::AppDirs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::beats::tick;
-use crate::heads::{BUMP, bumped};
+use crate::heads::{BUMP, bumped, footage};
 use crate::message::{BridgeReport, BridgeResult, BumpAsk};
 use crate::mixtape::Mixtape;
 use crate::track::{AttachAsk, EffectAsk};
@@ -496,6 +500,21 @@ pub enum Action {
         /// The keys.
         keys: Vec<KeyAt>,
     },
+    /// Makes a knob of an effect follow the sound over the clip: a jump on
+    /// every kick or snare, or up and down with how loud the low end, the
+    /// middle or the top is. Leaves plain keys; those there before go. The
+    /// sound has to have been heard with `hits.find` first.
+    React {
+        /// The clip.
+        clip: String,
+        /// The effect's place in the chain.
+        index: usize,
+        /// The knob.
+        param: String,
+        /// To what, and how.
+        #[serde(flatten)]
+        ask: crate::message::ReactAsk,
+    },
     /// A shake by name, in place of one already on the clip.
     Shake {
         /// The clip.
@@ -611,6 +630,23 @@ pub enum Action {
         #[serde(default)]
         amount: Option<f64>,
     },
+    /// Keeps the people of videos in the frame: each is cropped to fill it
+    /// and follows them, by keys on its place, in place of the scale, place
+    /// and keys it had. With `width` and `height` the timeline is given that
+    /// frame first, in the same step. A video has to have been looked
+    /// through with `clips.heads` first.
+    Reframe {
+        /// The clips; when left out, every video on the timeline but those
+        /// made smaller than the frame.
+        #[serde(default)]
+        clips: Option<Vec<String>>,
+        /// The frame's new width in pixels; `height` with it.
+        #[serde(default)]
+        width: Option<u32>,
+        /// The frame's new height in pixels; `width` with it.
+        #[serde(default)]
+        height: Option<u32>,
+    },
     /// Words on the picture.
     AddText {
         /// The words.
@@ -703,6 +739,14 @@ impl TextLook {
             ),
         }
     }
+}
+
+/// Who is in a stretch of a file, and its shots, as the store has them.
+struct Looked {
+    file: String,
+    span: (f64, f64),
+    people: People,
+    shots: Shots,
 }
 
 /// The edit as it goes: the document so far and the commands that made it.
@@ -862,7 +906,12 @@ impl<'a> Run<'a> {
         Ok(copy)
     }
 
-    fn trim(&mut self, id: ItemId, edge: wire::TrimEdge, delta: f64) -> Result<(), ApiError> {
+    pub(crate) fn trim(
+        &mut self,
+        id: ItemId,
+        edge: wire::TrimEdge,
+        delta: f64,
+    ) -> Result<(), ApiError> {
         if delta.abs() > 1e-6 {
             self.wire(&Wire::TrimClip {
                 clip_id: id.to_string(),
@@ -1135,6 +1184,145 @@ impl<'a> Run<'a> {
             Ok(())
         })?;
         Ok(note)
+    }
+
+    /// [`Action::Reframe`]: the clips it framed, and what it left alone.
+    fn reframe(
+        &mut self,
+        clips: Option<&[String]>,
+        frame: (Option<u32>, Option<u32>),
+    ) -> Result<(Vec<ItemId>, Option<String>), ApiError> {
+        let showing = self
+            .document
+            .view
+            .showing
+            .ok_or_else(|| ApiError::invalid("there is no timeline open"))?;
+        match frame {
+            (None, None) => {}
+            (Some(width), Some(height)) => {
+                for (name, value) in [("width", width), ("height", height)] {
+                    finite(name, f64::from(value), 16.0, 8192.0)?;
+                }
+                let mut frame = self
+                    .document
+                    .sequences
+                    .get(showing)
+                    .ok_or_else(|| ApiError::invalid("there is no timeline open"))?
+                    .frame
+                    .clone();
+                if let (Some(width), Some(height)) =
+                    (NonZeroU32::new(width), NonZeroU32::new(height))
+                {
+                    (frame.width, frame.height) = (width, height);
+                }
+                self.put(Doc::SetTimelineVideo {
+                    sequence: showing,
+                    frame,
+                })?;
+            }
+            _ => return Err(ApiError::invalid("give width and height together")),
+        }
+        let is_video = |item: &dm::Item| {
+            matches!(&item.content, dm::Content::Media(cut)
+                if !matches!(cut.take, dm::Take::Sound)
+                    && self.document.media.get(cut.media)
+                        .is_some_and(|media| media.kind == dm::MediaKind::Video))
+        };
+        let ids: Vec<ItemId> = match clips {
+            Some(clips) => {
+                let mut ids = Vec::new();
+                for clip in clips {
+                    let (id, item) = self.item(clip)?;
+                    if !is_video(item) {
+                        return Err(ApiError::invalid(format!("{clip} is not a video")));
+                    }
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+                ids
+            }
+            None => self
+                .document
+                .items
+                .iter()
+                .filter(|(_, item)| {
+                    self.document.lanes.get(item.lane).map(|lane| lane.sequence) == Some(showing)
+                        && is_video(item)
+                        && (item.picture.scale.is_keyed() || item.picture.scale.value > 0.999)
+                })
+                .map(|(id, _)| id)
+                .collect(),
+        };
+        if ids.is_empty() {
+            return Err(ApiError::invalid("there is no video to reframe"));
+        }
+        let (upright, turned): (Vec<ItemId>, Vec<ItemId>) = ids
+            .into_iter()
+            .partition(|id| reframe::upright(&self.document, *id));
+        if upright.is_empty() {
+            return Err(ApiError::invalid(
+                "a turned video cannot be reframed: set its rotation to 0 and remove its rotation keys first",
+            ));
+        }
+        // An edit's pieces are mostly of a few files: each is read once.
+        let mut known: Vec<Looked> = Vec::new();
+        let mut framed = Vec::new();
+        for id in upright {
+            let Some((file, _, span)) = self
+                .document
+                .items
+                .get(id)
+                .and_then(|item| footage(&self.document, item))
+            else {
+                continue;
+            };
+            let at = match known
+                .iter()
+                .position(|looked| looked.file == file && looked.span == span)
+            {
+                Some(at) => at,
+                None => {
+                    let (people, shots) = People::known_with_shots(
+                        self.dirs,
+                        Path::new(&file),
+                        span,
+                    )
+                    .ok_or_else(|| {
+                        ApiError::invalid(format!(
+                            "nobody has looked for people in {id} yet: clips.heads on it first"
+                        ))
+                    })?;
+                    known.push(Looked {
+                        file,
+                        span,
+                        people,
+                        shots,
+                    });
+                    known.len() - 1
+                }
+            };
+            let Looked { people, shots, .. } = &known[at];
+            if let Some(command) = reframe::command(&self.document, id, shots, people) {
+                self.put(command)?;
+                framed.push(id);
+            }
+        }
+        let note = if !turned.is_empty() {
+            Some(format!(
+                "left alone, because they are turned: {}",
+                turned
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        } else {
+            framed
+                .is_empty()
+                .then(|| "the footage is the frame's shape already".to_owned())
+        };
+        Ok((framed, note))
     }
 
     fn act(&mut self, action: &Action) -> Result<(Vec<ItemId>, Option<String>), ApiError> {
@@ -1511,6 +1699,16 @@ impl<'a> Run<'a> {
                 })?;
                 none
             }
+            Action::React {
+                clip,
+                index,
+                param,
+                ask,
+            } => {
+                let (id, _) = self.item(clip)?;
+                self.react(id, *index, param, ask)?;
+                none
+            }
             Action::Shake {
                 clip,
                 preset,
@@ -1676,6 +1874,11 @@ impl<'a> Run<'a> {
                 }
                 none
             }
+            Action::Reframe {
+                clips,
+                width,
+                height,
+            } => self.reframe(clips.as_deref(), (*width, *height)),
             Action::AddText {
                 text,
                 start,
@@ -1770,7 +1973,7 @@ fn checked(
     Ok(())
 }
 
-fn nth(effects: &mut [dm::Effect], index: usize) -> Result<&mut dm::Effect, ApiError> {
+pub(crate) fn nth(effects: &mut [dm::Effect], index: usize) -> Result<&mut dm::Effect, ApiError> {
     let count = effects.len();
     effects.get_mut(index).ok_or_else(|| {
         ApiError::invalid(format!(
@@ -1852,6 +2055,49 @@ pub(crate) fn check(
     Ok(())
 }
 
+/// Does the actions on a copy of the document: everything that worked as one
+/// command, none when nothing did, and how each went.
+pub(crate) fn ran(
+    dirs: &AppDirs,
+    project: PathBuf,
+    document: &Document<Model>,
+    actions: &[Value],
+) -> Result<(Option<Doc>, Vec<BridgeResult>), ApiError> {
+    if actions.is_empty() || actions.len() > MOST {
+        return Err(ApiError::invalid(format!(
+            "give between 1 and {MOST} actions"
+        )));
+    }
+    let mut run = Run::new(dirs, project, document.clone());
+    let mut out = Vec::new();
+    for given in actions {
+        let name = given["do"].as_str().unwrap_or_default().to_owned();
+        let mut result = BridgeResult {
+            action: name,
+            ..BridgeResult::default()
+        };
+        let before = (run.document.clone(), run.commands.len());
+        let went = serde_json::from_value::<Action>(given.clone())
+            .map_err(|error| ApiError::invalid(error.to_string()))
+            .and_then(|action| run.act(&action));
+        match went {
+            Ok((clips, note)) => {
+                result.ok = true;
+                result.clips = clips.iter().map(ToString::to_string).collect();
+                result.note = note;
+            }
+            Err(error) => {
+                // Half of one is none of it.
+                run.document = before.0;
+                run.commands.truncate(before.1);
+                result.error = Some(error.message);
+            }
+        }
+        out.push(result);
+    }
+    Ok((run.whole(), out))
+}
+
 impl Api {
     /// [`crate::Request::BridgeRun`].
     pub(crate) fn bridge(
@@ -1860,43 +2106,13 @@ impl Api {
         actions: &[Value],
         dry_run: bool,
     ) -> Result<BridgeReport, ApiError> {
-        if actions.is_empty() || actions.len() > MOST {
-            return Err(ApiError::invalid(format!(
-                "give between 1 and {MOST} actions"
-            )));
-        }
         let dirs = self.dirs.clone();
         let session = self.session(path)?;
         let project = PathBuf::from(session.path());
-        let mut run = Run::new(&dirs, project, Document::clone(&session.document()));
-        let mut out = Vec::new();
-        for given in actions {
-            let name = given["do"].as_str().unwrap_or_default().to_owned();
-            let mut result = BridgeResult {
-                action: name,
-                ..BridgeResult::default()
-            };
-            let before = (run.document.clone(), run.commands.len());
-            let went = serde_json::from_value::<Action>(given.clone())
-                .map_err(|error| ApiError::invalid(error.to_string()))
-                .and_then(|action| run.act(&action));
-            match went {
-                Ok((clips, note)) => {
-                    result.ok = true;
-                    result.clips = clips.iter().map(ToString::to_string).collect();
-                    result.note = note;
-                }
-                Err(error) => {
-                    // Half of one is none of it.
-                    run.document = before.0;
-                    run.commands.truncate(before.1);
-                    result.error = Some(error.message);
-                }
-            }
-            out.push(result);
-        }
+        let document = Document::clone(&session.document());
+        let (command, out) = ran(&dirs, project, &document, actions)?;
         let mut changed = false;
-        if !dry_run && let Some(command) = run.whole() {
+        if !dry_run && let Some(command) = command {
             self.apply_doc(path, command)?;
             changed = true;
         }
