@@ -78,6 +78,9 @@ object AppSettings {
     /** What the preview's size is divided by. */
     var quality by number("quality", 1)
 
+    /** The share of the editor's height the preview takes, in thousandths. */
+    var previewShare by number("previewShare", 420)
+
     /** Light copies of large videos are made and shown while the picture moves. */
     var copies by flag("copies", true)
 

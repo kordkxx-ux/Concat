@@ -347,7 +347,6 @@ fun RemapPanel(clip: Clip, ui: EditorUi, editor: EditorViewModel, onClose: () ->
     // What the engine made of it, once no finger is on the graph.
     LaunchedEffect(clip.id, clip.speedCurve, clip.speed) { if (!dragging) points = shown }
     val video = clip.kind == ClipKind.Video
-    val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).takeIf { it in 0.0..1.0 }
 
     fun set(graph: List<SpeedPoint>) {
         dragging = false
@@ -376,10 +375,12 @@ fun RemapPanel(clip: Clip, ui: EditorUi, editor: EditorViewModel, onClose: () ->
                 Ramps.keep(context, own)
             })
         }
-        RampGraph(points, at, onChange = {
-            dragging = true
-            points = it
-        }, onDone = ::set)
+        AtPlayhead(editor) { now ->
+            RampGraph(points, ((now - clip.start) / clip.duration.coerceAtLeast(1e-6)).takeIf { it in 0.0..1.0 }, onChange = {
+                dragging = true
+                points = it
+            }, onDone = ::set)
+        }
         PanelLabel(stringResource(R.string.phoneRemap_note))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ChoiceChip(stringResource(R.string.phoneRemap_keepLength), selected = keepLength, onClick = { keepLength = !keepLength })

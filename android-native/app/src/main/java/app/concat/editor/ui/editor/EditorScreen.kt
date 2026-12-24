@@ -20,6 +20,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -52,15 +56,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,11 +83,16 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +101,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -102,6 +116,7 @@ import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.ProjectView
 import app.concat.editor.concat
+import app.concat.editor.engine.Showing
 import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.ConcatIcon
@@ -130,6 +145,7 @@ import app.concat.editor.ui.theme.Motion
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import app.concat.editor.ui.theme.nightLights
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 /** Which of a picture's tools show: a page of them each. */
@@ -337,6 +353,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             "transform", "curve" -> Panel.Transform
             else -> null
         }
+        if (startTool == "before") model.show(Showing.NoEffects)
         if (library != null) model.selectAtPlayhead(mainTrackId)
         if (wanted == null || view == null) return@LaunchedEffect
         model.selectAtPlayhead(mainTrackId)
@@ -355,7 +372,26 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     BoxWithConstraints(Modifier.fillMaxSize().nightLights().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
         val total = maxHeight - foot
         val imeVisible = WindowInsets.isImeVisible
-        val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * Dimens.PREVIEW_SHARE
+        // The size a finger gave the preview. Anything open under it needs the room of the usual size.
+        var share by remember { mutableFloatStateOf(AppSettings.previewShare / 1000f) }
+        var resizing by remember { mutableStateOf(false) }
+        val largest = if (panel != null || library != null) Dimens.PREVIEW_SHARE else LARGEST_PREVIEW
+        val shareShown = minOf(share, largest)
+        val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * shareShown
+        val totalPx = with(LocalDensity.current) { total.toPx() }.coerceAtLeast(1f)
+        val shown by rememberUpdatedState(shareShown)
+        val sizing = Modifier.draggable(
+            rememberDraggableState { delta -> share = (share + delta / totalPx).coerceIn(SMALLEST_PREVIEW, largest) },
+            Orientation.Vertical,
+            onDragStarted = {
+                share = shown
+                resizing = true
+            },
+            onDragStopped = {
+                resizing = false
+                AppSettings.previewShare = (share * 1000).roundToInt()
+            },
+        )
         Column(Modifier.fillMaxSize()) {
             TopBar(
                 name = view?.name ?: "",
@@ -376,30 +412,38 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     val roomW = maxWidth - 24.dp
                     val roomH = maxHeight
                     val (w, h) = if (roomW / roomH > aspect) Pair(roomH * aspect, roomH) else Pair(roomW, roomW / aspect)
+                    // While the size is under a finger the picture keeps its pixels and is
+                    // stretched: new ones for every step would stop it each time.
+                    val pixels = with(LocalDensity.current) { IntSize(w.roundToPx(), h.roundToPx()) }
+                    var settled by remember { mutableStateOf(pixels) }
+                    if (!resizing) settled = pixels
                     Box(Modifier.size(w, h).background(Color.Black)) {
-                        PreviewSurface(model, Modifier.fillMaxSize())
+                        PreviewSurface(model, settled, Modifier.fillMaxSize())
                         if (ui.previewSlower) SlowerPreviewNote(Modifier.align(Alignment.BottomCenter))
-                        PreviewOverlay(
-                            view = view,
-                            position = ui.position,
-                            selected = if (inlineEdit != null) null else ui.selected,
-                            mainTrackId = mainTrackId,
-                            bounds = ui.bounds,
-                            onSelect = {
-                                model.select(it)
-                                if (it != null) menu = Menu.Root
-                            },
-                            onCommit = model::place,
-                            onAnchor = model::setAnchor,
-                            anchoring = anchoring,
-                            onEditText = {
-                                model.pause()
-                                inlineEdit = it
-                            },
-                        )
-                        if (ringing) {
-                            view.clip(ui.selected)?.takeIf { it.isPicture() && ui.position >= it.start && ui.position < it.end && it.videoEffects.any { fx -> fx.id == HEAD_BUMP } }?.let { clip ->
-                                HeadOverlay(view, clip, ui.position, onPlace = { place -> bridge.placeHead(model, clip, place, headAsk) })
+                        AtPlayhead(model) { at ->
+                            PreviewOverlay(
+                                view = view,
+                                position = at,
+                                selected = if (inlineEdit != null) null else ui.selected,
+                                mainTrackId = mainTrackId,
+                                bounds = ui.bounds,
+                                onSelect = {
+                                    model.select(it)
+                                    if (it != null) menu = Menu.Root
+                                },
+                                onCommit = model::place,
+                                onAnchor = model::setAnchor,
+                                anchoring = anchoring,
+                                onEditText = {
+                                    model.pause()
+                                    inlineEdit = it
+                                },
+                            )
+                        }
+                        val head = view.clip(ui.selected)?.takeIf { ringing && it.isPicture() && it.videoEffects.any { fx -> fx.id == HEAD_BUMP } }
+                        if (head != null) {
+                            AtPlayhead(model) { at ->
+                                if (at >= head.start && at < head.end) HeadOverlay(view, head, at, onPlace = { place -> bridge.placeHead(model, head, place, headAsk) })
                             }
                         }
                         inlineEdit?.let { id ->
@@ -416,28 +460,47 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             }
                         }
                     }
+                    if (inlineEdit == null) {
+                        ShowingNote(ui.showing, ui.before, { model.show(Showing.Everything) }, Modifier.align(Alignment.BottomStart).padding(horizontal = Dimens.float))
+                        if (view.hasEffects() && ui.showing != Showing.NoEffects) {
+                            BeforeButton(ui.before, model::showBefore, Modifier.align(Alignment.BottomEnd).padding(horizontal = Dimens.float))
+                        }
+                    }
                 }
             }
 
+            // The keyframe under the playhead: worked out as it moves, shown again only when it changes.
+            val keyframe by remember(model, selected, view?.fps) {
+                derivedStateOf {
+                    selected?.takeIf { it.placeable }?.let { clip ->
+                        val at = ((model.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
+                        clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
+                    }
+                }
+            }
+            if (!fullscreen) SizeHandle(onReset = {
+                share = Dimens.PREVIEW_SHARE
+                AppSettings.previewShare = (share * 1000).roundToInt()
+            }, modifier = sizing)
             Transport(
-                position = ui.position,
+                model = model,
                 duration = view?.duration ?: 0.0,
                 playing = ui.playing,
                 canUndo = view?.canUndo == true,
                 canRedo = view?.canRedo == true,
-                keyframe = selected?.takeIf { it.placeable }?.let { clip ->
-                    val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
-                    clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
-                },
+                keyframe = keyframe,
                 fullscreen = fullscreen,
                 quality = ui.quality,
                 onQuality = model::setQuality,
+                showing = ui.showing,
+                onShow = model::show,
                 onPlay = model::togglePlay,
                 onUndo = model::undo,
                 onRedo = model::redo,
                 onKeyframe = model::toggleKeyframe,
                 onFullscreen = { fullscreen = !fullscreen },
                 onDelete = if (selected == null) null else model::delete,
+                modifier = if (fullscreen) Modifier else sizing,
             )
 
             if (!fullscreen) {
@@ -449,11 +512,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     val under = foot + if (imeVisible) Dimens.float else Dimens.float * 2 + dock
                     val room = maxHeight - under
                     if (view != null) {
-                        Timeline(
+                        AtPlayhead(model) { at -> Timeline(
                             view = view,
                             projectPath = path,
                             media = application.concat.media,
-                            position = ui.position,
+                            position = at,
                             selected = ui.selected,
                             onScrub = model::scrubTo,
                             onSelect = {
@@ -476,13 +539,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             cover = coverImage,
                             modifier = Modifier.backdropSource(backdrop),
                             foot = under,
-                        )
+                        ) }
                     }
                     PanelSlot(visible = panel != null, backdrop = backdrop, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = Dimens.float).padding(bottom = under).consumeWindowInsets(WindowInsets.safeDrawing)) {
                         Box(Modifier.fillMaxWidth().heightIn(max = room)) {
                             val close = { panel = null }
                             when (shownPanel) {
-                                Panel.Transform -> selected?.let { TransformPanel(it, ui.position, model, anchoring, { on -> anchoring = on }, close, curving = startTool == "curve") }
+                                Panel.Transform -> selected?.let { clip -> AtPlayhead(model) { at -> TransformPanel(clip, at, model, anchoring, { on -> anchoring = on }, close, curving = startTool == "curve") } }
                                 Panel.Speed -> selected?.let { SpeedPanel(it, model::setSpeed, model::setSpeedCurve, close) }
                                 Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
                                 Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, { name -> model.setLook(R.string.clipInspector_blend, org.json.JSONObject().put("blend", name)) }, close) }
@@ -628,6 +691,78 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
 }
 
+/**
+ * What shows the playhead, in a place of its own: [content] is drawn again
+ * as it moves, and what is around it is not.
+ */
+@Composable
+internal fun AtPlayhead(model: EditorViewModel, content: @Composable (Double) -> Unit) {
+    content(model.position)
+}
+
+/** How much of the editor's height a finger may give the preview: the timeline keeps a lane or two under the tools. */
+private const val SMALLEST_PREVIEW = 0.22f
+private const val LARGEST_PREVIEW = 0.58f
+
+/** The bar between the preview and the timeline that is pulled to share the height out; two taps give it back as it was. */
+@Composable
+private fun SizeHandle(onReset: () -> Unit, modifier: Modifier) {
+    val reset by rememberUpdatedState(onReset)
+    val label = stringResource(R.string.phonePreview_size)
+    Box(
+        modifier.fillMaxWidth().height(14.dp).pointerInput(Unit) { detectTapGestures(onDoubleTap = { reset() }) }.semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(ConcatColors.fgDim)) }
+}
+
+private fun Showing.label(): Int = when (this) {
+    Showing.Everything -> R.string.phonePreview_all
+    Showing.NoBlur -> R.string.phonePreview_noBlur
+    Showing.NoEffects -> R.string.phonePreview_noEffects
+}
+
+/** Whether "before" would look any different. */
+private fun ProjectView.hasEffects(): Boolean = clips.any { it.kind == ClipKind.Transition || it.kind == ClipKind.Layer || it.videoEffects.isNotEmpty() }
+
+/** Says that the preview leaves something out, so nobody looks for a lost effect; a tap brings it back. */
+@Composable
+private fun ShowingNote(showing: Showing, before: Boolean, onReset: () -> Unit, modifier: Modifier) {
+    if (showing == Showing.Everything && !before) return
+    Box(
+        modifier.height(32.dp).glass(CircleShape, Glasses.thick).clickable(enabled = !before, onClickLabel = stringResource(R.string.phonePreview_all), onClick = onReset).padding(horizontal = Spacing.md),
+        contentAlignment = Alignment.Center,
+    ) { Text(stringResource(if (before) R.string.phonePreview_before else showing.label()), style = ConcatType.label, color = ConcatColors.fg, maxLines = 1) }
+}
+
+/** Held, it shows the picture without its effects: before and after. */
+@Composable
+private fun BeforeButton(held: Boolean, onHold: (Boolean) -> Unit, modifier: Modifier) {
+    val hold by rememberUpdatedState(onHold)
+    val haptics = LocalHapticFeedback.current
+    val label = stringResource(R.string.phonePreview_holdBefore)
+    // Taken away under the finger, it lets go too.
+    DisposableEffect(Unit) { onDispose { hold(false) } }
+    Box(
+        modifier.size(44.dp).glass(CircleShape, Glasses.thick)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    hold(true)
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        hold(false)
+                    }
+                })
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+            },
+        contentAlignment = Alignment.Center,
+    ) { ConcatIcon(if (held) ConcatIcons.EyeOff else ConcatIcons.Eye, tint = if (held) ConcatColors.accent else ConcatColors.fg, size = 20.dp) }
+}
+
 /** Where a tool's panel rises from behind the toolbar, and sinks back. */
 @Composable
 private fun PanelSlot(visible: Boolean, backdrop: Backdrop, modifier: Modifier, content: @Composable () -> Unit) {
@@ -683,7 +818,7 @@ private fun TopBar(
 
 @Composable
 private fun Transport(
-    position: Double,
+    model: EditorViewModel,
     duration: Double,
     playing: Boolean,
     canUndo: Boolean,
@@ -692,6 +827,8 @@ private fun Transport(
     fullscreen: Boolean,
     quality: Int,
     onQuality: (Int) -> Unit,
+    showing: Showing,
+    onShow: (Showing) -> Unit,
     onPlay: () -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
@@ -699,22 +836,25 @@ private fun Transport(
     onFullscreen: () -> Unit,
     /** Takes the chosen clip away; none while nothing is chosen. */
     onDelete: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     // A narrow phone has no room for the length beside four buttons.
     val tight = keyframe != null && LocalConfiguration.current.screenWidthDp < 390
     Row(
-        Modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Dimens.float, vertical = Spacing.xs).glass(CircleShape).padding(start = Spacing.lg, end = 6.dp),
+        modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Dimens.float, vertical = Spacing.xs).glass(CircleShape).padding(start = Spacing.lg, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = ConcatColors.fg)) { append(shortTimecode(position)) }
-                if (!tight) withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
-            },
-            style = ConcatType.timecode,
-            maxLines = 1,
-        )
-        Box(Modifier.weight(1f).padding(horizontal = 6.dp)) { QualityPicker(quality, onQuality, fullscreen, onFullscreen) }
+        AtPlayhead(model) { at ->
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = ConcatColors.fg)) { append(shortTimecode(at)) }
+                    if (!tight) withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
+                },
+                style = ConcatType.timecode,
+                maxLines = 1,
+            )
+        }
+        Box(Modifier.weight(1f).padding(horizontal = 6.dp)) { QualityPicker(quality, onQuality, showing, onShow, fullscreen, onFullscreen) }
         PlayButton(playing, enabled = duration > 0, onPlay)
         // As wide as its buttons: with the key's there are four, more than half the row would hold.
         Row(Modifier.padding(start = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -747,9 +887,12 @@ private fun PlayButton(playing: Boolean, enabled: Boolean, onPlay: () -> Unit) {
     ) { ConcatIcon(if (playing) ConcatIcons.Pause else ConcatIcons.Play, tint = ConcatColors.page, size = 20.dp, label = label) }
 }
 
-/** The preview's size, as After Effects names it: a smaller one plays heavy effects smoothly. */
+/**
+ * The preview's size, as After Effects names it, and what of the edit it
+ * draws: a smaller one, or one without blur, plays heavy effects smoothly.
+ */
 @Composable
-private fun QualityPicker(quality: Int, onPick: (Int) -> Unit, fullscreen: Boolean, onFullscreen: () -> Unit) {
+private fun QualityPicker(quality: Int, onPick: (Int) -> Unit, showing: Showing, onShow: (Showing) -> Unit, fullscreen: Boolean, onFullscreen: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val shape = CircleShape
     Box {
@@ -775,6 +918,18 @@ private fun QualityPicker(quality: Int, onPick: (Int) -> Unit, fullscreen: Boole
                     },
                 )
             }
+            HorizontalDivider(color = ConcatColors.line)
+            for (one in Showing.entries) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(one.label()), style = ConcatType.body, color = if (showing == one) ConcatColors.accent else ConcatColors.fg) },
+                    onClick = {
+                        open = false
+                        onShow(one)
+                    },
+                )
+            }
+            Text(stringResource(R.string.phonePreview_exportsWhole), style = ConcatType.caption, color = ConcatColors.fgDim, modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs))
+            HorizontalDivider(color = ConcatColors.line)
             DropdownMenuItem(
                 text = { Text(stringResource(if (fullscreen) R.string.phoneEditor_leaveFullScreen else R.string.phoneEditor_fullScreen), style = ConcatType.body, color = if (fullscreen) ConcatColors.accent else ConcatColors.fg) },
                 onClick = {
@@ -1064,12 +1219,12 @@ private fun SlowerPreviewNote(modifier: Modifier) {
 
 /** The engine's picture: a SurfaceView it draws on, attached and detached with the surface's life. */
 @Composable
-private fun PreviewSurface(model: EditorViewModel, modifier: Modifier) {
+private fun PreviewSurface(model: EditorViewModel, pixels: IntSize, modifier: Modifier) {
     // Before Android 12 a SurfaceView makes its hole in the window by
     // clearing the whole clip it is drawn under, and Compose does not clip a
     // view to its own bounds: the hole took in the top bar, which then took
     // taps while showing nothing (#924). Clipped, the hole is the preview's.
-    AndroidExternalSurface(modifier = modifier.clipToBounds()) {
+    AndroidExternalSurface(modifier = modifier.clipToBounds(), surfaceSize = pixels) {
         onSurface { surface, width, height ->
             model.surfaceChanged(surface, width, height)
             surface.onChanged { w, h -> model.surfaceChanged(this, w, h) }
