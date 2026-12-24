@@ -129,7 +129,7 @@ object Smoke {
      * takes the app down with it. The script takes a picture at each line.
      */
     private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "before", "trygreen", "tryhalf", "tryagain", "editor")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "before", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")

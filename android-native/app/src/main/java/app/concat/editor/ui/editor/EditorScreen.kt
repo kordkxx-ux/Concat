@@ -216,7 +216,6 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "catalogue",
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
     )
-    if (startTool?.startsWith("try") == true) model.mode = startTool.removePrefix("try")
     val ui by model.ui.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(Menu.Root) }
