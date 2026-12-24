@@ -405,6 +405,7 @@ fn link(effect: &Effect, share: &impl Fn(Tick) -> f64) -> wire::AppliedFilter {
             .filter(|(_, param)| param.is_keyed())
             .map(|(name, param)| (name.clone(), keys(&param.keys, share)))
             .collect(),
+        mask: effect.mask.map(|mask| mask.to_string()),
     }
 }
 

@@ -4997,6 +4997,53 @@ mod tests {
             let left = middle(&mut api, &path, t, true).map_or(0, |found| found.2);
             assert!(left < 30, "{left} still magenta at {t}");
         }
+
+        // A chain sent back whole keeps it there: with one laid before it,
+        // moved, or left alone, and also from a caller that says no masks.
+        let film: ItemId = film.parse().expect("an id");
+        let sent = |api: &mut Api, links: serde_json::Value| -> Vec<(String, bool)> {
+            let command = json!({ "op": "updateClip", "clipId": film.to_string(), "patch": { "videoEffects": links } });
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+                gesture: None,
+            }));
+            let document = doc(api, &path);
+            let item = document.items.get(film).expect("there");
+            item.effects
+                .iter()
+                .filter_map(dm::Entry::known)
+                .map(|effect| (effect.package.clone(), effect.mask.is_some()))
+                .collect()
+        };
+        let pixels = |masked: bool| ("concat.pixelate".to_owned(), masked);
+        let glow = ("concat.glow".to_owned(), false);
+        let unsaid = json!({ "id": "concat.pixelate", "params": { "size": 32 } });
+        assert_eq!(
+            sent(&mut api, json!([unsaid, { "id": "concat.glow" }])),
+            [pixels(true), glow.clone()]
+        );
+        let document = doc(&api, &path);
+        let mask = document
+            .items
+            .get(film)
+            .and_then(|item| item.effects.iter().find_map(dm::Entry::known)?.mask)
+            .expect("a mask")
+            .to_string();
+        let said = json!({ "id": "concat.pixelate", "mask": mask });
+        assert_eq!(
+            sent(&mut api, json!([{ "id": "concat.glow" }, said, unsaid])),
+            [glow, pixels(true), pixels(false)]
+        );
+        assert_eq!(sent(&mut api, json!([said])), [pixels(true)]);
+        // One of a mask this clip has not is better missing than everywhere.
+        assert!(
+            sent(
+                &mut api,
+                json!([{ "id": "concat.pixelate", "mask": "mk9999" }])
+            )
+            .is_empty()
+        );
     }
 
     /// What cannot be followed or attached is refused in words, and a

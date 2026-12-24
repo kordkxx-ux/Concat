@@ -33,6 +33,7 @@ val MAIN_TOOLS: List<MainTool> = listOf(
     MainTool("stickers", ConcatIcons.Sticker, R.string.mediaPane_stickers),
     MainTool("filters", ConcatIcons.Filter, R.string.mediaPane_filters),
     MainTool("hits", ConcatIcons.Curves, R.string.phoneHits_title),
+    MainTool("track", ConcatIcons.Pointer, R.string.phoneTrack_title),
     MainTool("reframe", ConcatIcons.Frame, R.string.phoneReframe_title),
     MainTool("stabilize", ConcatIcons.Hand, R.string.clipInspector_stabilize),
     MainTool("aspect", ConcatIcons.Fit, R.string.phoneEditor_aspect),
