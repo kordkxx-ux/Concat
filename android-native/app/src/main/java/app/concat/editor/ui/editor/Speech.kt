@@ -4,8 +4,6 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
-import app.concat.editor.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,31 +16,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.concat.editor.R
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.ui.Palette
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.Button
+import app.concat.editor.ui.glass.OutlinedButton
+import app.concat.editor.ui.glass.OutlinedTextField
+import app.concat.editor.ui.glass.Slider
 import app.concat.editor.ui.theme.ConcatColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -142,7 +139,6 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpeechSheet(speech: SpeechViewModel, editor: EditorViewModel, onDismiss: () -> Unit) {
     val ui by speech.ui.collectAsStateWithLifecycle()

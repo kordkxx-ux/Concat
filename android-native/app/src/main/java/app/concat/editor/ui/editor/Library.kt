@@ -45,12 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.BuildConfig
@@ -61,12 +61,19 @@ import app.concat.editor.api.PackageInfo
 import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
+import app.concat.editor.ui.components.DoneButton
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.PanelLabel
+import app.concat.editor.ui.glass.GlassTabs
+import app.concat.editor.ui.glass.Glasses
+import app.concat.editor.ui.glass.backdropSource
+import app.concat.editor.ui.glass.glass
+import app.concat.editor.ui.glass.rememberBackdrop
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
+import app.concat.editor.ui.theme.Dimens
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import org.json.JSONArray
@@ -196,6 +203,8 @@ fun LibraryScreen(
     beats: BeatsViewModel,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** What the system takes of the screen's foot: the pictures go under it, the pages' names stay above. */
+    foot: Dp = 0.dp,
 ) {
     val library = Library.of(LocalContext.current)
     val state by catalogue.ui.collectAsStateWithLifecycle()
@@ -230,34 +239,33 @@ fun LibraryScreen(
         last = links.last().optString("id")
     }
 
-    Column(
+    val backdrop = rememberBackdrop()
+    val sounding = clip?.kind == ClipKind.Audio || clip?.kind == ClipKind.Video
+    // What was just put on, with its strength under the thumb.
+    val index = clip?.videoEffects?.indexOfLast { it.id == last } ?: -1
+    val link = clip?.videoEffects?.getOrNull(index)
+    val pkg = link?.let { catalogue.find(it.id) }
+    val fresh = clip != null && link != null && pkg != null && clip.kind != ClipKind.Transition && (tab != LibraryTab.Layer || query.isNotBlank())
+    // The glass at the foot: the pages, and the fresh effect's knob over them.
+    val under = foot + Dimens.float + (if (query.isBlank()) PAGES + Dimens.float else 0.dp) + (if (fresh) FRESH + Dimens.float else 0.dp)
+
+    Box(
         modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl))
-            .background(Brush.verticalGradient(listOf(ConcatColors.launchRaised, ConcatColors.page)))
-            .border(1.dp, Brush.verticalGradient(listOf(ConcatColors.lineStrong, Color.Transparent)), RoundedCornerShape(topStart = Radii.xl, topEnd = Radii.xl))
+            .glass(RoundedCornerShape(topStart = Radii.glass, topEnd = Radii.glass), Glasses.thick)
             .clickable(remember { MutableInteractionSource() }, indication = null) {},
     ) {
-        Row(Modifier.fillMaxWidth().padding(start = Spacing.md, end = Spacing.xs, top = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().backdropSource(backdrop)) {
+        Row(Modifier.fillMaxWidth().padding(start = Dimens.float, end = Dimens.float, top = Dimens.float), verticalAlignment = Alignment.CenterVertically) {
             LibrarySearch(query, { query = it }, Modifier.weight(1f))
             IconAction(
                 if (ui.playing) ConcatIcons.Pause else ConcatIcons.Play,
                 stringResource(if (ui.playing) R.string.previewPane_pause else R.string.previewPane_play), editor::togglePlay,
             )
             IconAction(ConcatIcons.Undo, stringResource(R.string.studio_undo), editor::undo, enabled = ui.view?.canUndo == true, size = 20.dp)
-            IconAction(ConcatIcons.Check, stringResource(R.string.phoneCommon_done), onClose, tint = ConcatColors.accent)
-        }
-        val sounding = clip?.kind == ClipKind.Audio || clip?.kind == ClipKind.Video
-        if (query.isBlank()) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.sm)) {
-                for (page in LibraryTab.entries) {
-                    if (page == LibraryTab.Sound && !sounding) continue
-                    val count = if (page == LibraryTab.Layer) (clip?.videoEffects?.size ?: 0) + (clip?.filters?.size ?: 0) else 0
-                    PageTab(stringResource(page.title) + if (count > 0) " $count" else "", tab == page) { tab = page }
-                }
-            }
+            DoneButton(onClose)
         }
         if (query.isBlank() && tab == LibraryTab.Layer) {
-            LayerStack(clip, catalogue, editor, beats, library, opened, Modifier.weight(1f))
+            LayerStack(clip, catalogue, editor, beats, library, opened, Modifier.weight(1f), foot = under)
             return@Column
         } else {
             val entries = remember(state.packages, library.own, tab, query, library.hearts, library.recent, category) {
@@ -314,7 +322,7 @@ fun LibraryScreen(
                 columns = GridCells.Fixed(if (AppSettings.largeCards) 3 else 4),
                 state = grid,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.xs),
+                contentPadding = PaddingValues(start = Spacing.md, end = Spacing.md, top = Spacing.xs, bottom = under),
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
@@ -349,49 +357,56 @@ fun LibraryScreen(
                     }
                 }
             }
-
-            // What was just put on, with its strength under the thumb.
-            val index = clip?.videoEffects?.indexOfLast { it.id == last } ?: -1
-            val link = clip?.videoEffects?.getOrNull(index)
-            val pkg = link?.let { catalogue.find(it.id) }
-            if (clip != null && link != null && pkg != null && clip.kind != ClipKind.Transition) {
-                Column(Modifier.fillMaxWidth().background(ConcatColors.launchRaised).padding(horizontal = Spacing.md, vertical = Spacing.xs)) {
-                    val knob = pkg.params.firstOrNull { it.key == pkg.intensity } ?: pkg.params.firstOrNull { it.type == "float" }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(pkg.name, style = ConcatType.label, color = ConcatColors.fg, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        GhostButton(stringResource(R.string.common_adjust), {
-                            opened = link.id
-                            query = ""
-                            tab = LibraryTab.Layer
-                        }, icon = ConcatIcons.Sliders, height = 30.dp)
-                        IconAction(ConcatIcons.Trash, stringResource(R.string.common_remove), {
-                            editor.removeLink(clip.id, "videoEffects", index)
-                            last = null
-                        }, size = 18.dp, box = 34.dp)
-                    }
-                    if (knob != null) KnobRow(clip, "videoEffects", index, link, knob, editor, ui.position, compact = true, onPulse = null)
+        }
+    }
+    Column(
+        Modifier.align(Alignment.BottomCenter).padding(horizontal = Dimens.float).padding(bottom = foot + Dimens.float),
+        verticalArrangement = Arrangement.spacedBy(Dimens.float),
+    ) {
+        if (fresh && clip != null && link != null && pkg != null) {
+            Column(
+                Modifier.fillMaxWidth().height(FRESH).glass(RoundedCornerShape(Radii.xl), Glasses.thick, backdrop).padding(start = Spacing.lg, end = Spacing.sm),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                val knob = pkg.params.firstOrNull { it.key == pkg.intensity } ?: pkg.params.firstOrNull { it.type == "float" }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(pkg.name, style = ConcatType.heading, color = ConcatColors.fg, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    GhostButton(stringResource(R.string.common_adjust), {
+                        opened = link.id
+                        query = ""
+                        tab = LibraryTab.Layer
+                    }, icon = ConcatIcons.Sliders, height = 32.dp)
+                    IconAction(ConcatIcons.Trash, stringResource(R.string.common_remove), {
+                        editor.removeLink(clip.id, "videoEffects", index)
+                        last = null
+                    }, size = 18.dp, box = 36.dp)
                 }
+                if (knob != null) KnobRow(clip, "videoEffects", index, link, knob, editor, ui.position, compact = true, onPulse = null)
+            }
+        }
+        if (query.isBlank()) {
+            val pages = LibraryTab.entries.filter { it != LibraryTab.Sound || sounding }
+            val laid = (clip?.videoEffects?.size ?: 0) + (clip?.filters?.size ?: 0)
+            Box(Modifier.fillMaxWidth().height(PAGES).glass(CircleShape, over = backdrop), contentAlignment = Alignment.Center) {
+                GlassTabs(
+                    pages.map { stringResource(it.title) + if (it == LibraryTab.Layer && laid > 0) " $laid" else "" },
+                    pages.indexOf(tab).coerceAtLeast(0), { tab = pages[it] },
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp).clip(CircleShape), height = PAGES - 12.dp,
+                )
             }
         }
     }
-}
-
-@Composable
-private fun PageTab(text: String, on: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier.clip(RoundedCornerShape(Radii.sm)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(text, style = ConcatType.heading, color = if (on) ConcatColors.fgHot else ConcatColors.fgDim, maxLines = 1)
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.width(22.dp).height(3.dp).clip(CircleShape).background(if (on) ConcatColors.accent else Color.Transparent))
     }
 }
+
+/** The pages' names at the foot, and the knob of what was just put on. */
+private val PAGES = 54.dp
+private val FRESH = 92.dp
 
 @Composable
 private fun TargetChip(text: String, on: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.height(26.dp).clip(CircleShape).background(if (on) ConcatColors.accent else ConcatColors.well)
+        Modifier.height(28.dp).clip(CircleShape).background(if (on) ConcatColors.accent else ConcatColors.launchField)
             .clickable(onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = ConcatType.caption, color = if (on) ConcatColors.onAccent else ConcatColors.fgMuted, maxLines = 1) }
@@ -408,14 +423,14 @@ private fun LibrarySearch(query: String, onChange: (String) -> Unit, modifier: M
         modifier = modifier,
         decorationBox = { field ->
             Row(
-                Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(19.dp)).background(ConcatColors.well)
-                    .border(1.dp, ConcatColors.line, RoundedCornerShape(19.dp)).padding(horizontal = Spacing.md),
+                Modifier.fillMaxWidth().height(42.dp).clip(CircleShape).background(ConcatColors.well)
+                    .border(1.dp, ConcatColors.line, CircleShape).padding(horizontal = Spacing.md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ConcatIcon(ConcatIcons.Search, tint = ConcatColors.fgDim, size = 16.dp)
                 Spacer(Modifier.width(Spacing.sm))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(R.string.phoneLibrary_search), style = ConcatType.body, color = ConcatColors.fgDim, maxLines = 1)
+                    if (query.isEmpty()) Text(stringResource(R.string.phoneLibrary_search), style = ConcatType.body, color = ConcatColors.fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     field()
                 }
                 if (query.isNotEmpty()) {
@@ -432,7 +447,7 @@ private fun LibrarySearch(query: String, onChange: (String) -> Unit, modifier: M
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryTile(card: String, name: String, picked: Boolean, heart: Boolean, kind: String?, onHeart: () -> Unit, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(Radii.md)
+    val shape = RoundedCornerShape(Radii.lg)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)

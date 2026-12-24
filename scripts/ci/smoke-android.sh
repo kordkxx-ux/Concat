@@ -147,6 +147,18 @@ fail() {
   exit 1
 }
 
+# What every thread of a hung app is at, from the runtime itself: a log that
+# just stops says nothing of why. Only where the image lets adb be root.
+threads() {
+  [ -n "$running" ] || return 0
+  limit 30 adb root > /dev/null 2>&1 || return 0
+  limit 30 adb wait-for-device || return 0
+  local pid
+  for pid in $running; do adb shell kill -3 "$pid" < /dev/null > /dev/null 2>&1 || true; done
+  sleep 5
+  adb shell 'cat /data/anr/trace_*' < /dev/null > "$out/threads.txt" 2>/dev/null || true
+}
+
 # A time limit without coreutils, so this runs on a Mac too: perl's alarm,
 # which the exec keeps. A command that overstays it dies of SIGALRM, 142.
 limit() {
@@ -397,7 +409,10 @@ say "the outcome"
 collect
 cat "$out/focus.txt" || true
 if [ -n "$export_clip" ]; then
-  [ -n "$seen_ready" ] || fail "the export did not finish within ${wait_secs}s"
+  if [ -z "$seen_ready" ]; then
+    threads
+    fail "the export did not finish within ${wait_secs}s"
+  fi
   # What OverFlow's own jobs came to on this phone, where a build's page
   # shows it.
   while IFS= read -r line; do note "${line#*smoke: note: }"; done \

@@ -3,9 +3,6 @@
 
 package app.concat.editor.ui
 
-import androidx.compose.foundation.background
-import app.concat.editor.R
-import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,9 +11,12 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import app.concat.editor.R
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Spacing
+import app.concat.editor.ui.theme.nightLights
 
 /**
  * What a release build shows when its engine will not start: the reason,
@@ -27,7 +27,7 @@ fun EngineFailedScreen(failure: Throwable) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(ConcatColors.page)
+            .nightLights()
             .safeDrawingPadding()
             .padding(Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),

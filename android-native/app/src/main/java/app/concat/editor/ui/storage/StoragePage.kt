@@ -7,7 +7,6 @@ import android.app.Application
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,10 +49,15 @@ import app.concat.editor.storage.ProjectSize
 import app.concat.editor.storage.Spare
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.GhostButton
+import app.concat.editor.ui.glass.AlertDialog
+import app.concat.editor.ui.glass.Switch
+import app.concat.editor.ui.glass.TextButton
+import app.concat.editor.ui.glass.gloss
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Glow
+import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -226,7 +227,6 @@ fun StoragePage(model: StorageViewModel = viewModel()) {
     asking?.let { ask ->
         AlertDialog(
             onDismissRequest = { asking = null },
-            containerColor = ConcatColors.launchRaised,
             text = {
                 Text(
                     if (ask == Ask.Spare) stringResource(R.string.phoneStorage_askSpare, ui.spare.size, size(ui.spare.sumOf { it.bytes }))
@@ -246,7 +246,6 @@ fun StoragePage(model: StorageViewModel = viewModel()) {
     ui.message?.let { message ->
         AlertDialog(
             onDismissRequest = model::dismissMessage,
-            containerColor = ConcatColors.launchRaised,
             confirmButton = { TextButton(onClick = model::dismissMessage) { Text(stringResource(R.string.phoneCommon_ok)) } },
             text = { Text(message) },
         )
@@ -312,9 +311,9 @@ private fun Note(text: String) = Text(text, style = ConcatType.label, color = Co
 
 @Composable
 private fun Card(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(Radii.xl)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(ConcatColors.panel.copy(alpha = 0.86f)).border(1.dp, ConcatColors.line, shape).padding(14.dp),
+        Modifier.fillMaxWidth().clip(shape).background(ConcatColors.panel).gloss(shape, 0.2f).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         content = content,
     )

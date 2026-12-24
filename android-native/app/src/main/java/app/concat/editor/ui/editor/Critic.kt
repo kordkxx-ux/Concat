@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +30,7 @@ import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.LinearProgressIndicator
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -123,7 +123,7 @@ fun CriticPanel(critic: CriticViewModel, beats: BeatsViewModel, editor: EditorVi
     ToolPanel(stringResource(R.string.phoneCheck_title), onClose = onClose, onConfirm = onClose) {
         if (heard.listening) {
             PanelLabel(stringResource(if (heard.stage.first == "watching") R.string.phoneBeats_watching else R.string.beats_listening))
-            LinearProgressIndicator({ heard.stage.second }, Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            LinearProgressIndicator({ heard.stage.second }, Modifier.fillMaxWidth())
         }
         ui.error?.let { Text(it, style = ConcatType.label, color = ConcatColors.warn) }
         val found = ui.found

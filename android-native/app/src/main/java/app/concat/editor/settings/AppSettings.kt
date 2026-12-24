@@ -59,6 +59,9 @@ object AppSettings {
             Look.theme = COLOUR_THEMES.firstOrNull { it.id == value } ?: COLOUR_THEMES.first()
         }
 
+    /** How the glass is made, as [app.concat.editor.ui.glass.GlassChoice]'s place in the list. */
+    var glass by number("glass", 0)
+
     /** Small buzzes under the finger. */
     var haptics by flag("haptics", true)
 

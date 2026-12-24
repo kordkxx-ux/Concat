@@ -9,10 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +23,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.concat.editor.R
 import app.concat.editor.ui.components.GhostButton
+import app.concat.editor.ui.glass.AlertDialog
+import app.concat.editor.ui.glass.OutlinedTextField
+import app.concat.editor.ui.glass.TextButton
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -47,7 +47,6 @@ fun ConnectDialog(accounts: Accounts, provider: Provider, onDismiss: () -> Unit)
     val connected = provider in accounts.connected
     AlertDialog(
         onDismissRequest = { if (!trying) onDismiss() },
-        containerColor = ConcatColors.launchRaised,
         title = { Text(provider.title, style = ConcatType.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {

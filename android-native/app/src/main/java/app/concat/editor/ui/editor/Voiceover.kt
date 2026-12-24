@@ -4,8 +4,6 @@
 package app.concat.editor.ui.editor
 
 import android.Manifest
-import app.concat.editor.R
-import androidx.compose.ui.res.stringResource
 import android.app.Application
 import android.content.pm.PackageManager
 import android.media.MediaRecorder
@@ -15,6 +13,7 @@ import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,9 +44,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.concat.editor.R
 import app.concat.editor.concat
 import app.concat.editor.ui.Palette
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.Button
+import app.concat.editor.ui.glass.OutlinedButton
+import app.concat.editor.ui.glass.gloss
 import app.concat.editor.ui.theme.ConcatColors
 import java.io.File
 import kotlinx.coroutines.Job
@@ -170,7 +170,6 @@ class VoiceoverViewModel(application: Application) : AndroidViewModel(applicatio
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceoverSheet(voiceover: VoiceoverViewModel, editor: EditorViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
@@ -200,12 +199,10 @@ fun VoiceoverSheet(voiceover: VoiceoverViewModel, editor: EditorViewModel, onDis
             when (val state = ui.state) {
                 VoiceoverState.Idle -> {
                     SectionLabel(stringResource(R.string.phoneVoiceover_hint))
-                    Button(
-                        onClick = ::begin,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF375F)),
-                        modifier = Modifier.size(84.dp),
-                    ) { Text(stringResource(R.string.phoneVoiceover_rec), fontWeight = FontWeight.Bold) }
+                    Box(
+                        Modifier.size(84.dp).clip(CircleShape).background(Color(0xFFFF375F)).gloss(CircleShape, 0.6f).clickable(role = Role.Button, onClick = ::begin),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(stringResource(R.string.phoneVoiceover_rec), color = Color.White, fontWeight = FontWeight.Bold) }
                 }
                 is VoiceoverState.CountIn -> {
                     Text("${state.seconds}", fontSize = 64.sp, fontWeight = FontWeight.Bold, color = Palette.text)

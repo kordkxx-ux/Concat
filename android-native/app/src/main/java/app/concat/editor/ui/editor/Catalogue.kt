@@ -7,9 +7,9 @@ import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
-import app.concat.editor.R
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.concat.editor.R
 import app.concat.editor.api.PackageInfo
 import app.concat.editor.concat
 import java.io.File
