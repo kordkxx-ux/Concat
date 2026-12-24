@@ -119,9 +119,9 @@ use crate::keymap;
 use crate::panes::settings::installed;
 use crate::platform;
 use crate::prefs::Preferences;
-use crate::presets::{self, TextPreset};
 use crate::speed_ramp;
 use crate::ui::*;
+use concat_host::text_presets::{self as presets, TextPreset};
 
 /// The monitor's output sizes, matching the picker's rows. 4:5 and 3:4
 /// are the upright frames an Instagram post is cut to: its feed and its

@@ -14,9 +14,9 @@ use serde_json::{Map, Value, json};
 
 use crate::message::{
     API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, CodecsInfo,
-    Done, ErrorCode, Event, ExportPlan, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture,
-    Request, ShapeCard, SoundsInfo, Started, SteadyInfo, Suggestion, TargetInfo, TranscriptCut,
-    TranscriptInfo, VersionInfo, Written,
+    Done, ErrorCode, Event, ExportPlan, FontInfo, JobStatus, Landing, ModelsInfo, PackageInfo,
+    PeaksInfo, Picture, Request, ShapeCard, SoundsInfo, Started, SteadyInfo, Suggestion,
+    TargetInfo, TitlePreset, TranscriptCut, TranscriptInfo, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
@@ -126,6 +126,10 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "models.list" => of::<ModelsInfo>(generator),
         "stabilize.status" => of::<SteadyInfo>(generator),
         "sounds.list" | "sounds.keep" | "sounds.drop" => of::<SoundsInfo>(generator),
+        "fonts.list" | "fonts.import" => of::<Vec<FontInfo>>(generator),
+        "titles.presets" => of::<Vec<TitlePreset>>(generator),
+        "titles.card" => of::<Written>(generator),
+        "titles.beats" => of::<Landing>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
         "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),
         "captions.list" => of::<Vec<CaptionInfo>>(generator),

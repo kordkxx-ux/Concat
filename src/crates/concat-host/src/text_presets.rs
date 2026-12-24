@@ -3,7 +3,7 @@
 
 //! Text presets: a title's look, named, that the library's Text page
 //! offers as a card. Presets are data, never code: the built-in ones are
-//! folders under concat's text-presets/, embedded in the binary in the
+//! folders under this crate's text-presets/, embedded in the binary in the
 //! same form a user's take, and their names are their authors' own and
 //! are not translated. A folder of TOML files beside the app's settings
 //! adds more, and a preset shared between people travels as a folder with
@@ -46,11 +46,12 @@
 
 use std::path::{Path, PathBuf};
 
+pub use concat_text::{carried_families, families_in};
+
 use concat_doc::model::{Color, TextAlign, TextCase, TextRun, Title};
-use concat_host::AppDirs;
 use serde::Deserialize;
 
-use crate::doc_view;
+use crate::dirs::AppDirs;
 
 /// The id of the plain title, the Text page's first card. The window gives
 /// it the interface's words and the kept look; see `add_title`.
@@ -60,6 +61,7 @@ pub const PLAIN_TITLE: &str = "default";
 pub struct TextPreset {
     /// Stable for ever; "default" is the plain title.
     pub id: String,
+    /// What the card is called.
     pub name: String,
     /// The look, with `content` as the words the card places.
     pub style: Title,
@@ -168,7 +170,7 @@ struct PresetRun {
 
 impl PresetRun {
     fn run(self) -> TextRun {
-        let colour = |text: Option<String>| text.as_deref().and_then(doc_view::parse_hex);
+        let colour = |text: Option<String>| text.as_deref().and_then(parse_hex);
         TextRun {
             start: self.start,
             end: self.end,
@@ -205,9 +207,7 @@ impl PresetStyle {
     fn over(self, name: &str) -> Title {
         let base = Title::default();
         let colour = |text: Option<String>, fallback: Color| {
-            text.as_deref()
-                .and_then(doc_view::parse_hex)
-                .unwrap_or(fallback)
+            text.as_deref().and_then(parse_hex).unwrap_or(fallback)
         };
         let content = self.content.unwrap_or_else(|| name.to_owned());
         let runs = self
@@ -243,7 +243,7 @@ impl PresetStyle {
             stroke_width: self.stroke_width.unwrap_or(0.0).max(0.0),
             stroke_color: colour(self.stroke_color, base.stroke_color),
             shadow: self.shadow.unwrap_or(true),
-            plate: self.background.as_deref().and_then(doc_view::parse_hex),
+            plate: self.background.as_deref().and_then(parse_hex),
             plate_radius: self.background_radius.unwrap_or(base.plate_radius).max(0.0),
             plate_padding_x: self
                 .background_padding_x
@@ -260,6 +260,30 @@ impl PresetStyle {
             words: Vec::new(),
             word_looks: None,
         }
+    }
+}
+
+/// A colour written `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional.
+pub fn parse_hex(text: &str) -> Option<Color> {
+    let digits = text.trim().trim_start_matches('#');
+    let byte = |at: usize| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
+    match digits.len() {
+        3 => {
+            let nibble = |at: usize| {
+                u8::from_str_radix(digits.get(at..at + 1)?, 16)
+                    .ok()
+                    .map(|n| n * 17)
+            };
+            Some(Color::rgb(nibble(0)?, nibble(1)?, nibble(2)?))
+        }
+        6 => Some(Color::rgb(byte(0)?, byte(2)?, byte(4)?)),
+        8 => Some(Color {
+            r: byte(0)?,
+            g: byte(2)?,
+            b: byte(4)?,
+            a: byte(6)?,
+        }),
+        _ => None,
     }
 }
 
@@ -393,16 +417,29 @@ pub fn fonts_dir(dirs: &AppDirs) -> PathBuf {
     dirs.config.join("fonts")
 }
 
-/// Copies a font file into [`fonts_dir`], unless one of that name is there
-/// already, and says where it landed. None when it cannot be copied.
+/// Copies a font file into [`fonts_dir`] and says where it landed: over
+/// nothing, so another font of the same file name gets a name beside it,
+/// and one that is there already is not copied again. None when it cannot
+/// be copied.
 pub fn install_font_file(dirs: &AppDirs, source: &Path) -> Option<PathBuf> {
-    let name = source.file_name()?;
     let fonts = fonts_dir(dirs);
-    let installed = fonts.join(name);
-    if !installed.is_file() {
-        std::fs::create_dir_all(&fonts).ok()?;
-        std::fs::copy(source, &installed).ok()?;
+    let stem = source.file_stem()?.to_string_lossy().into_owned();
+    let extension = source
+        .extension()
+        .map(|extension| format!(".{}", extension.to_string_lossy()))
+        .unwrap_or_default();
+    let bytes = std::fs::read(source).ok()?;
+    let mut installed = fonts.join(source.file_name()?);
+    let mut copy = 2;
+    while installed.is_file() {
+        if std::fs::read(&installed).is_ok_and(|held| held == bytes) {
+            return Some(installed);
+        }
+        installed = fonts.join(format!("{stem}-{copy}{extension}"));
+        copy += 1;
     }
+    std::fs::create_dir_all(&fonts).ok()?;
+    std::fs::write(&installed, bytes).ok()?;
     Some(installed)
 }
 
@@ -600,5 +637,29 @@ mod tests {
             })
         );
         assert_eq!(style.case, TextCase::Upper);
+    }
+
+    /// Two fonts whose files are named alike are two fonts, and the same
+    /// one imported twice is one.
+    #[test]
+    fn an_imported_font_never_stands_for_another_of_its_name() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let dirs = AppDirs {
+            config: folder.path().join("config"),
+            data: folder.path().join("data"),
+        };
+        let put = |place: &str, bytes: &[u8]| {
+            let path = folder.path().join(place);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("made");
+            std::fs::write(&path, bytes).expect("written");
+            path
+        };
+        let one = install_font_file(&dirs, &put("a/font.ttf", b"one")).expect("installed");
+        let two = install_font_file(&dirs, &put("b/font.ttf", b"two")).expect("installed");
+        assert_ne!(one, two);
+        assert_eq!(std::fs::read(&one).expect("read"), b"one");
+        assert_eq!(std::fs::read(&two).expect("read"), b"two");
+        let again = install_font_file(&dirs, &put("c/font.ttf", b"two")).expect("installed");
+        assert_eq!(again, two);
     }
 }

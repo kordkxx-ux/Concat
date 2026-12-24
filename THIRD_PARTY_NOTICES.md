@@ -163,6 +163,19 @@ file's licence is beside it in `src/crates/concat-text/fonts/`, as
 - **Emilys Candy**: The Emilys Candy Project Authors. OFL. See `fonts/LICENSE-EmilysCandy.txt`.
 - **Mystery Quest**: The Mystery Quest Project Authors. OFL. See `fonts/LICENSE-MysteryQuest.txt`.
 - **Zen Tokyo Zoo**: The Zen Tokyo Zoo Project Authors. OFL. See `fonts/LICENSE-ZenTokyoZoo.txt`.
+- **Russo One**: Copyright (c) 2011-2012, Jovanny Lemonad (jovanny.ru), with Reserved Font Name "Russo". OFL. See `fonts/LICENSE-RussoOne.txt`.
+- **Rubik Mono One**: Copyright 2015 The Rubik Project Authors (mail@hubertfischer.com). OFL. See `fonts/LICENSE-RubikMonoOne.txt`.
+- **Fira Sans Extra Condensed**: Copyright (c) 2012-2015, The Mozilla Foundation and Telefonica S.A. OFL. See `fonts/LICENSE-FiraSansExtraCondensed.txt`.
+- **Yeseva One**: Copyright 2012 The Yeseva One Project Authors (lemonad@jovanny.ru), with Reserved Font Name "Yeseva". OFL. See `fonts/LICENSE-YesevaOne.txt`.
+- **Marck Script**: Copyright (c) 2011, Denis Masharov <denis.masharov@gmail.com> & Marck Fogel. OFL. See `fonts/LICENSE-MarckScript.txt`.
+- **Amatic SC**: Copyright 2015 The Amatic SC Project Authors (https://github.com/googlefonts/AmaticSC). OFL. See `fonts/LICENSE-AmaticSC.txt`.
+- **Press Start 2P**: Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net), with Reserved Font Name "Press Start 2P". OFL. See `fonts/LICENSE-PressStart2P.txt`.
+- **Rubik Wet Paint**: Copyright 2020 The Rubik Filtered Project Authors (https://github.com/NaN-xyz/Rubik-Filtered). OFL. See `fonts/LICENSE-RubikWetPaint.txt`.
+- **Rubik Glitch**: Copyright 2020 The Rubik Filtered Project Authors (https://github.com/NaN-xyz/Rubik-Filtered). OFL. See `fonts/LICENSE-RubikGlitch.txt`.
+- **Ruslan Display**: Copyright 2011 Oleg Snarsky, Denis Masharov, Vladimir Rabdu, with Reserved Font Name 'Ruslan', 'Ruslan Display'. OFL. See `fonts/LICENSE-RuslanDisplay.txt`.
+- **Neucha**: Copyright (c) 2008-2010 by Jovanny Lemonad (http://www.jovanny.ru). OFL. See `fonts/LICENSE-Neucha.txt`.
+- **Kelly Slab**: Copyright (c) 2011, Denis Masharov <denis.masharov@gmail.com>. OFL. See `fonts/LICENSE-KellySlab.txt`.
+- **Stalinist One**: Copyright (c) 2009-2011, Alexey Maslov, Jovanny Lemonad (lemonad@jovanny.ru), with Reserved Font Name 'Stalinist'. OFL. See `fonts/LICENSE-StalinistOne.txt`.
 
 The Noto faces in `src/crates/concat-text/fonts/` are the fallback for the
 scripts the other faces do not draw, in the interface and in titles and

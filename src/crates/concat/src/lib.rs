@@ -54,7 +54,6 @@ pub use start_watch::{window_drew, window_touched};
 mod close_gate_tests;
 mod panes;
 mod prefs;
-mod presets;
 mod smoke_export;
 mod source;
 mod speed_ramp;

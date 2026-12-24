@@ -120,6 +120,14 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         "shapes.list" -> JSONArray().apply {
             for (id in stickerIds) put(JSONObject().put("id", id).put("style", JSONObject().put("kind", id).put("fill", "#ffffff").put("width", 0.35)))
         }
+        "fonts.list", "fonts.import" -> JSONArray().apply {
+            for (family in listOf("Inter", "Russo One", "Lobster")) put(JSONObject().put("family", family).put("source", "bundled").put("covers", true))
+        }
+        "titles.presets" -> JSONArray().apply {
+            for ((name, colour) in listOf("Plain" to "#ffffff", "Racing" to "#ff375f", "Doodle" to "#ffd60a")) {
+                put(JSONObject().put("id", name).put("name", name).put("covers", true).put("style", JSONObject().put("fontFamily", "Inter").put("fontSize", 0.09).put("fontWeight", 700.0).put("color", colour)))
+            }
+        }
         "clips.bounds" -> session(request).let { session -> fakeBounds(session) }
         "models.download" -> modelsDownload(request.getString("kind"), request.getString("id"))
         "models.delete" -> JSONObject().also { setDownloaded(request.getString("id"), false) }
@@ -494,7 +502,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         sessions[request.getString("path")] ?: throw Refusal("notOpen", "${request.getString("path")} is not open")
 
     private fun Session.viewOut(createdId: String? = null): JSONObject {
-        val out = JSONObject(view.toString()).put("canUndo", undo.isNotEmpty()).put("canRedo", redo.isNotEmpty())
+        val out = JSONObject(view.toString()).put("canUndo", undo.isNotEmpty()).put("canRedo", redo.isNotEmpty()).put("undoDepth", undo.size)
         if (createdId != null) out.put("createdId", createdId)
         return out
     }
@@ -933,6 +941,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                 clip.put("keys", JSONArray().apply { kept.forEach { put(it) } })
                 null
             }
+            "addFont" -> null
             "setCaptionLook" -> {
                 val trackId = command.getString("trackId")
                 val look = command.optJSONObject("look")

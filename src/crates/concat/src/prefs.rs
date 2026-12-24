@@ -209,7 +209,7 @@ impl TitleLook {
             })
             .collect();
         Title {
-            runs: crate::presets::tidy_runs(runs, &self.content),
+            runs: concat_host::text_presets::tidy_runs(runs, &self.content),
             content: self.content.clone(),
             font_family: if self.font_family.trim().is_empty() {
                 base.font_family.clone()

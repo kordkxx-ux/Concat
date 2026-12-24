@@ -881,8 +881,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 .put("r_from", now.red).put("g_from", now.green).put("b_from", now.blue).put("spread_from", now.spread)
                 .put("r_to", wanted.red).put("g_to", wanted.green).put("b_to", wanted.blue).put("spread_to", wanted.spread)
                 .put("sat", (100.0 * wanted.colour / now.colour.coerceAtLeast(1.0)).coerceIn(40.0, 220.0))
-            apply(Commands.setChain(clip.id, "videoEffects", listOf(JSONObject().put("id", MATCH).put("params", params).put("enabled", true)) + rest))
+            apply(Commands.setChain(clip.id, "videoEffects", listOf(again(clip, MATCH, params)) + rest))
         }
+    }
+
+    /** The link [id] made anew with [params], still held to the target the one it replaces was on: without its mask it would cover the frame. */
+    private fun again(clip: Clip, id: String, params: JSONObject): JSONObject {
+        val link = JSONObject().put("id", id).put("params", params).put("enabled", true)
+        clip.videoEffects.firstOrNull { it.id == id }?.raw?.optString("mask")?.takeIf { it.isNotEmpty() }?.let { link.put("mask", it) }
+        return link
     }
 
     fun removeLink(clipId: String, field: String, index: Int) {
@@ -924,7 +931,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             if (!off) {
                 val params = JSONObject().put("amount", amount)
                 hit.with.forEach { (key, value) -> params.put(key, value) }
-                chain += JSONObject().put("id", hit.id).put("params", params).put("enabled", true)
+                chain += again(one, hit.id, params)
             }
             Commands.setChain(one.id, "videoEffects", chain)
         }
@@ -948,7 +955,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** [id] put on with [params], over one of the same kind. */
     fun addEffect(id: String, name: String, params: Map<String, Double>, everywhere: Boolean) {
         rechain(name, pictures(everywhere).map { it.id }) { clip ->
-            beforeBlur(clip.videoEffects.filter { it.id != id }.map { it.raw }, listOf(JSONObject().put("id", id).put("params", JSONObject(params)).put("enabled", true)))
+            beforeBlur(clip.videoEffects.filter { it.id != id }.map { it.raw }, listOf(again(clip, id, JSONObject(params))))
         }
     }
 
@@ -1600,28 +1607,36 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         select(clip?.id)
     }
 
-    /** A new title at the playhead, or the selected one restyled when [clipId] names it. */
-    fun saveText(clipId: String?, content: String, fontSize: Double, color: String, fontWeight: Double? = null) {
-        if (content.isBlank()) return
-        val existing = _ui.value.view?.clip(clipId)
-        val lane = existing?.let { clip -> _ui.value.view?.tracks?.firstOrNull { it.id == clip.trackId } }
-        val captions = lane?.captions
-        change(t(R.string.common_text)) {
-            if (existing != null && lane != null && captions != null) {
-                // A caption: its words are its own, its look is the lane's,
-                // and the lane's look restyles every caption on it - one edit.
-                val words = Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight)))
-                val style = Commands.textStyle("", fontSize, color, captions.optJSONObject("style"), fontWeight)
-                val look = JSONObject(captions.toString()).put("style", style)
-                apply(Commands.batch(listOf(words, Commands.setCaptionLook(lane.id, look))))
-            } else if (existing != null) {
-                apply(Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight))))
-            } else {
-                val view = apply(Commands.addTextClip(position, Commands.textStyle(content, fontSize, color, fontWeight = fontWeight)))
-                view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
-                view
-            }
+    /** The text studio on [clipId], or on a title not made yet. */
+    fun titleStudio(clipId: String?) = TitleStudio(app, this, viewModelScope, clipId)
+
+    /** Other words in a title, its look kept. */
+    fun setWords(clipId: String, words: String) {
+        val studio = titleStudio(clipId)
+        if (words.isNotBlank() && words != studio.look.words) studio.change(studio.look.saying(words))
+        studio.finish()
+    }
+
+    /** An edit made as a finger moves, in turn with every other, its reply shown. What fails is only written down: the next one says it all again. */
+    suspend fun live(body: suspend () -> ProjectView?) = edits.withLock {
+        try {
+            val view = body() ?: return@withLock
+            saveSoon()
+            withContext(Dispatchers.IO) { preview?.refresh() }
+            _ui.update { it.copy(view = view) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "a live edit failed", error)
         }
+    }
+
+    /** Undoes back to where there were [mark] steps to undo: what a panel's cross does. */
+    fun takeBack(mark: Int) = change(t(R.string.studio_undo)) {
+        // Asked for again: an edit may have landed whose reply nobody waited for.
+        var view = api.get(path)
+        while (view.undoDepth > mark && view.canUndo) view = api.undo(path)
+        view
     }
 
     // -- cover --

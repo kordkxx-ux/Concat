@@ -1,0 +1,11 @@
+id = "overflow.drip"
+name = "Drip"
+language = "Cyrillic"
+order = 204
+
+[style]
+content = "Краска"
+fontFamily = "Rubik Wet Paint"
+fontWeight = 400
+fontSize = 0.12
+color = "#ff2d2d"

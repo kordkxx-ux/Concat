@@ -39,6 +39,7 @@ pub mod hands;
 pub mod heads;
 mod insight;
 mod job;
+mod lettering;
 pub mod message;
 mod mixtape;
 #[cfg(test)]
@@ -86,10 +87,10 @@ pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     CodecInfo, CodecsInfo, Dirs, Done, EditorView, ErrorCode, Event, ExportNote, ExportPlan,
-    ExportSpec, Fill, JobState, JobStatus, LookTool, ModelInfo, ModelsInfo, NoteCode, PackageInfo,
-    ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView, ShapeCard, SoundInfo,
-    SoundsInfo, Started, SteadyClip, SteadyInfo, Suggestion, TargetInfo, VersionInfo, VoiceItem,
-    Written,
+    ExportSpec, Fill, FontInfo, FontSource, JobState, JobStatus, Landing, LandingUnit, LookTool,
+    ModelInfo, ModelsInfo, NoteCode, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request,
+    Response, SettingsView, ShapeCard, SoundInfo, SoundsInfo, Started, SteadyClip, SteadyInfo,
+    Suggestion, TargetInfo, TitlePreset, VersionInfo, VoiceItem, Written,
 };
 pub use message::{TrackFix, TrackFound, TrackGap, TrackPoint, TrackSpace, TrackTarget};
 
@@ -574,6 +575,17 @@ impl Api {
             Request::MediaImport { path, file } => view(self.import(&path, &file)?),
             Request::CatalogueList { kind } => Ok(Reply::Packages(catalogue(kind.as_deref())?)),
             Request::TemplateList => Ok(Reply::Templates(templates::list(&self.dirs.config))),
+            Request::FontsList { text } => Ok(Reply::Fonts(self.fonts(text.as_deref()))),
+            Request::FontsImport { file } => Ok(Reply::Fonts(self.import_font(&file)?)),
+            Request::TitlesPresets { text } => {
+                Ok(Reply::TitlePresets(self.title_presets(text.as_deref())))
+            }
+            Request::TitlesCard { style, clear } => {
+                Ok(Reply::Written(self.title_card(&style, clear)?))
+            }
+            Request::TitlesBeats { path, clip_id, by } => {
+                Ok(Reply::Landing(Box::new(self.landing(&path, &clip_id, by)?)))
+            }
             Request::ShapesList => Ok(Reply::Shapes(shape_cards())),
             Request::ProjectLook { path, tool, id } => {
                 Ok(Reply::Look(self.look(&path, tool, id.as_deref())?))
@@ -2642,6 +2654,7 @@ fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
         project: document_json(&session.document()),
         can_undo: session.can_undo(),
         can_redo: session.can_redo(),
+        undo_depth: session.undo_depth(),
         settings: SettingsView {
             name: session.name().to_owned(),
             width: frame.width.get(),

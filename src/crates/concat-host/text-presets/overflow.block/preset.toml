@@ -1,0 +1,13 @@
+id = "overflow.block"
+name = "Block RU"
+language = "Cyrillic"
+order = 201
+
+[style]
+content = "Жми"
+fontFamily = "Rubik Mono One"
+fontWeight = 400
+fontSize = 0.08
+color = "#101010"
+background = "#ffd60a"
+shadow = false

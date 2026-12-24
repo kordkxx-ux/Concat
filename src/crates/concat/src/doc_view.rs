@@ -661,29 +661,7 @@ pub fn hex(color: Color) -> String {
     }
 }
 
-/// A colour written `#rgb`, `#rrggbb` or `#rrggbbaa`, the `#` optional.
-pub fn parse_hex(text: &str) -> Option<Color> {
-    let digits = text.trim().trim_start_matches('#');
-    let byte = |at: usize| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
-    match digits.len() {
-        3 => {
-            let nibble = |at: usize| {
-                u8::from_str_radix(digits.get(at..at + 1)?, 16)
-                    .ok()
-                    .map(|n| n * 17)
-            };
-            Some(Color::rgb(nibble(0)?, nibble(1)?, nibble(2)?))
-        }
-        6 => Some(Color::rgb(byte(0)?, byte(2)?, byte(4)?)),
-        8 => Some(Color {
-            r: byte(0)?,
-            g: byte(2)?,
-            b: byte(4)?,
-            a: byte(6)?,
-        }),
-        _ => None,
-    }
-}
+pub use concat_host::text_presets::parse_hex;
 
 // ── effects and masks ──
 

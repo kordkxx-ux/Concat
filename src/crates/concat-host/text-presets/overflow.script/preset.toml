@@ -1,0 +1,11 @@
+id = "overflow.script"
+name = "Script RU"
+language = "Cyrillic"
+order = 207
+
+[style]
+content = "Скучаю"
+fontFamily = "Marck Script"
+fontWeight = 400
+fontSize = 0.11
+color = "#ffffff"
