@@ -847,7 +847,12 @@ impl Studio {
         gesture: Option<&str>,
     ) -> Result<Vec<BridgeResult>, String> {
         self.flush_commit();
-        let (command, went) = hands::run(&self.host.dirs, &self.document, actions)
+        let project = self
+            .session
+            .as_ref()
+            .map(|session| std::path::PathBuf::from(session.path()))
+            .unwrap_or_default();
+        let (command, went) = hands::run(&self.host.dirs, &project, &self.document, actions)
             .map_err(|error| error.to_string())?;
         // An analysis that failed before is tried again: it was asked for.
         self.failed_analyses.clear();

@@ -75,7 +75,7 @@ object Smoke {
                     is ExportState.Done -> {
                         nod(app, path, clipId)
                         panels(path)
-                        light(app, end.file)
+                        light(app, end)
                         Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
                     }
                     is ExportState.Failed -> Log.e(TAG, "smoke: the export run failed: ${end.message}")
@@ -146,10 +146,14 @@ object Smoke {
     /**
      * The light copy of a video on a real device, made while the editor
      * shows it, and gone when it is cleared: said, never a failure of the
-     * run. The export is the video: the clip itself is too small for one.
+     * run. The export is the video: the clip itself is a few pixels wide.
      */
-    private suspend fun light(app: ConcatApplication, video: File) {
+    private suspend fun light(app: ConcatApplication, export: ExportState.Done) {
+        val video = File(app.cacheDir, "smoke-light.mp4")
         try {
+            // An export that is in the gallery is not kept in the app.
+            val from = export.published?.let { app.contentResolver.openInputStream(it) } ?: export.file.inputStream()
+            from.use { input -> video.outputStream().use { input.copyTo(it) } }
             File(app.projectsDir, "smoke-light").deleteRecursively()
             val path = app.api.createProject(app.projectsDir.absolutePath, "smoke-light", 1080, 1920, 30)
             val media = app.api.import(path, video.absolutePath).media.first()
@@ -173,6 +177,8 @@ object Smoke {
             Log.i(TAG, "smoke: note: light copies cleared: ${app.api.engine.clearCopies(path)} bytes, ${app.api.engine.copiesKept(path)} left")
         } catch (error: Exception) {
             Log.w(TAG, "smoke: note: the light copy did not work: ${error.message}")
+        } finally {
+            video.delete()
         }
     }
 

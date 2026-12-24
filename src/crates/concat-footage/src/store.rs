@@ -78,6 +78,13 @@ impl Fnv {
     }
 }
 
+/// A short name for what was asked, for facts that depend on it.
+pub(crate) fn digest(asked: &[u8]) -> String {
+    let mut hash = Fnv::new();
+    hash.eat(asked);
+    format!("{:016x}", (hash.0 >> 64) as u64 ^ hash.0 as u64)
+}
+
 /// The facts kept on this machine.
 #[derive(Clone, Debug)]
 pub struct Store {

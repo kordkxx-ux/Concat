@@ -84,6 +84,26 @@ impl CutoutJob {
     }
 }
 
+/// The correction a stabilized clip is drawn with, from its settings and
+/// its media's measured movement; `None` when it is not stabilized, or
+/// nothing it shows has been measured.
+pub fn correction_of(clip: &ExportClip) -> Option<Correction> {
+    let settings = clip.stabilize?;
+    if clip.kind != ClipKind::Video || clip.motion_dir.is_empty() {
+        return None;
+    }
+    let motion = Motion::read(Path::new(&clip.motion_dir))?;
+    // The same clamp the picture's own pacing applies; a curve's mean
+    // is its speed.
+    let speed = audio::clamp_speed(clip.speed);
+    let range = (
+        clip.source_start,
+        clip.source_start + clip.duration.max(0.0) * speed,
+    );
+    let correction = stabilize::path::correct(&motion, range, speed, &settings);
+    (!correction.is_empty()).then_some(correction)
+}
+
 /// A stabilization as the frame loop runs it: the clip's correction for
 /// every frame it shows, worked out once from the media's measured
 /// movement and the clip's settings when the timeline is built. Nothing
@@ -97,20 +117,7 @@ impl StabilizeJob {
     /// The job for a clip, or `None` when it is not stabilized or its
     /// media's movement has not been measured.
     pub(crate) fn of(clip: &ExportClip) -> Option<StabilizeJob> {
-        let settings = clip.stabilize?;
-        if clip.kind != ClipKind::Video || clip.motion_dir.is_empty() {
-            return None;
-        }
-        let motion = Motion::read(Path::new(&clip.motion_dir))?;
-        // The same clamp the picture's own pacing applies; a curve's mean
-        // is its speed.
-        let speed = audio::clamp_speed(clip.speed);
-        let range = (
-            clip.source_start,
-            clip.source_start + clip.duration.max(0.0) * speed,
-        );
-        let correction = stabilize::path::correct(&motion, range, speed, &settings);
-        (!correction.is_empty()).then_some(StabilizeJob { correction })
+        correction_of(clip).map(|correction| StabilizeJob { correction })
     }
 
     /// The correction for the frame on screen at `source_time`, as the

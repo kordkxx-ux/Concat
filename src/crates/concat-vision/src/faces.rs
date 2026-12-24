@@ -43,6 +43,9 @@ const SMALL: f32 = 0.12;
 pub struct Face {
     /// Its box, brows to chin: left, top, right, bottom.
     pub bounds: [f32; 4],
+    /// The middles of its eyes: the one to the left in a picture of
+    /// somebody upright first.
+    pub eyes: [(f32, f32); 2],
     /// The middle of its mouth.
     pub mouth: (f32, f32),
     /// The tip of its nose.
@@ -156,6 +159,7 @@ fn look(model: &mut Model, frame: &Frame, square: Square) -> Result<Vec<Face>, S
         let (right, bottom) = at(x + across / 2.0, y + down / 2.0);
         found.push(Face {
             bounds: [left, top, right, bottom],
+            eyes: [at(values[4], values[5]), at(values[6], values[7])],
             nose: at(values[8], values[9]),
             mouth: at(values[10], values[11]),
             sure,
@@ -224,6 +228,7 @@ fn one_each(mut found: Vec<Face>) -> Vec<Face> {
         };
         out.push(Face {
             bounds: std::array::from_fn(|i| mean(&|face| face.bounds[i])),
+            eyes: std::array::from_fn(|i| (mean(&|f| f.eyes[i].0), mean(&|f| f.eyes[i].1))),
             mouth: (mean(&|f| f.mouth.0), mean(&|f| f.mouth.1)),
             nose: (mean(&|f| f.nose.0), mean(&|f| f.nose.1)),
             sure: first.sure,
@@ -256,6 +261,7 @@ mod tests {
     fn face(left: f32, top: f32, side: f32, sure: f32) -> Face {
         Face {
             bounds: [left, top, left + side, top + side],
+            eyes: [(0.0, 0.0); 2],
             mouth: (left + side / 2.0, top + 0.8 * side),
             nose: (left + side / 2.0, top + 0.5 * side),
             sure,

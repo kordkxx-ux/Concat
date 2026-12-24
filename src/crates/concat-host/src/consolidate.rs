@@ -203,6 +203,8 @@ impl Consolidation {
             // Drawn from zero on the clock and the frame grid of where it
             // sits on the timeline; see `ExportRequest::effect_time_offset`.
             effect_time_offset: origin,
+            span: None,
+            fallback: false,
             resume: None,
         }
     }

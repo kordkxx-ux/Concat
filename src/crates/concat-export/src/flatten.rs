@@ -494,11 +494,21 @@ pub fn links(item: &Item, chain: &[Entry<Effect>]) -> Vec<AppliedFilter> {
     chain
         .iter()
         .filter_map(Entry::known)
-        .map(|effect| link_of(effect, |at| share_of(item, at)))
+        .map(|effect| {
+            let within = effect.mask.and_then(|id| {
+                let mut masks = item.masks.iter().filter_map(Entry::known);
+                riding(item, masks.find(|mask| mask.id == id)?)
+            });
+            AppliedFilter {
+                within,
+                ..link_of(effect, |at| share_of(item, at))
+            }
+        })
         .collect()
 }
 
-/// One effect as a link, its keys placed by `share`.
+/// One effect as a link, its keys placed by `share`; the mask it works
+/// inside is the item's to give.
 pub fn link_of(effect: &Effect, share: impl Fn(Tick) -> f64) -> AppliedFilter {
     AppliedFilter {
         id: effect.package.clone(),
@@ -524,6 +534,7 @@ pub fn link_of(effect: &Effect, share: impl Fn(Tick) -> f64) -> AppliedFilter {
                 (name.clone(), keys)
             })
             .collect(),
+        within: None,
     }
 }
 

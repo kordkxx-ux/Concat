@@ -33,6 +33,7 @@ use concat_host::templates::TemplateInfo;
 use concat_host::{AppDirs, ProjectInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The version of this contract. Bumped when a method's shape changes in a
 /// way a caller written against the previous one would misread; adding a
@@ -206,7 +207,9 @@ pub enum Request {
     /// frame loop and the mix. Returns at once with the job's name; the
     /// render runs on its own thread and reports through [`Event`]s, ending
     /// in [`Event::ExportDone`] or [`Event::ExportFailed`]. One export runs
-    /// at a time; a second is refused as [`ErrorCode::Busy`].
+    /// at a time; a second is refused as [`ErrorCode::Busy`], or with
+    /// `queue` waits for its turn. Either way it renders the edit as it is
+    /// now, whatever is changed while it waits.
     #[serde(rename = "export.run")]
     ExportRun {
         /// The project folder.
@@ -215,7 +218,47 @@ pub enum Request {
         #[serde(flatten)]
         spec: ExportSpec,
     },
-    /// Stops a running export at its next frame. The job then ends with
+    /// What [`Request::ExportRun`] would write for the same fields: the size,
+    /// the rate, the codec, the bitrate, how large the file comes to, and
+    /// what stands in the way of the target named. Nothing is written, and
+    /// `output` may be empty.
+    #[serde(rename = "export.plan")]
+    ExportPlan {
+        /// The project folder.
+        path: String,
+        /// How it would be rendered.
+        #[serde(flatten)]
+        spec: ExportSpec,
+    },
+    /// The places an export can be made for, and what each takes: the names
+    /// [`ExportSpec::target`] knows.
+    #[serde(rename = "export.targets")]
+    ExportTargets,
+    /// Which formats this machine writes at a size and rate, 1080x1920 at 30
+    /// when not said. Answers at once with what is known: where a chip has to
+    /// be asked first, which takes seconds on some phones, it is asked in the
+    /// background and `ready` is false until it has answered. Ask again then.
+    #[serde(rename = "export.codecs")]
+    ExportCodecs {
+        /// The file's width.
+        #[serde(default)]
+        width: Option<u32>,
+        /// The file's height.
+        #[serde(default)]
+        height: Option<u32>,
+        /// Frame rate numerator.
+        #[serde(default)]
+        rate_num: Option<i64>,
+        /// Frame rate denominator; 1 when absent.
+        #[serde(default)]
+        rate_den: Option<i64>,
+    },
+    /// Every export asked for in this session, oldest first: the ones that
+    /// ended lately, the one running and the ones waiting, in their order.
+    #[serde(rename = "export.list")]
+    ExportList,
+    /// Stops a running export at its next frame, or takes one that waits out
+    /// of the queue. The job then ends with
     /// [`Event::ExportFailed`] carrying [`ErrorCode::Cancelled`].
     #[serde(rename = "export.cancel")]
     ExportCancel {
@@ -334,6 +377,58 @@ pub enum Request {
         /// The job [`Started`] named.
         job: String,
     },
+    /// Listens to everything on the timeline showing, as a job:
+    /// [`Event::TranscriptProgress`] as it goes, ending in
+    /// [`Event::TranscriptDone`] or [`Event::TranscriptFailed`]. With no
+    /// `model` it finds where somebody speaks, which takes seconds and is
+    /// all that pauses need; with one it hears the words too. Nothing is
+    /// changed. What was heard is kept with each file, so only what is new
+    /// on the timeline is listened to the next time.
+    #[serde(rename = "transcript.find")]
+    TranscriptFind {
+        /// The project folder.
+        path: String,
+        /// Who listens for the words.
+        #[serde(flatten)]
+        hearing: Hearing,
+    },
+    /// Stops the listening; what was heard by then is kept.
+    #[serde(rename = "transcript.cancel")]
+    TranscriptCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// What is said on the timeline showing, as text, from what
+    /// [`Request::TranscriptFind`] has heard: every word where the edit
+    /// plays it, the pauses between them, and which words are fillers.
+    #[serde(rename = "transcript.get")]
+    TranscriptGet {
+        /// The project folder.
+        path: String,
+        /// Whose words, as `transcript.find` was asked.
+        #[serde(flatten)]
+        hearing: Hearing,
+        /// What counts as a pause.
+        #[serde(default)]
+        pause: PauseLength,
+    },
+    /// Cuts words, pauses and fillers out of the video, and closes the
+    /// timeline over them, all in one undo step. Captions lose the words
+    /// that go. Refused when an id is of a text that has changed since, and
+    /// when there is nothing to cut.
+    #[serde(rename = "transcript.cut")]
+    TranscriptCut {
+        /// The project folder.
+        path: String,
+        /// Whose words, as `transcript.get` was asked.
+        #[serde(flatten)]
+        hearing: Hearing,
+        /// What counts as a pause, as `transcript.get` was asked.
+        #[serde(default)]
+        pause: PauseLength,
+        /// What goes.
+        cut: TranscriptAsk,
+    },
     /// Hears the beats of a clip's sound as a job, ending in
     /// [`Event::BeatsDone`] or [`Event::BeatsFailed`]. Nothing is changed:
     /// [`Request::BeatsLay`] edits to them.
@@ -414,6 +509,36 @@ pub enum Request {
         /// The job.
         job: String,
     },
+    /// Follows a point or a head through a clip's picture, both ways from
+    /// `at`, as a job: [`Event::TrackProgress`] as it goes, ending in
+    /// [`Event::TrackDone`] with the track's name or [`Event::TrackFailed`].
+    /// Nothing is changed, and the track is kept with the file; the
+    /// bridge's `attach` and `attach_effect` use it.
+    #[serde(rename = "clips.track")]
+    ClipsTrack {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// What to follow.
+        target: TrackTarget,
+        /// The timeline's second it is pointed at; the clip's first moment
+        /// when left out.
+        #[serde(default)]
+        at: Option<f64>,
+        /// Where it is at other moments, by hand.
+        #[serde(default)]
+        fixes: Vec<TrackFix>,
+        /// What places are shares of, those given and those that come back.
+        #[serde(default)]
+        space: TrackSpace,
+    },
+    /// Stops a following.
+    #[serde(rename = "track.cancel")]
+    TrackCancel {
+        /// The job.
+        job: String,
+    },
     /// Edits made by name, in the timeline's seconds: what an assistant
     /// asks for. Each action is checked and tried on its own, those that
     /// can be done are done together as one step to undo, and each says how
@@ -443,6 +568,33 @@ pub enum Request {
     CutoutCancel {
         /// The job [`Started`] named.
         job: String,
+    },
+    /// Measures the shake `setClipStabilize` is to take out, as a job, so
+    /// the preview shows the clips steadied and not only the export; draw
+    /// it again once done. [`Event::StabilizeProgress`] as it goes, ending
+    /// in [`Event::StabilizeDone`] or [`Event::StabilizeFailed`]. Busy while
+    /// something is being measured: ask again after, if
+    /// [`Request::StabilizeStatus`] has a clip not measured.
+    #[serde(rename = "stabilize.prepare")]
+    StabilizePrepare {
+        /// The project folder.
+        path: String,
+        /// Measures a file the app died measuring too, which is otherwise
+        /// left alone: for when the person asks, not an app by itself.
+        #[serde(default)]
+        retry: bool,
+    },
+    /// Stops that job; what it measured is kept.
+    #[serde(rename = "stabilize.cancel")]
+    StabilizeCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// How the showing timeline's stabilized clips stand.
+    #[serde(rename = "stabilize.status")]
+    StabilizeStatus {
+        /// The project folder.
+        path: String,
     },
     /// Sets apart the voices the showing timeline's clips ask for and do
     /// not have yet, as a job: `setClipVoice` says what a clip asks for -
@@ -917,8 +1069,12 @@ pub struct ExportSpec {
     /// Frame rate denominator; the timeline's when absent.
     #[serde(default)]
     pub rate_den: Option<i64>,
-    /// "h264", "hevc" or "av1". H.264 when absent - HEVC for an HDR file,
-    /// which H.264 does not carry.
+    /// "h264", "hevc" or "av1"; "prores-4444" (a .mov) or "vp9-alpha" (a
+    /// .webm) to keep a clear canvas clear; "gif" for a looping picture with
+    /// no sound, 480 on its short side at 15 frames a second unless told
+    /// otherwise; "png" for the one frame at `from`, its alpha kept. The
+    /// last four are written only to a file with that extension. H.264 when
+    /// absent - HEVC for an HDR file, which H.264 does not carry.
     #[serde(default)]
     pub codec: Option<String>,
     /// Ten bits a channel. Eight when absent.
@@ -931,10 +1087,172 @@ pub struct ExportSpec {
     #[serde(default)]
     pub color_range: Option<String>,
     /// For an HDR timeline: written as HDR, its own HLG or PQ in ten bits
-    /// (true, the default), or tone-mapped to SDR (false). Nothing for an
-    /// SDR timeline.
+    /// (true), or tone-mapped to SDR (false). HDR when absent, where this
+    /// machine writes ten bits. Nothing for an SDR timeline.
     #[serde(default)]
     pub hdr: Option<bool>,
+    /// The average bitrate to aim for, in kbps, 100 to 200000, in place of a
+    /// quality: the file's size is then known before it is written. Not with
+    /// `crf`.
+    #[serde(default)]
+    pub bitrate_kbps: Option<u32>,
+    /// What the file is for: "tiktok", "reels" or "shorts". Settles the size
+    /// (1080 on the short side, the timeline's shape kept), the rate and the
+    /// bitrate, and standard range; a field given beside it wins. The
+    /// timeline is not cut or cropped to fit: [`Request::ExportPlan`] says
+    /// where it does not.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// Where on the timeline the file starts, in seconds; its beginning when
+    /// absent. For a PNG, the moment it shows.
+    #[serde(default)]
+    pub from: Option<f64>,
+    /// Where on the timeline the file ends, in seconds; its end when absent.
+    #[serde(default)]
+    pub to: Option<f64>,
+    /// Write H.264 where this machine cannot write the codec asked for at
+    /// this size and rate, rather than fail; [`Event::ExportDone`] says which
+    /// it was. False when absent.
+    #[serde(default)]
+    pub fallback: Option<bool>,
+    /// Wait for the exports before it rather than be refused as busy. False
+    /// when absent.
+    #[serde(default)]
+    pub queue: Option<bool>,
+}
+
+/// What an export would write: [`Request::ExportPlan`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportPlan {
+    /// The picture's width.
+    pub width: u32,
+    /// The picture's height.
+    pub height: u32,
+    /// Frame rate numerator.
+    pub rate_num: i64,
+    /// Frame rate denominator.
+    pub rate_den: i64,
+    /// The codec, by the name [`ExportSpec::codec`] takes.
+    pub codec: String,
+    /// The extension the file should have, without its dot.
+    pub container: String,
+    /// The picture's bitrate in kbps: the average asked for, or about what
+    /// the quality comes to. Absent for a GIF and a PNG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_kbps: Option<u32>,
+    /// How many frames.
+    pub frames: i64,
+    /// How long it plays, in seconds; 0 for a PNG.
+    pub duration: f64,
+    /// About how large the file comes to. Absent for a PNG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
+    /// Whether it is HDR.
+    pub hdr: bool,
+    /// What the caller should know before it is written. None of it stops
+    /// the export.
+    pub notes: Vec<ExportNote>,
+}
+
+/// One thing to know about a planned export.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportNote {
+    /// Which it is, for a program to say in its own words.
+    pub code: NoteCode,
+    /// The same in English.
+    pub message: String,
+}
+
+/// What an [`ExportNote`] is about.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteCode {
+    /// The codec asked for cannot be written here: the file is H.264.
+    CodecFallback,
+    /// The timeline is HDR and the file is not.
+    ToneMapped,
+    /// Longer than the target takes.
+    TooLong,
+    /// Shorter than the target takes.
+    TooShort,
+    /// The target takes it, but not from every account, or shows it to
+    /// fewer people.
+    LongForReach,
+    /// Larger than the target takes.
+    TooLarge,
+    /// Not the shape the target shows: it comes out with bars, or as an
+    /// ordinary video.
+    Shape,
+}
+
+/// A place to post: one of [`Request::ExportTargets`]' reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetInfo {
+    /// What [`ExportSpec::target`] calls it.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The size it shows best.
+    pub width: u32,
+    /// The size it shows best.
+    pub height: u32,
+    /// The shortest video it takes, in seconds.
+    pub min_seconds: f64,
+    /// The longest video it takes, in seconds.
+    pub max_seconds: f64,
+    /// The longest every account may post and it shows widely, in seconds.
+    pub reach_seconds: f64,
+    /// The largest file it takes, where it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+}
+
+/// [`Request::ExportCodecs`]' reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodecsInfo {
+    /// The size asked about.
+    pub width: u32,
+    /// The size asked about.
+    pub height: u32,
+    /// Whether everything below is known. Where it is not, it is being found
+    /// out, or will be once no export runs: ask again.
+    pub ready: bool,
+    /// Every format, video first.
+    pub codecs: Vec<CodecInfo>,
+}
+
+/// One format an export can be written in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodecInfo {
+    /// What [`ExportSpec::codec`] calls it.
+    pub codec: String,
+    /// Its name on a label.
+    pub label: String,
+    /// The extension of a file in it, without its dot.
+    pub container: String,
+    /// Whether this machine writes it at that size and rate; absent until
+    /// known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported: Option<bool>,
+    /// Whether a chip writes it rather than the processor; absent until
+    /// known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardware: Option<bool>,
+    /// Whether it keeps a clear canvas clear.
+    pub alpha: bool,
+    /// Whether it has sound.
+    pub sound: bool,
 }
 
 /// The project as it stands after a change: the document in its file's
@@ -1001,6 +1319,10 @@ pub struct CaptionInfo {
     /// Its words as whitespace parts them, counted from zero as
     /// `captions.edit` counts them.
     pub words: Vec<CaptionWordInfo>,
+    /// The colour its keywords are drawn in, `#rrggbb[aa]`; absent when
+    /// they are drawn as its other words are.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub keyword_color: Option<String>,
     /// The clip it was heard in, which it moves, trims and splits with;
     /// absent for one placed by hand, from a script or from a file.
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -1068,6 +1390,17 @@ pub enum CaptionEditOp {
         /// A keyword.
         on: bool,
     },
+    /// The colour keywords are drawn in, on every caption, what is placed
+    /// later included. A word marked with `setKeyword` shows no difference
+    /// until its captions have one, from their style or from this.
+    SetKeywordColor {
+        /// `#rrggbb[aa]`; the caption's own when absent.
+        #[serde(default)]
+        color: Option<String>,
+        /// One caption lane; every one when absent.
+        #[serde(default)]
+        lane_id: Option<String>,
+    },
     /// `find` replaced by `with` in every caption, or those of one lane.
     Replace {
         /// What to find; not empty.
@@ -1104,6 +1437,158 @@ pub struct CaptionsEdited {
     pub replaced: usize,
 }
 
+/// Who listens for the words of the transcript requests.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hearing {
+    /// A downloaded transcriber, by its id in `models.list`; no words, only
+    /// pauses, when absent.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The language spoken, by its code ("ru"); told by ear when absent.
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+/// What counts as a pause in the transcript requests.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PauseLength {
+    /// The shortest that is cut, 0.1 to 10 seconds; 0.6 when absent.
+    #[serde(default)]
+    pub shortest: Option<f64>,
+    /// Seconds left of it beside the speech on each side, 0 to 2; 0.12 when
+    /// absent.
+    #[serde(default)]
+    pub keep: Option<f64>,
+}
+
+/// What [`Request::TranscriptCut`] takes out: any of these together.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptAsk {
+    /// Pieces of the text, by [`TranscriptPiece::id`]. A phrase is every
+    /// piece of it: the quiet between its words then goes with them.
+    #[serde(default)]
+    pub ids: Vec<String>,
+    /// Every pause.
+    #[serde(default)]
+    pub pauses: bool,
+    /// Every filler of these kinds.
+    #[serde(default)]
+    pub fillers: Vec<FillerKind>,
+}
+
+/// Why a word is thought a filler.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FillerKind {
+    /// "um", or a sound no word was written for: never meant.
+    Hesitation,
+    /// Said again at once; the first saying is the filler.
+    Repeat,
+    /// "you know": a habit, but a meaning too, so better shown than cut
+    /// unasked.
+    Phrase,
+}
+
+/// What is said on a timeline: [`Request::TranscriptGet`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptInfo {
+    /// The text, in order; empty until words were heard.
+    pub lines: Vec<TranscriptLine>,
+    /// The pauses, all of them.
+    pub pauses: TranscriptTotal,
+    /// Where each pause is cut, from and to in the timeline's seconds: to
+    /// show before any words were heard.
+    pub pause_spans: Vec<(f64, f64)>,
+    /// The fillers of each kind.
+    pub fillers: BTreeMap<FillerKind, TranscriptTotal>,
+    /// Whether every file's sound was heard: false asks for
+    /// `transcript.find`.
+    pub sound_known: bool,
+    /// Seconds with speech in them that this model has not listened to:
+    /// above zero asks for `transcript.find` with it.
+    pub unheard: f64,
+    /// Whether the words' times are good to a few hundredths of a second.
+    /// Whisper's are rougher, so a cut by them is worth listening to. False
+    /// until words were heard.
+    pub exact: bool,
+}
+
+/// A few words said on from one another by one voice.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptLine {
+    /// Seconds on the timeline.
+    pub start: f64,
+    /// The words, and the pauses among them, in order.
+    pub pieces: Vec<TranscriptPiece>,
+}
+
+/// One word, sound or pause of the text.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptPiece {
+    /// What `transcript.cut` names it by, until the timeline changes.
+    pub id: String,
+    /// What it is.
+    pub kind: TranscriptPieceKind,
+    /// The word, with the punctuation that touches it; empty for the rest.
+    pub text: String,
+    /// Seconds on the timeline.
+    pub start: f64,
+    /// Seconds on the timeline.
+    pub end: f64,
+    /// Why it might go; absent for what was meant.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub filler: Option<FillerKind>,
+}
+
+/// What a [`TranscriptPiece`] is.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TranscriptPieceKind {
+    /// A word.
+    Word,
+    /// Somebody's sound no word was written for.
+    Sound,
+    /// Nobody speaks.
+    Pause,
+}
+
+/// How many stretches, and how much shorter the video is without them.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptTotal {
+    /// How many.
+    pub count: usize,
+    /// Seconds.
+    pub seconds: f64,
+}
+
+/// [`Request::TranscriptCut`]'s answer: the project, and what went.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptCut {
+    /// The project after the cut.
+    #[serde(flatten)]
+    pub view: EditorView,
+    /// The stretches taken out, those that touched counted as one.
+    pub removed: TranscriptTotal,
+}
+
 /// What a request hands back. Serialised as the payload alone: the variant
 /// is implied by the method, so a caller that sent `project.get` reads an
 /// editor view and nothing wraps it.
@@ -1131,6 +1616,14 @@ pub enum Reply {
     Started(Started),
     /// [`Request::ExportStatus`].
     Job(JobStatus),
+    /// [`Request::ExportPlan`].
+    Plan(ExportPlan),
+    /// [`Request::ExportTargets`].
+    Targets(Vec<TargetInfo>),
+    /// [`Request::ExportCodecs`].
+    Codecs(CodecsInfo),
+    /// [`Request::ExportList`].
+    Jobs(Vec<JobStatus>),
     /// [`Request::PreviewFrame`] with an output: the file written.
     Written(Written),
     /// [`Request::PreviewFrame`] without one: the picture itself.
@@ -1139,6 +1632,8 @@ pub enum Reply {
     Done(Done),
     /// [`Request::ModelsList`].
     Models(ModelsInfo),
+    /// [`Request::StabilizeStatus`].
+    Steadies(SteadyInfo),
     /// [`Request::SoundsList`].
     Sounds(SoundsInfo),
     /// [`Request::ShapesList`].
@@ -1159,6 +1654,48 @@ pub enum Reply {
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
     CaptionsEdited(Box<CaptionsEdited>),
+    /// [`Request::TranscriptGet`].
+    Transcript(Box<TranscriptInfo>),
+    /// [`Request::TranscriptCut`].
+    TranscriptCut(Box<TranscriptCut>),
+}
+
+/// How the stabilized clips stand: [`Request::StabilizeStatus`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteadyInfo {
+    /// Whether something is being measured now, for
+    /// `stabilize.prepare` or for an export.
+    pub measuring: bool,
+    /// Every stabilized clip of the timeline, lane by lane.
+    pub clips: Vec<SteadyClip>,
+}
+
+/// One clip of [`SteadyInfo`].
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteadyClip {
+    /// The clip.
+    pub clip_id: String,
+    /// Whether all it shows is measured. While it is not,
+    /// `stabilize.prepare` has work to do.
+    pub measured: bool,
+    /// Whether it is left unmeasured because the app died measuring its
+    /// file; `stabilize.prepare` with `retry` tries again.
+    pub skipped: bool,
+    /// The zoom it is drawn at to hide its edges, 1 for none. Absent until
+    /// measured, and for footage too short to have moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f64>,
+    /// The zoom that would steady all of it. More than `zoom` where its
+    /// `maxZoom` held it back: some of the shake is then left in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needed: Option<f64>,
+    /// How shaky it is as shot, as a share of the frame's height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shake: Option<f64>,
 }
 
 /// The sounds on offer: [`Request::SoundsList`]'s reply.
@@ -1310,6 +1847,112 @@ pub struct HeadFound {
     pub to: f64,
     /// The share of the clip it is seen in.
     pub seen: f64,
+}
+
+/// What [`Request::ClipsTrack`] follows.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum TrackTarget {
+    /// Whatever is at a place.
+    Point {
+        /// Its middle, across.
+        x: f64,
+        /// Its middle, down.
+        y: f64,
+        /// How large it is, a share of the shorter side; 0.12 when left
+        /// out.
+        #[serde(default)]
+        size: Option<f64>,
+    },
+    /// Somebody's head: the one at a place, or by number.
+    Head {
+        /// Which, as `clips.heads` counts them; 0, the largest, when left
+        /// out.
+        #[serde(default)]
+        index: Option<usize>,
+        /// A place on it, across.
+        #[serde(default)]
+        x: Option<f64>,
+        /// A place on it, down.
+        #[serde(default)]
+        y: Option<f64>,
+    },
+}
+
+/// What a place is a share of, from the top left.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackSpace {
+    /// The clip's picture as it shows it: after its crop and mirroring,
+    /// wherever on the frame it is.
+    #[default]
+    Picture,
+    /// The timeline's frame: a place on the preview.
+    Frame,
+}
+
+/// Where the thing is at a moment, by hand.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TrackFix {
+    /// The timeline's seconds.
+    pub time: f64,
+    /// Its middle, across.
+    pub x: f64,
+    /// Its middle, down.
+    pub y: f64,
+}
+
+/// What a following found.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackFound {
+    /// The track's name, for the bridge's `attach` and `attach_effect`.
+    pub id: String,
+    /// The share of the clip it is seen in.
+    pub seen: f64,
+    /// Where on the timeline it is not.
+    pub lost: Vec<TrackGap>,
+    /// Where it is while it is seen, a place a frame, or fewer in a long
+    /// clip.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<TrackPoint>,
+}
+
+/// A stretch of the timeline, in its seconds.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackGap {
+    /// From.
+    pub from: f64,
+    /// To.
+    pub to: f64,
+}
+
+/// Where a thing followed is at a frame, in shares of what was asked for.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackPoint {
+    /// The timeline's seconds.
+    pub time: f64,
+    /// Its middle, across.
+    pub x: f64,
+    /// Its middle, down.
+    pub y: f64,
+    /// How wide it is.
+    pub width: f64,
+    /// How tall it is.
+    pub height: f64,
+    /// Clockwise degrees since following began.
+    pub rotation: f64,
+    /// How sure, 0 to 1.
+    pub sure: f64,
 }
 
 /// How a head bump is asked for.
@@ -1724,6 +2367,8 @@ pub struct CaptionCardFrame {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum JobState {
+    /// Waiting for the exports before it.
+    Queued,
     /// Still working.
     Running,
     /// Wrote its file.
@@ -1745,13 +2390,14 @@ pub struct JobStatus {
     pub path: String,
     /// The file it writes.
     pub output: String,
-    /// Running, or how it ended.
+    /// Waiting, running, or how it ended.
     pub state: JobState,
     /// What it is doing: "cutout" while masks are found, "stabilize" while
     /// shake is measured, "voice" while voices are set apart, then "rendering", "mixing audio" and "muxing";
     /// "rendering in software" when the hardware encoder stopped part way
     /// and the video is rendered again from its first frame on the CPU.
-    /// Absent until it has said.
+    /// "rendering in h264" when the codec asked for cannot be written here
+    /// and the file is H.264 instead. Absent until it has said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
     /// Frames rendered, in the video stage.
@@ -1766,6 +2412,12 @@ pub struct JobStatus {
     /// The written file's picture size, once done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// The codec the file is written in, once done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<String>,
+    /// What a [`Request::ClipsTrack`] job found, without the places.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<TrackFound>,
     /// Why it failed, or that it was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiError>,
@@ -1785,7 +2437,17 @@ impl JobStatus {
             fraction: 0.0,
             width: None,
             height: None,
+            codec: None,
+            track: None,
             error: None,
+        }
+    }
+
+    /// A job that waits for its turn.
+    pub fn queued(job: &str, path: &str, output: &str) -> JobStatus {
+        JobStatus {
+            state: JobState::Queued,
+            ..JobStatus::running(job, path, output)
         }
     }
 }
@@ -1989,7 +2651,8 @@ pub enum Event {
         /// How far along, `0..=1`.
         fraction: f32,
     },
-    /// A stabilized clip's media is being measured ahead of an export.
+    /// A stabilized clip's media is being measured, for
+    /// `stabilize.prepare` or ahead of an export.
     #[serde(rename = "stabilize.progress")]
     StabilizeProgress {
         /// The job.
@@ -1998,8 +2661,31 @@ pub enum Event {
         path: String,
         /// The media being measured.
         media_id: String,
-        /// How far along, `0..=1`.
+        /// How far along, `0..=1`: all of it for `stabilize.prepare`, this
+        /// media's for an export.
         fraction: f32,
+    },
+    /// The shake of every stabilized clip is measured. The job is over.
+    #[serde(rename = "stabilize.done")]
+    StabilizeDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The media left alone because the app died measuring them last
+        /// time; `retry` measures them all the same.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        skipped: Vec<String>,
+    },
+    /// The shake could not be measured. The job is over.
+    #[serde(rename = "stabilize.failed")]
+    StabilizeFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
     },
     /// The export moved on.
     #[serde(rename = "export.progress")]
@@ -2014,7 +2700,9 @@ pub enum Event {
         total: i64,
         /// "rendering", "mixing audio" or "muxing"; "rendering in software"
         /// when the hardware encoder stopped part way and the video is
-        /// rendered again from its first frame on the CPU.
+        /// rendered again from its first frame on the CPU, "rendering in
+        /// h264" when the file is H.264 in place of a codec that cannot be
+        /// written here.
         stage: String,
     },
     /// The export wrote its file. The job is over.
@@ -2030,6 +2718,9 @@ pub enum Event {
         width: u32,
         /// Its picture size.
         height: u32,
+        /// The codec it is in, by the name [`ExportSpec::codec`] takes:
+        /// "h264" where the one asked for could not be written.
+        codec: String,
     },
     /// The export did not write its file. The job is over.
     #[serde(rename = "export.failed")]
@@ -2189,6 +2880,36 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// Listening to the timeline moved on.
+    #[serde(rename = "transcript.progress")]
+    TranscriptProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// "listening" for speech, "loading" the model or "hearing" words.
+        stage: String,
+        /// How far along, `0..=1`: the listening by itself, then the words.
+        fraction: f32,
+    },
+    /// Everything on the timeline was listened to. The job is over.
+    #[serde(rename = "transcript.done")]
+    TranscriptDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+    },
+    /// The timeline was not listened to the end. The job is over.
+    #[serde(rename = "transcript.failed")]
+    TranscriptFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// Listening for speech moved on.
     #[serde(rename = "duck.progress")]
     DuckProgress {
@@ -2263,6 +2984,38 @@ pub enum Event {
     /// The clip could not be looked through. The job is over.
     #[serde(rename = "heads.failed")]
     HeadsFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
+    /// A following moved on.
+    #[serde(rename = "track.progress")]
+    TrackProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How far along, `0..=1`.
+        fraction: f32,
+    },
+    /// It was followed. The job is over.
+    #[serde(rename = "track.done")]
+    TrackDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// Where it went.
+        found: TrackFound,
+    },
+    /// It could not be followed. The job is over.
+    #[serde(rename = "track.failed")]
+    TrackFailed {
         /// The job.
         job: String,
         /// The project folder.
@@ -2516,13 +3269,21 @@ impl Event {
             | Event::SoundsProgress { job, .. }
             | Event::SoundsDone { job, .. }
             | Event::SoundsFailed { job, .. }
+            | Event::TranscriptProgress { job, .. }
+            | Event::TranscriptDone { job, .. }
+            | Event::TranscriptFailed { job, .. }
             | Event::DuckProgress { job, .. }
             | Event::DuckDone { job, .. }
             | Event::DuckFailed { job, .. }
             | Event::StabilizeProgress { job, .. }
+            | Event::StabilizeDone { job, .. }
+            | Event::StabilizeFailed { job, .. }
             | Event::HeadsProgress { job, .. }
             | Event::HeadsDone { job, .. }
             | Event::HeadsFailed { job, .. }
+            | Event::TrackProgress { job, .. }
+            | Event::TrackDone { job, .. }
+            | Event::TrackFailed { job, .. }
             | Event::ScenesProgress { job, .. }
             | Event::ScenesDone { job, .. }
             | Event::ScenesFailed { job, .. }

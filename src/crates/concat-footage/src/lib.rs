@@ -24,6 +24,7 @@ pub mod action;
 pub mod beat_edit;
 pub mod edits;
 pub mod fillers;
+pub mod follow;
 pub mod hits;
 pub mod moments;
 pub mod pauses;

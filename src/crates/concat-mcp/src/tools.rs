@@ -40,7 +40,8 @@ const STAGE_PLACES: f64 = 6.0;
 /// export may start with - "cutout" while masks are found, "stabilize"
 /// while shake is measured, "voice" while voices are set apart - then each
 /// stage the exporter reports - "rendering" (or "rendering in software",
-/// going again after the hardware encoder stopped), "mixing audio",
+/// going again after the hardware encoder stopped, or "rendering in h264",
+/// where the codec asked for cannot be written), "mixing audio",
 /// "muxing" - in the words the API reports them in. A stage this build
 /// has no word for, or none yet, is counted as the first.
 fn stage_place(stage: &str) -> f64 {
@@ -48,7 +49,7 @@ fn stage_place(stage: &str) -> f64 {
         "cutout" => 0.0,
         "stabilize" => 1.0,
         "voice" => 2.0,
-        "rendering" | "rendering in software" => 3.0,
+        "rendering" | "rendering in software" | "rendering in h264" => 3.0,
         "mixing audio" => 4.0,
         "muxing" => 5.0,
         _ => 0.0,
@@ -346,7 +347,7 @@ pub fn catalogue() -> Vec<Tool> {
         command(
             "clip_stabilize",
             "Stabilize a clip",
-            "Takes the camera's shake out of a video clip, or with `stabilize: null` stops. `smoothness` 0-1 (low keeps pans and removes jitter, high leaves only the slowest moves), `maxZoom` (at least 1) is how far the picture may be enlarged to hide the moving edges, `tripod: true` locks the frame entirely. The shake is measured when the clip is previewed or exported.",
+            "Takes the camera's shake out of a video clip, or with `stabilize: null` stops. `smoothness` 0-1 (low keeps pans and removes jitter, high leaves only the slowest moves), `maxZoom` (at least 1) is how far the picture may be enlarged to hide the moving edges, `tripod: true` locks the frame entirely. `stabilize_prepare` then measures the shake, so a preview shows the clip steadied; an export measures it first by itself.",
             "setClipStabilize",
         ),
         command(
@@ -484,6 +485,28 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         ),
         method(
+            "stabilize_prepare",
+            "Measure stabilized clips' shake",
+            "Measures the shake of every clip `clip_stabilize` was used on, as a job: returns a `job` id; follow it with `export_status`. Until then a clip shows as shot; an export does this first by itself. New settings need no new measurement, a longer clip does.",
+            "stabilize.prepare",
+            Raw,
+        ),
+        method(
+            "stabilize_cancel",
+            "Stop measuring shake",
+            "Stops a `stabilize_prepare` job; what was measured is kept.",
+            "stabilize.cancel",
+            Raw,
+        ),
+        method(
+            "stabilize_status",
+            "See how stabilized clips stand",
+            "Every stabilized clip: whether it is `measured`, the `zoom` it is drawn at, the zoom `needed` to steady all of it (more than `zoom` where `maxZoom` held it back) and its `shake` as shot.",
+            "stabilize.status",
+            Raw,
+        )
+        .reading(),
+        method(
             "voice_prepare",
             "Set voices apart",
             "Splits the sound of every clip that asks for it and is not split yet, as a job: returns a `job` id; follow it with `export_status`. A clip asks with `edit_apply` and `setClipVoice`: `voice` is `{kind, voice, background}`, `kind` \"vocals\" (singing from music) or \"speech\" (talking from noise), the other two their gains - voice 0 and background 1 takes the singer out of a song. Until this has run the clip plays whole; an export runs it first by itself. Vocals download 39 MB the first time.",
@@ -583,9 +606,23 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         ),
         method(
+            "clips_track",
+            "Follow something in a clip",
+            "Follows one thing through a clip's picture, before and after `at`, as a job: returns a `job` id; follow it with `export_status`, whose `track` then has its `id`, the share of the clip it is `seen` in and where it is `lost`. It changes nothing: `bridge_run`'s `attach` and `attach_effect` take the `id`. Where it went wrong, ask again with `fixes`.",
+            "clips.track",
+            Raw,
+        ),
+        method(
+            "track_cancel",
+            "Stop following",
+            "Stops a `clips_track` job; nothing of it is kept.",
+            "track.cancel",
+            Raw,
+        ),
+        method(
             "bridge_run",
             "Edit by name",
-            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `reframe` keeps the people of videos in the frame when the footage is another shape, on `clips` or on every one, with `width` and `height` giving the timeline that frame in the same step; run `clips_heads` on each video first. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat; `second_wave` adds a screen, a silhouette, one more nodding picture and another drop, `mirror` turns the pictures before a drop round on every beat. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
+            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `attach` makes a title, sticker or video go along with what `clips_track` followed in another clip; `attach_effect` works an effect only where that is, such as a blur over a face. `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `reframe` keeps the people of videos in the frame when the footage is another shape, on `clips` or on every one, with `width` and `height` giving the timeline that frame in the same step; run `clips_heads` on each video first. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat; `second_wave` adds a screen, a silhouette, one more nodding picture and another drop, `mirror` turns the pictures before a drop round on every beat. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
             "bridge.run",
             Raw,
         ),
@@ -615,14 +652,46 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "export_start",
             "Start an export",
-            "Starts rendering an open project's active timeline to `output` (an .mp4 path), as the window's Export does. Returns at once with a `job` id; follow it with `export_wait` or `export_status`. Optional: crf (quality, lower is better, 20 by default), preset (x264 speed, \"medium\"), width/height, rateNum/rateDen, codec (\"h264\", \"hevc\" or \"av1\"), tenBit, colorRange, hdr. One export runs at a time; another is refused as busy.",
+            "Starts rendering an open project's active timeline to `output` (an .mp4 path), as the window's Export does. Returns at once with a `job` id; follow it with `export_wait` or `export_status`. Optional: crf (quality, lower is better, 20 by default), preset (x264 speed, \"medium\"), width/height, rateNum/rateDen, codec (\"h264\", \"hevc\" or \"av1\"; \"gif\" to a .gif; \"png\" to a .png of the one frame at `from`), bitrateKbps in place of crf, target (\"tiktok\", \"reels\" or \"shorts\": sets size, rate and bitrate), from/to (seconds, to write only that stretch), fallback (H.264 where the codec cannot be written here), tenBit, colorRange, hdr. One export runs at a time; another is refused as busy, or with `queue: true` waits its turn. `export_plan` says beforehand what the same arguments come to.",
             "export.run",
             Raw,
         ),
         method(
+            "export_plan",
+            "Plan an export",
+            "What `export_start` would write for the same arguments, without writing it: size, frame rate, codec, bitrate, frames, `duration`, about how many `bytes`, and `notes` on what stands in the way of the `target` (too long, too large, the wrong shape). `output` may be empty; `container` is the extension it should have.",
+            "export.plan",
+            Raw,
+        )
+        .reading(),
+        method(
+            "export_targets",
+            "List export targets",
+            "The places an export can be made for (`target` of `export_start`): TikTok, Instagram Reels and YouTube Shorts, each with the size, length and file size it takes.",
+            "export.targets",
+            Raw,
+        )
+        .reading(),
+        method(
+            "export_codecs",
+            "List export formats",
+            "Which formats this machine writes at a size and rate (width, height, rateNum, rateDen; 1080x1920 at 30 by default), and which of them on a chip. While `ready` is false some are still being found out: call it again in a few seconds.",
+            "export.codecs",
+            Raw,
+        )
+        .reading(),
+        method(
+            "export_list",
+            "List exports",
+            "Every export of this session, oldest first, each as `export_status` gives it: ended, running and \"queued\".",
+            "export.list",
+            Raw,
+        )
+        .reading(),
+        method(
             "export_status",
             "Export status",
-            "How an export job stands, at once: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"voice\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`), or the error.",
+            "How an export job stands, at once: `state` (\"queued\", \"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"voice\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`) and `codec`, or the error.",
             "export.status",
             Raw,
         )
@@ -639,7 +708,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "export_cancel",
             "Cancel an export",
-            "Stops a running export job at its next frame; it then ends as \"cancelled\".",
+            "Stops a running export job at its next frame, or takes a queued one out of the queue; it then ends as \"cancelled\".",
             "export.cancel",
             Raw,
         )
@@ -1038,7 +1107,7 @@ fn export_wait(
     let mut reported = -1.0_f64;
     loop {
         let mut current = backend.call(status.clone())?;
-        let running = current["state"] == "running";
+        let running = current["state"] == "running" || current["state"] == "queued";
         if let Some(progress) = progress {
             let stage = current["stage"].as_str().unwrap_or_default();
             let fraction = current["fraction"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
@@ -1277,6 +1346,12 @@ mod tests {
                 "beats_find",
                 json!({ "path": "/tmp/Cut", "clipId": "c1", "watch": true }),
             ),
+            (
+                "stabilize_prepare",
+                json!({ "path": "/tmp/Cut", "retry": true }),
+            ),
+            ("stabilize_cancel", json!({ "job": "j1" })),
+            ("stabilize_status", json!({ "path": "/tmp/Cut" })),
             ("voice_prepare", json!({ "path": "/tmp/Cut" })),
             ("voice_cancel", json!({ "job": "j1" })),
             ("sounds_list", json!({})),
@@ -1304,6 +1379,11 @@ mod tests {
             ("clips_heads", json!({ "path": "/tmp/Cut", "clipId": "c1" })),
             ("heads_cancel", json!({ "job": "j1" })),
             (
+                "clips_track",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "at": 1.0, "target": { "kind": "point", "x": 0.5, "y": 0.4 }, "fixes": [{ "time": 2.0, "x": 0.6, "y": 0.4 }] }),
+            ),
+            ("track_cancel", json!({ "job": "j1" })),
+            (
                 "bridge_run",
                 json!({ "path": "/tmp/Cut", "actions": [{ "do": "head_bump", "clip": "c1", "preset": "aggressive_mixtape" }] }),
             ),
@@ -1320,6 +1400,13 @@ mod tests {
                 "export_start",
                 json!({ "path": "/tmp/Cut", "output": "/tmp/cut.mp4", "crf": 23, "codec": "h264" }),
             ),
+            (
+                "export_plan",
+                json!({ "path": "/tmp/Cut", "output": "", "target": "reels", "from": 1.0, "to": 4.0 }),
+            ),
+            ("export_targets", json!({})),
+            ("export_codecs", json!({ "width": 1080, "height": 1920 })),
+            ("export_list", json!({})),
             ("export_status", json!({ "job": "j1" })),
             ("export_wait", json!({ "job": "j1", "timeoutSeconds": 5 })),
             ("export_cancel", json!({ "job": "j1" })),

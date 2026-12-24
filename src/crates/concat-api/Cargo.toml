@@ -12,11 +12,15 @@ concat-doc.workspace = true
 concat-effects.workspace = true
 concat-export.workspace = true
 concat-host.workspace = true
+# What a codec writes here and what a quality comes to, for export.plan.
+concat-media.workspace = true
+log = "0.4"
 # Transcription, for captions.transcribe: whisper.cpp, run on the
 # scheduler's background lane like the window's Captions sheet.
 concat-speech = { workspace = true, features = ["beats", "isolate"] }
 # The edit to the beat of a song: beats.lay.
 concat-footage.workspace = true
+concat-vision.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 # The frame method hands back a PNG: the one picture format every
@@ -32,6 +36,8 @@ schemars = { workspace = true, optional = true }
 schema = ["dep:schemars", "concat-host/schema"]
 
 [dev-dependencies]
+# A shaky shot to measure.
+concat-media.workspace = true
 tempfile = "3"
 
 [lints]

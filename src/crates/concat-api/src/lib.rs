@@ -34,6 +34,7 @@ pub mod bridge;
 #[cfg(feature = "schema")]
 mod contract;
 mod duck;
+mod exports;
 pub mod hands;
 pub mod heads;
 mod insight;
@@ -48,7 +49,14 @@ pub mod rpc;
 #[cfg(test)]
 mod sound_tests;
 mod sounds;
+mod steady;
+#[cfg(test)]
+mod steady_tests;
 pub mod summary;
+pub mod track;
+mod transcript;
+#[cfg(test)]
+mod transcript_tests;
 mod voice;
 pub mod wire;
 
@@ -77,11 +85,13 @@ pub use wire::{Command, VideoSettings};
 pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
-    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, LookTool,
-    ModelInfo, ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response,
-    SettingsView, ShapeCard, SoundInfo, SoundsInfo, Started, Suggestion, VersionInfo, VoiceItem,
+    CodecInfo, CodecsInfo, Dirs, Done, EditorView, ErrorCode, Event, ExportNote, ExportPlan,
+    ExportSpec, Fill, JobState, JobStatus, LookTool, ModelInfo, ModelsInfo, NoteCode, PackageInfo,
+    ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView, ShapeCard, SoundInfo,
+    SoundsInfo, Started, SteadyClip, SteadyInfo, Suggestion, TargetInfo, VersionInfo, VoiceItem,
     Written,
 };
+pub use message::{TrackFix, TrackFound, TrackGap, TrackPoint, TrackSpace, TrackTarget};
 
 /// The export sheet's middle quality, and what an export gets when the
 /// caller says nothing.
@@ -267,6 +277,10 @@ pub struct Api {
     stabilizers: Arc<Stabilizers>,
     monitor: Monitor,
     exporter: Exporter,
+    /// The exports waiting for that slot.
+    queue: Arc<exports::Queue>,
+    /// Raised while a thread asks the encoders what they take.
+    asking_codecs: Arc<std::sync::atomic::AtomicBool>,
     events: EventSink,
     jobs: Jobs,
     /// Every job's last known state and each running one's stop flag, fed
@@ -276,6 +290,8 @@ pub struct Api {
     capabilities: Vec<String>,
     /// The speech model, kept loaded between transcriptions.
     transcriber: Arc<concat_speech::Transcriber>,
+    /// Which `transcript.find` it hears for just now.
+    hears: transcript::Hears,
     /// The reading-aloud model, kept loaded between readings.
     speech: Arc<concat_speech::Speech>,
     /// The one-at-a-time slot reversed copies are written through.
@@ -287,7 +303,7 @@ pub struct Api {
     /// The job each sound was last fetched by, so asking for one that is
     /// still coming joins it rather than writing the same file twice.
     fetching: BTreeMap<String, Started>,
-    /// The stop flags of the looks for heads.
+    /// The stop flags of the looks for heads and of the followings.
     looking: BTreeMap<String, Arc<std::sync::atomic::AtomicBool>>,
 }
 
@@ -347,6 +363,8 @@ impl Api {
             stabilizers: Arc::new(Stabilizers::new()),
             monitor: Monitor::new(),
             exporter: Exporter::new(),
+            queue: Arc::default(),
+            asking_codecs: Arc::default(),
             sessions: BTreeMap::new(),
             roots: Vec::new(),
             open: OpenProjects::default(),
@@ -355,6 +373,7 @@ impl Api {
             dirs,
             capabilities: CAPABILITIES.iter().map(|name| (*name).to_owned()).collect(),
             transcriber: Arc::new(concat_speech::Transcriber::new()),
+            hears: transcript::Hears::default(),
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
             smoothers: Arc::new(concat_host::Smoothers::new()),
@@ -581,6 +600,27 @@ impl Api {
                 Ok(Reply::Template(self.save_template(&path, &name)?))
             }
             Request::ExportRun { path, spec } => Ok(Reply::Started(self.export(&path, &spec)?)),
+            Request::ExportPlan { path, spec } => Ok(Reply::Plan(self.plan(&path, &spec)?.said)),
+            Request::ExportTargets => Ok(Reply::Targets(exports::targets())),
+            Request::ExportCodecs {
+                width,
+                height,
+                rate_num,
+                rate_den,
+            } => {
+                let size = checked_size(width.unwrap_or(1080), height.unwrap_or(1920))?;
+                let (num, den) = (rate_num.unwrap_or(30), rate_den.unwrap_or(1));
+                checked_rate(num, den)?;
+                let rate = concat_core::time::FrameRate::checked(num, den)
+                    .ok_or_else(|| ApiError::invalid(format!("{num}/{den} is no frame rate")))?;
+                Ok(Reply::Codecs(exports::codecs(
+                    size,
+                    rate,
+                    self.exporter.is_busy(),
+                    &self.asking_codecs,
+                )))
+            }
+            Request::ExportList => Ok(Reply::Jobs(self.exports())),
             Request::CaptionsTranscribe {
                 path,
                 clip_id,
@@ -633,6 +673,20 @@ impl Api {
                 self.cancel_heads(&job)?;
                 Ok(Reply::Done(Done {}))
             }
+            Request::ClipsTrack {
+                path,
+                clip_id,
+                target,
+                at,
+                fixes,
+                space,
+            } => Ok(Reply::Started(
+                self.track_clip(&path, &clip_id, &target, at, &fixes, space)?,
+            )),
+            Request::TrackCancel { job } => {
+                self.cancel_heads(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
             Request::BridgeRun {
                 path,
                 actions,
@@ -643,8 +697,13 @@ impl Api {
                 self.cancel_cutouts(&job)?;
                 Ok(Reply::Done(Done {}))
             }
+            Request::StabilizePrepare { path, retry } => {
+                Ok(Reply::Started(self.prepare_steadies(&path, retry)?))
+            }
+            Request::StabilizeStatus { path } => Ok(Reply::Steadies(self.steadies(&path)?)),
             Request::VoicePrepare { path } => Ok(Reply::Started(self.prepare_voices(&path)?)),
-            Request::VoiceCancel { job }
+            Request::StabilizeCancel { job }
+            | Request::VoiceCancel { job }
             | Request::SoundsCancel { job }
             | Request::DuckCancel { job } => {
                 self.stop(&job)?;
@@ -738,6 +797,28 @@ impl Api {
             )),
             Request::CaptionsEdit { path, edits } => Ok(Reply::CaptionsEdited(Box::new(
                 self.edit_captions(&path, &edits)?,
+            ))),
+            Request::TranscriptFind { path, hearing } => {
+                Ok(Reply::Started(self.find_transcript(&path, &hearing)?))
+            }
+            Request::TranscriptCancel { job } => {
+                self.cancel_transcript(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::TranscriptGet {
+                path,
+                hearing,
+                pause,
+            } => Ok(Reply::Transcript(Box::new(
+                self.transcript(&path, &hearing, &pause)?,
+            ))),
+            Request::TranscriptCut {
+                path,
+                hearing,
+                pause,
+                cut,
+            } => Ok(Reply::TranscriptCut(Box::new(
+                self.cut_transcript(&path, &hearing, &pause, &cut)?,
             ))),
             Request::CaptionsCancel { job } => {
                 self.cancel_transcription(&job)?;
@@ -1067,54 +1148,12 @@ impl Api {
                 "There is nothing on the timeline to export",
             ));
         }
-        let frame = session.frame();
-        let (width, height) = checked_size(
-            spec.width.unwrap_or(frame.width.get()),
-            spec.height.unwrap_or(frame.height.get()),
-        )?;
-        if let Some(crf) = spec.crf
-            && crf > MAX_CRF
-        {
-            return Err(ApiError::invalid(format!("crf {crf} is over {MAX_CRF}")));
-        }
-        let rate_num = spec.rate_num.unwrap_or(i64::from(frame.rate.num()));
-        let rate_den = spec.rate_den.unwrap_or(i64::from(frame.rate.den()));
-        checked_rate(rate_num, rate_den)?;
-        let hdr = frame.color != dm::ColorSpace::Sdr && spec.hdr.unwrap_or(true);
-        let codec = match spec.codec.as_deref() {
-            None if hdr => export::VideoCodec::Hevc,
-            None => export::VideoCodec::H264,
-            Some(name) => export::VideoCodec::parse(name).ok_or_else(|| {
-                ApiError::invalid(format!(
-                    "unknown codec {name:?}: h264, hevc, av1, prores-4444 or vp9-alpha"
-                ))
-            })?,
-        };
-        if hdr && codec == export::VideoCodec::H264 {
-            return Err(ApiError::invalid(
-                "H.264 does not carry HDR: hevc or av1, or hdr false for SDR".to_owned(),
-            ));
-        }
-        let color_range = match spec.color_range.as_deref() {
-            None => export::ColorRange::Limited,
-            Some(name) => export::ColorRange::parse(name).ok_or_else(|| {
-                ApiError::invalid(format!("unknown colour range {name:?}: limited or full"))
-            })?,
-        };
-        let host_spec = export::ExportSpec {
-            output: spec.output.clone(),
-            crf: spec.crf.unwrap_or(DEFAULT_CRF),
-            preset: spec
-                .preset
-                .clone()
-                .unwrap_or_else(|| DEFAULT_PRESET.to_owned()),
-            codec,
-            ten_bit: spec.ten_bit.unwrap_or(false),
-            rate_mode: export::RateMode::Vbr,
-            bitrate_kbps: 0,
-            color_range,
-            hdr,
-        };
+        let exports::Planned {
+            host: host_spec,
+            said,
+        } = self.plan(path, spec)?;
+        let (width, height) = (said.width, said.height);
+        let (rate_num, rate_den) = (said.rate_num, said.rate_den);
 
         let project_path = session.path().to_owned();
         let project_dir = PathBuf::from(&project_path);
@@ -1156,25 +1195,47 @@ impl Api {
             }
         };
 
-        let slot = self
-            .exporter
-            .begin()
-            .map_err(|message| ApiError::new(ErrorCode::Busy, message))?;
+        // In the slot now, or in the line for it. An export begun as the one
+        // before it is only putting its things away joins the line too, and
+        // so has its turn at once.
+        let queue = Arc::clone(&self.queue);
+        let mut line = queue.line();
+        let waits = spec.queue.unwrap_or(false);
+        let behind = line.runner.is_some() && (waits || !self.exporter.is_busy());
+        let slot = if behind {
+            None
+        } else {
+            match self.exporter.begin() {
+                Ok(slot) => Some(slot),
+                Err(_) if waits => None,
+                Err(message) => return Err(ApiError::new(ErrorCode::Busy, message)),
+            }
+        };
         let started = Started {
             job: self.jobs.mint(),
             path: project_path,
             output: spec.output.clone(),
         };
+        let cancel = slot
+            .as_ref()
+            .map_or_else(Arc::default, concat_host::jobs::Job::cancel_handle);
+        let status = if slot.is_some() {
+            JobStatus::running
+        } else {
+            JobStatus::queued
+        };
         self.book.start(
-            JobStatus::running(&started.job, &started.path, &started.output),
-            slot.cancel_handle(),
+            status(&started.job, &started.path, &started.output),
+            Arc::clone(&cancel),
         );
+        line.asked.push(started.job.clone());
         let job = ExportJob {
             name: started.job.clone(),
             path: started.path.clone(),
             render,
             width,
             height,
+            codec: said.codec,
             masks,
             cutouts: Arc::clone(&self.cutouts),
             steadies,
@@ -1184,15 +1245,28 @@ impl Api {
             data: self.dirs.data.clone(),
             events: Arc::clone(&self.events),
         };
+        let waiting = exports::Waiting { job, cancel };
+        if behind && let Some(runner) = &line.runner {
+            let ticket = runner.clone();
+            line.waiting.push_back(waiting);
+            drop(line);
+            self.jobs.running.push((started.job.clone(), ticket));
+            return Ok(started);
+        }
         // On the scheduler's foreground lane, across the cores it grants:
         // the export takes its turn with whatever else in the process
         // computes, the window's jobs included when the API is the
-        // window's own.
+        // window's own. The line is held until the ticket is in it, so the
+        // runner cannot find it empty and leave before then.
         use concat_host::jobs::sched::{End, Job, Lane};
         let ticket = concat_host::jobs::scheduler().submit_then(
-            Job::infallible(Lane::Foreground, move |_| job.run(slot))
-                .label("export")
-                .wide(),
+            Job::infallible(Lane::Foreground, {
+                let (queue, exporter) = (Arc::clone(&self.queue), self.exporter.clone());
+                let book = Arc::clone(&self.book);
+                move |_| exports::run_line(&queue, &exporter, &book, waiting, slot)
+            })
+            .label("export")
+            .wide(),
             |_| {},
         );
         if let Some(End::Refused(why)) = ticket.end() {
@@ -1201,6 +1275,8 @@ impl Api {
                 "could not start the export: {why:?}"
             )));
         }
+        line.runner = Some(ticket.clone());
+        drop(line);
         self.jobs.running.push((started.job.clone(), ticket));
         Ok(started)
     }
@@ -1214,12 +1290,47 @@ impl Api {
                 format!("no job {job} is running"),
             ));
         }
+        // One still waiting ends here and now, and disturbs nothing.
+        if let Some(waiting) = self.queue.leave(job) {
+            waiting.job.failed(Halt::Cancelled);
+            return Ok(());
+        }
         // Whichever phase it is in: the analysis ahead of the render, or
-        // the render itself.
+        // the render itself. The job's own flag, not the slot's: the slot may
+        // be a window's, with this job the next for it. The shake is measured
+        // under that flag too, so a clip being measured for the preview goes on.
         self.cutouts.cancel();
-        self.stabilizers.cancel();
-        self.exporter.cancel();
+        self.book.cancel(job);
         Ok(())
+    }
+
+    /// `spec` settled for the timeline of the project at `path`.
+    fn plan(&self, path: &str, spec: &ExportSpec) -> Result<exports::Planned, ApiError> {
+        let session = self.session(path)?;
+        let length = session.document().showing_end().display_seconds();
+        if length <= 0.0 {
+            return Err(ApiError::new(
+                ErrorCode::Refused,
+                "There is nothing on the timeline to export",
+            ));
+        }
+        exports::plan(spec, &session.frame(), length)
+    }
+
+    /// [`Request::ExportList`].
+    fn exports(&mut self) -> Vec<JobStatus> {
+        self.jobs.reap(&self.book);
+        let mut line = self.queue.line();
+        let mut known = Vec::new();
+        // The ones the book has forgotten are forgotten here too.
+        line.asked.retain(|job| match self.book.status(job) {
+            Some(status) => {
+                known.push(status);
+                true
+            }
+            None => false,
+        });
+        known
     }
 
     /// [`Request::ClipsBounds`]: each title's and shape's block as the
@@ -1566,6 +1677,12 @@ impl Api {
                         keyword: word.keyword,
                     })
                     .collect(),
+                keyword_color: document.items.get(row.id).and_then(|item| {
+                    let dm::Content::Title(title) = &item.content else {
+                        return None;
+                    };
+                    title.word_looks.as_ref()?.keyword.color.map(wire::hex)
+                }),
                 heard_in: row.heard_in.map(|clip| clip.to_string()),
             })
             .collect())
@@ -1607,6 +1724,17 @@ impl Api {
                         item: one(id)?,
                         word: *word,
                         on: *on,
+                    },
+                    CaptionEditOp::SetKeywordColor { color, lane_id } => E::SetKeywordColor {
+                        color: color
+                            .as_deref()
+                            .map(wire::colour)
+                            .transpose()
+                            .map_err(ApiError::invalid)?,
+                        lane: lane_id
+                            .as_deref()
+                            .map(|id| lane_of(&document, id))
+                            .transpose()?,
                     },
                     CaptionEditOp::Replace {
                         find,
@@ -2293,6 +2421,8 @@ struct ExportJob {
     render: Render,
     width: u32,
     height: u32,
+    /// The codec asked for, by name.
+    codec: String,
     masks: Vec<(String, AnalyseRequest)>,
     cutouts: Arc<Cutouts>,
     steadies: Vec<(String, StabilizeRequest)>,
@@ -2307,40 +2437,46 @@ struct ExportJob {
 impl ExportJob {
     /// The whole job, start to end, on the thread it is called from. The
     /// slot is held until this returns, so the next export waits its turn.
-    fn run(self, slot: concat_host::jobs::Job) {
+    fn run(&self, slot: concat_host::jobs::Job) {
+        // Raised once the renderer says it writes H.264 in the codec's place.
+        let mut fell_back = false;
         let outcome = self
             .masks(&slot)
             .and_then(|()| self.steadies(&slot))
             .and_then(|()| self.voices(&slot))
-            .and_then(|()| self.draw(&slot));
-        let event = match outcome {
-            Ok(output) => Event::ExportDone {
+            .and_then(|()| self.draw(&slot, &mut fell_back));
+        match outcome {
+            Ok(output) => (self.events)(Event::ExportDone {
                 job: self.name.clone(),
                 path: self.path.clone(),
                 output,
                 width: self.width,
                 height: self.height,
-            },
-            // Which of the two it was is the job's own answer: the flag
-            // may be raised a moment after a failure, and a failure's words
-            // may say anything.
-            Err(halt) => Event::ExportFailed {
-                job: self.name.clone(),
-                path: self.path.clone(),
-                error: match halt {
-                    Halt::Cancelled => {
-                        ApiError::new(ErrorCode::Cancelled, "The export was cancelled")
-                    }
-                    Halt::Failed(message) => ApiError::failed(message),
+                codec: if fell_back {
+                    export::VideoCodec::H264.name().to_owned()
+                } else {
+                    self.codec.clone()
                 },
-            },
-        };
-        (self.events)(event);
+            }),
+            Err(halt) => self.failed(halt),
+        }
+    }
+
+    /// Says the job ended without its file. Which of the two it was is the
+    /// job's own answer: the flag may be raised a moment after a failure,
+    /// and a failure's words may say anything.
+    fn failed(&self, halt: Halt) {
+        (self.events)(Event::ExportFailed {
+            job: self.name.clone(),
+            path: self.path.clone(),
+            error: halt_error(halt, "The export was cancelled"),
+        });
     }
 
     /// The render itself, where [`Render`] says.
-    fn draw(&self, slot: &concat_host::jobs::Job) -> Result<String, Halt> {
+    fn draw(&self, slot: &concat_host::jobs::Job, fell_back: &mut bool) -> Result<String, Halt> {
         let mut progress = |progress: export::Progress| {
+            *fell_back |= progress.stage == export::RENDERING_IN_H264;
             (self.events)(Event::progress(&self.name, &self.path, progress));
         };
         let order = match &self.render {
@@ -2371,6 +2507,10 @@ impl ExportJob {
             if slot.cancelled() {
                 return Err(Halt::Cancelled);
             }
+            // An export before this one may have found them meanwhile.
+            if Cutouts::outstanding(request) == 0 {
+                continue;
+            }
             self.cutouts.analyse(request, &mut |progress| {
                 let (fetching, fraction) = match progress {
                     cutout::Progress::Fetching { received, total } => {
@@ -2400,14 +2540,18 @@ impl ExportJob {
             if slot.cancelled() {
                 return Err(Halt::Cancelled);
             }
-            self.stabilizers.analyse(request, &mut |fraction| {
-                (self.events)(Event::StabilizeProgress {
-                    job: self.name.clone(),
-                    path: self.path.clone(),
-                    media_id: media_id.clone(),
-                    fraction,
-                });
-            })?;
+            // After a measurement for the preview still running, which may
+            // be of the same clip.
+            let flag = slot.cancel_flag();
+            self.stabilizers
+                .analyse_in_turn(request, flag, &mut |fraction| {
+                    (self.events)(Event::StabilizeProgress {
+                        job: self.name.clone(),
+                        path: self.path.clone(),
+                        media_id: media_id.clone(),
+                        fraction,
+                    });
+                })?;
         }
         Ok(())
     }
@@ -3021,7 +3165,7 @@ mod tests {
     /// An API whose config and data live in a scratch folder that goes
     /// away with the test, and whose events pile up where a test can read
     /// them.
-    fn api() -> (Api, tempfile::TempDir, Arc<Mutex<Vec<Event>>>) {
+    pub(crate) fn api() -> (Api, tempfile::TempDir, Arc<Mutex<Vec<Event>>>) {
         let scratch = tempfile::tempdir().expect("scratch");
         let dirs = AppDirs {
             config: scratch.path().join("config"),
@@ -3036,28 +3180,28 @@ mod tests {
         (api, scratch, events)
     }
 
-    fn ok(response: Response) -> Reply {
+    pub(crate) fn ok(response: Response) -> Reply {
         match response {
             Response::Result(reply) => reply,
             Response::Error(error) => panic!("refused: {error}"),
         }
     }
 
-    fn err(response: Response) -> ApiError {
+    pub(crate) fn err(response: Response) -> ApiError {
         match response {
             Response::Result(_) => panic!("worked, unexpectedly"),
             Response::Error(error) => error,
         }
     }
 
-    fn view(reply: Reply) -> EditorView {
+    pub(crate) fn view(reply: Reply) -> EditorView {
         match reply {
             Reply::View(view) => *view,
             _ => panic!("not a view"),
         }
     }
 
-    fn still(path: &str) -> NewMedia {
+    pub(crate) fn still(path: &str) -> NewMedia {
         NewMedia {
             path: path.to_owned(),
             name: "still.png".to_owned(),
@@ -3077,7 +3221,7 @@ mod tests {
     }
 
     /// A project named `name` under the scratch folder, open.
-    fn project(api: &mut Api, scratch: &tempfile::TempDir, name: &str) -> String {
+    pub(crate) fn project(api: &mut Api, scratch: &tempfile::TempDir, name: &str) -> String {
         let location = scratch.path().to_string_lossy().into_owned();
         ok(api.dispatch(Request::ProjectCreate {
             location: location.clone(),
@@ -4538,6 +4682,446 @@ mod tests {
         );
     }
 
+    /// Follows a thing in a clip and says what was found.
+    fn track(
+        api: &mut Api,
+        events: &Mutex<Vec<Event>>,
+        ask: serde_json::Value,
+    ) -> Result<TrackFound, ApiError> {
+        let request: Request = serde_json::from_value(ask).expect("parses");
+        let Reply::Started(started) = ok(api.dispatch(request)) else {
+            panic!("not a job");
+        };
+        api.finish();
+        let all = events.lock().expect("events");
+        all.iter()
+            .rev()
+            .find_map(|event| match event {
+                Event::TrackDone { job, found, .. } if *job == started.job => {
+                    Some(Ok(found.clone()))
+                }
+                Event::TrackFailed { job, error, .. } if *job == started.job => {
+                    Some(Err(error.clone()))
+                }
+                _ => None,
+            })
+            .expect("it ended")
+    }
+
+    /// A file made with ffmpeg in the test's folder, or None on a machine
+    /// without it.
+    fn made(scratch: &tempfile::TempDir, name: &str, args: &[&str]) -> Option<String> {
+        let file = scratch.path().join(name).to_string_lossy().into_owned();
+        std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y"])
+            .args(args)
+            .arg(&file)
+            .status()
+            .is_ok_and(|status| status.success())
+            .then_some(file)
+    }
+
+    /// `file` brought in and laid at the start: its clip.
+    fn laid(api: &mut Api, path: &str, file: &str) -> String {
+        let item = media::probe(file).expect("probes").to_new_media();
+        api.apply_doc(path, DocCommand::AddMedia { media: item })
+            .expect("added");
+        let media = doc(api, path)
+            .media
+            .iter()
+            .find(|(_, media)| media.path == file)
+            .map(|(id, _)| id.to_string())
+            .expect("in the bin");
+        ok(api.dispatch(Request::EditApply {
+            path: path.to_owned(),
+            command: Box::new(Command::AddClipAtFirstFree {
+                media_id: media.clone(),
+                start: 0.0,
+            }),
+            gesture: None,
+        }));
+        clips(api, path)
+            .into_iter()
+            .find(|(_, item)| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media))
+            .map(|(id, _)| id.to_string())
+            .expect("on the timeline")
+    }
+
+    /// Runs the bridge's actions, all of which must go through.
+    fn bridged(api: &mut Api, path: &str, actions: serde_json::Value) {
+        let Reply::Bridge(report) = ok(api.dispatch(Request::BridgeRun {
+            path: path.to_owned(),
+            actions: actions.as_array().expect("a list").clone(),
+            dry_run: false,
+        })) else {
+            panic!("not a report");
+        };
+        assert!(report.actions.iter().all(|a| a.ok), "{:?}", report.actions);
+    }
+
+    /// The size [`middle`] looks at frames in.
+    const SEEN: (u32, u32) = (640, 360);
+
+    /// The middle of everything magenta, or green, in the frame at a time,
+    /// and how many pixels that is.
+    fn middle(api: &mut Api, path: &str, time: f64, magenta: bool) -> Option<(f64, f64, usize)> {
+        let (_, _, px) = api.pixels(path, time, Some(SEEN)).expect("draws");
+        let (mut x, mut y, mut n) = (0.0, 0.0, 0);
+        for (k, p) in px.chunks_exact(4).enumerate() {
+            let (r, g, b) = (i32::from(p[0]), i32::from(p[1]), i32::from(p[2]));
+            let hit = if magenta {
+                r - g > 70 && b - g > 40
+            } else {
+                g - r > 120 && g - b > 120
+            };
+            if hit {
+                x += f64::from(k as u32 % SEEN.0);
+                y += f64::from(k as u32 / SEEN.0);
+                n += 1;
+            }
+        }
+        (n > 0).then(|| (x / n as f64, y / n as f64, n))
+    }
+
+    /// A picture of a thing with a magenta middle.
+    const THING: &str = "nullsrc=s=64x64:r=30:d=0.03,format=yuv444p,geq=lum='if(lt(hypot(X-32,Y-32),7),110,120+100*sin(X/4+Y/9)*sin(Y/5))':cb='if(lt(hypot(X-32,Y-32),7),200,128)':cr='if(lt(hypot(X-32,Y-32),7),220,128)',loop=-1:1,trim=duration=3,setpts=N/30/TB";
+    /// And of a green square to put on it.
+    const DOT: [&str; 6] = [
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x00ff00:s=60x60",
+        "-frames:v",
+        "1",
+    ];
+
+    /// Moments of [`crossing`], in all of which the thing is in sight.
+    const TIMES: [f64; 7] = [0.0, 0.3, 0.6, 0.8, 1.5, 1.8, 2.0];
+
+    /// A thing with a magenta middle crossing a film, whose clip is cropped,
+    /// mirrored, turned, grown and moved by keys; out of sight from 0.9 to
+    /// 1.2 seconds when it is `hidden`. None without ffmpeg.
+    fn crossing(
+        api: &mut Api,
+        scratch: &tempfile::TempDir,
+        path: &str,
+        hidden: bool,
+    ) -> Option<String> {
+        let shown = if hidden {
+            ":enable='not(between(t,0.89,1.19))'"
+        } else {
+            ""
+        };
+        let film = made(
+            scratch,
+            "film.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "nullsrc=s=320x180:r=30:d=0.03,format=yuv444p,geq=lum='120+30*sin(X/11)*cos(Y/8)':cb=128:cr=128,loop=-1:1,trim=duration=2.1,setpts=N/30/TB",
+                "-f",
+                "lavfi",
+                "-i",
+                THING,
+                "-filter_complex",
+                &format!(
+                    "[0][1]overlay=x='70+60*t':y='58+22*sin(4*t)'{shown}:shortest=1,format=yuv420p"
+                ),
+                "-crf",
+                "12",
+            ],
+        )?;
+        let film = laid(api, path, &film);
+        let id: ItemId = film.parse().expect("an id");
+        api.apply_doc(
+            path,
+            DocCommand::UpdateClip {
+                item: id,
+                patch: concat_doc::commands::ItemPatch {
+                    crop: Some(Some(dm::Crop {
+                        left: 0.1,
+                        top: 0.0,
+                        right: 0.0,
+                        bottom: 0.05,
+                    })),
+                    ..Default::default()
+                },
+            },
+        )
+        .expect("cropped");
+        bridged(
+            api,
+            path,
+            json!([
+                { "do": "set_transform", "clip": film, "scale": 1.15, "rotation": 12.0, "mirror": true, "anchor_x": 0.2 },
+                { "do": "set_keys", "clip": film, "property": "x", "keys": [{ "time": 0.0, "value": -0.05 }, { "time": 1.8, "value": 0.08, "curve": "ease_out" }] }
+            ]),
+        );
+        Some(film)
+    }
+
+    /// A green sticker put on the thing covers its middle in the frames the
+    /// renderer draws, is hidden while the thing is, and is one step to undo.
+    #[test]
+    fn a_sticker_goes_along_with_what_was_followed() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Followed");
+        let Some(film) = crossing(&mut api, &scratch, &path, true) else {
+            return; // no ffmpeg on this machine
+        };
+        let dot = made(&scratch, "dot.png", &DOT).expect("a picture");
+        let (w, h) = (f64::from(SEEN.0), f64::from(SEEN.1));
+        let times = TIMES;
+        let truth: Vec<(f64, f64, usize)> = times
+            .iter()
+            .map(|t| middle(&mut api, &path, *t, true).expect("it shows"))
+            .collect();
+
+        // Pointed at on the frame, as on a preview, half a second in.
+        let there = middle(&mut api, &path, 0.5, true).expect("it shows");
+        let point = json!({ "kind": "point", "x": there.0 / w, "y": there.1 / h, "size": 0.3 });
+        let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 0.5, "target": point, "space": "frame" });
+        let found = track(&mut api, &events, ask.clone()).expect("followed");
+        assert!((0.8..0.95).contains(&found.seen), "{}", found.seen);
+        assert_eq!(found.lost.len(), 1, "{:?}", found.lost);
+        assert!((found.lost[0].from - 0.9).abs() < 0.07 && (found.lost[0].to - 1.2).abs() < 0.2);
+        let said = found.path.iter().find(|p| (p.time - 1.8).abs() < 0.02);
+        let said = said.expect("seen then");
+        assert!((said.x * w - truth[5].0).abs() < 4.0, "{said:?}");
+        assert!((said.y * h - truth[5].1).abs() < 4.0, "{said:?}");
+        // Asked again, it is known.
+        assert_eq!(track(&mut api, &events, ask).expect("kept"), found);
+
+        let sticker = laid(&mut api, &path, &dot);
+        bridged(
+            &mut api,
+            &path,
+            json!([
+                { "do": "set_transform", "clip": sticker, "scale": 0.12, "anchor_x": 0.3 },
+                { "do": "attach", "clip": sticker, "to": film, "track": found.id, "snap": true, "scale": false, "lost": "hide" }
+            ]),
+        );
+        let off = |api: &mut Api| -> Vec<f64> {
+            times
+                .iter()
+                .zip(&truth)
+                .map(|(t, was)| {
+                    let now = middle(api, &path, *t, false).expect("the sticker shows");
+                    (now.0 - was.0).hypot(now.1 - was.1)
+                })
+                .collect()
+        };
+        // Its fixed point is on the thing: a little to the side of its own
+        // middle, and by as much all through.
+        let away = 0.3 * 0.12 * h;
+        for off in off(&mut api) {
+            assert!((off - away).abs() < 4.0, "{off} and not {away}");
+        }
+        assert!(
+            middle(&mut api, &path, 1.05, false).is_none(),
+            "hidden while gone"
+        );
+        let keyed = |api: &Api| {
+            let item: ItemId = sticker.parse().expect("an id");
+            doc(api, &path)
+                .items
+                .get(item)
+                .expect("there")
+                .picture
+                .offset_x
+                .keys
+                .len()
+        };
+        assert!((3..60).contains(&keyed(&api)), "{} keys", keyed(&api));
+        // One step to undo.
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert_eq!(keyed(&api), 0);
+
+        // Where it is, it stays by the thing, through the gap too.
+        bridged(
+            &mut api,
+            &path,
+            json!([
+                { "do": "set_transform", "clip": sticker, "scale": 0.12, "anchor_x": 0.0, "x": 0.2, "y": 0.05 },
+                { "do": "attach", "clip": sticker, "to": film, "track": found.id }
+            ]),
+        );
+        let off = off(&mut api);
+        assert!(off.iter().all(|one| (one - off[0]).abs() < 5.0), "{off:?}");
+        assert!(middle(&mut api, &path, 1.05, false).is_some());
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+    }
+
+    /// An effect put on the thing takes it out wherever it is, and nothing
+    /// else. Big pixels and not a blur: a wide blur does not finish on
+    /// Windows' software adapter (see `heavy_gpu` in concat-render).
+    #[test]
+    fn an_effect_goes_where_the_thing_goes() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Hidden");
+        let Some(film) = crossing(&mut api, &scratch, &path, false) else {
+            return; // no ffmpeg on this machine
+        };
+        let there = middle(&mut api, &path, 1.8, true).expect("it shows");
+        let (x, y) = (there.0 / f64::from(SEEN.0), there.1 / f64::from(SEEN.1));
+        let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 1.8, "target": { "kind": "point", "x": x, "y": y, "size": 0.3 }, "space": "frame" });
+        let found = track(&mut api, &events, ask).expect("followed");
+
+        // It takes the magenta out where it is, and only there.
+        let plain = api.pixels(&path, 1.8, Some(SEEN)).expect("draws").2;
+        bridged(
+            &mut api,
+            &path,
+            json!([{ "do": "attach_effect", "clip": film, "track": found.id, "effect": "concat.pixelate", "params": { "size": 64 }, "grow": 1.6 }]),
+        );
+        let hidden = api.pixels(&path, 1.8, Some(SEEN)).expect("draws").2;
+        let (mut near, mut far) = (0, 0);
+        for (k, (a, b)) in plain
+            .chunks_exact(4)
+            .zip(hidden.chunks_exact(4))
+            .enumerate()
+        {
+            let (x, y) = (f64::from(k as u32 % SEEN.0), f64::from(k as u32 / SEEN.0));
+            let away = (x - there.0).hypot(y - there.1);
+            if (0..3).any(|c| a[c].abs_diff(b[c]) > 12) {
+                if away < 80.0 {
+                    near += 1;
+                } else if away > 140.0 {
+                    far += 1;
+                }
+            }
+        }
+        assert!(near > 500 && far == 0, "{near} near and {far} far");
+        for t in TIMES {
+            let left = middle(&mut api, &path, t, true).map_or(0, |found| found.2);
+            assert!(left < 30, "{left} still magenta at {t}");
+        }
+    }
+
+    /// What cannot be followed or attached is refused in words, and a
+    /// following that is stopped says so.
+    #[test]
+    fn a_following_that_cannot_be_says_why() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Refused");
+        let Some(film) = crossing(&mut api, &scratch, &path, false) else {
+            return; // no ffmpeg on this machine
+        };
+        let point = json!({ "kind": "point", "x": 0.5, "y": 0.5, "size": 0.3 });
+        // What cannot be is said.
+        let refused =
+            |api: &mut Api, action: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: vec![action],
+                dry_run: true,
+            })) {
+                Reply::Bridge(report) => report.actions[0].error.is_some(),
+                _ => panic!("not a report"),
+            };
+        assert!(refused(
+            &mut api,
+            json!({ "do": "attach", "clip": film, "to": film, "track": "nothing" })
+        ));
+        assert!(refused(
+            &mut api,
+            json!({ "do": "attach_effect", "clip": film, "track": "nothing", "effect": "concat.gaussian-blur" })
+        ));
+        let nobody = json!({ "method": "clips.track", "path": path, "clipId": film, "target": { "kind": "head", "index": 9 } });
+        let error = track(&mut api, &events, nobody).expect_err("nobody there");
+        assert!(error.message.contains("no head"), "{error}");
+
+        // A following that is stopped says so and leaves nothing behind.
+        let other = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 0.5, "target": point, "space": "frame" });
+        let Reply::Started(started) =
+            ok(api.dispatch(serde_json::from_value(other).expect("parses")))
+        else {
+            panic!("not a job");
+        };
+        ok(api.dispatch(Request::TrackCancel {
+            job: started.job.clone(),
+        }));
+        api.finish();
+        let all = events.lock().expect("events");
+        assert!(all.iter().any(|event| matches!(event,
+            Event::TrackFailed { job, error, .. } if *job == started.job && error.code == ErrorCode::Cancelled)));
+    }
+
+    /// The picture of a stabilized clip is not where the file has it; what
+    /// is put on a thing in it is where the renderer shows the thing.
+    #[test]
+    fn a_sticker_goes_along_in_a_stabilized_clip() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Steadied");
+        let film = made(
+            &scratch,
+            "film.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "nullsrc=s=400x240:r=30:d=0.03,format=yuv444p,geq=lum='120+50*sin(X/11)*cos(Y/8)+30*sin(X*Y/900)':cb=128:cr=128,loop=-1:1,trim=duration=3,setpts=N/30/TB",
+                "-f",
+                "lavfi",
+                "-i",
+                THING,
+                "-filter_complex",
+                "[0][1]overlay=x='90+40*t':y=90,crop=320:180:x='40+12*sin(9*t)':y='30+10*cos(7*t)',format=yuv420p",
+                "-crf",
+                "12",
+            ],
+        );
+        let (Some(film), Some(dot)) = (film, made(&scratch, "dot.png", &DOT)) else {
+            return; // no ffmpeg on this machine
+        };
+        let film = laid(&mut api, &path, &film);
+        api.apply_doc(
+            &path,
+            DocCommand::SetClipStabilize {
+                item: film.parse().expect("an id"),
+                stabilize: Some(dm::Stabilize {
+                    smoothness: 0.8,
+                    max_zoom: 1.3,
+                    keep_rotation: false,
+                    tripod: false,
+                }),
+            },
+        )
+        .expect("to be stabilized");
+        let project_dir = std::path::PathBuf::from(&path);
+        for (_, request) in Stabilizers::requests(&doc(&api, &path), &project_dir) {
+            api.stabilizers
+                .analyse(&request, &mut |_| {})
+                .expect("measured");
+        }
+        let times = [0.0, 0.4, 0.8, 1.3, 1.7, 2.2, 2.6, 2.9];
+        let truth: Vec<(f64, f64, usize)> = times
+            .iter()
+            .map(|t| middle(&mut api, &path, *t, true).expect("it shows"))
+            .collect();
+        let (x, y) = (
+            truth[2].0 / f64::from(SEEN.0),
+            truth[2].1 / f64::from(SEEN.1),
+        );
+        let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 0.8, "target": { "kind": "point", "x": x, "y": y, "size": 0.3 } });
+        let found = track(&mut api, &events, ask).expect("followed");
+        assert!(found.seen > 0.98, "{}", found.seen);
+        let sticker = laid(&mut api, &path, &dot);
+        bridged(
+            &mut api,
+            &path,
+            json!([
+                { "do": "set_transform", "clip": sticker, "scale": 0.1 },
+                { "do": "attach", "clip": sticker, "to": film, "track": found.id, "snap": true }
+            ]),
+        );
+        for (t, was) in times.iter().zip(&truth) {
+            let now = middle(&mut api, &path, *t, false).expect("the sticker shows");
+            let off = (now.0 - was.0).hypot(now.1 - was.1);
+            assert!(off < 4.0, "{off} off at {t}");
+        }
+    }
+
     /// Smart Reframe as the phone does it: the clip looked through as a job,
     /// which can be stopped, then the frame and the crop in one step.
     #[test]
@@ -4977,10 +5561,15 @@ mod tests {
         let bumps =
             [&one, &two].map(|clip| json!({ "do": "head_bump", "clip": clip, "place": place }));
         let held = doc(&api, &path);
-        let (edit, went) = hands::run(api.dirs(), &held, &bumps).expect("ran");
+        let (edit, went) = hands::run(api.dirs(), Path::new(&path), &held, &bumps).expect("ran");
         assert!(went.iter().all(|one| one.ok) && edit.is_some());
-        let (edit, went) =
-            hands::run(api.dirs(), &held, &[json!({ "do": "mixtape" })]).expect("ran");
+        let (edit, went) = hands::run(
+            api.dirs(),
+            Path::new(&path),
+            &held,
+            &[json!({ "do": "mixtape" })],
+        )
+        .expect("ran");
         assert!(went[0].error.is_some() && edit.is_none());
 
         // Not before the song was heard.

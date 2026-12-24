@@ -696,6 +696,69 @@ fn a_mask_stack_matches_the_cpu_reference() {
     }
 }
 
+/// An effect that works inside a mask changes the picture there and leaves
+/// it alone outside, wherever the crop and the flip put the shape; the next
+/// effect runs over all of what comes out.
+#[test]
+fn an_effect_works_inside_its_mask() {
+    use concat_core::mask::{MaskMode, ShapeMask, StackedMask};
+    let Some(mut gpu) = gpu() else { return };
+    let inside = |x: f64| StackedMask {
+        // Cuts nothing itself, as a mask kept for an effect does.
+        mode: MaskMode::None,
+        ..StackedMask::adding(ShapeMask {
+            x,
+            width: 0.4,
+            height: 0.4,
+            ..ShapeMask::default()
+        })
+    };
+    let pass = |within| ShaderPass {
+        within: Some(within),
+        ..package("test.invert", INVERT, "", &[], 1.0)
+    };
+    let mut one = layer(solid(80, 40, [200, 200, 200, 255]));
+    one.flip_h = true;
+    one.effects = vec![pass(inside(0.25))];
+    let mut drawn = plan(80, 40, vec![one]);
+    let near = |frame: &Frame, x: u32, want: i32| {
+        let got = i32::from(frame.pixel(x, 20).expect("in the frame")[0]);
+        assert!((got - want).abs() <= 3, "{got} and not {want} at {x}");
+    };
+    // Its place is on the picture as it is seen, so not flipped with it.
+    let frame = gpu.render(&drawn);
+    near(&frame, 60, 55);
+    near(&frame, 20, 200);
+    near(&frame, 40, 200);
+
+    // Twice over is as it was, and one with no mask runs over all of it.
+    drawn.layers[0].effects = vec![pass(inside(0.25)), pass(inside(0.25))];
+    near(&gpu.render(&drawn), 60, 200);
+    drawn.layers[0].effects = vec![
+        pass(inside(0.25)),
+        package("test.invert", INVERT, "", &[], 1.0),
+        pass(inside(-0.25)),
+    ];
+    let frame = gpu.render(&drawn);
+    near(&frame, 60, 200);
+    near(&frame, 20, 200);
+    near(&frame, 40, 55);
+
+    // One drawn in several passes keeps inside its mask as well.
+    let mut staged = in_passes(
+        "fn small(uv: vec2<f32>) -> vec4<f32> { return sample(uv) * vec4<f32>(0.0, 0.0, 0.0, 1.0); }\n\
+         fn effect(uv: vec2<f32>) -> vec4<f32> { return small_at(uv); }",
+        "[[wgsl.pass]]\ntarget = \"small\"\nshrink = [\"4\", \"4\"]\n",
+        "",
+        1.0,
+    );
+    staged.within = Some(inside(0.25));
+    drawn.layers[0].effects = vec![staged];
+    let frame = gpu.render(&drawn);
+    near(&frame, 60, 0);
+    near(&frame, 20, 200);
+}
+
 /// A masked picture never counts as covering the frame, and its canvas
 /// background is drawn whole behind it - the mask cuts the picture, not
 /// what stands behind it.

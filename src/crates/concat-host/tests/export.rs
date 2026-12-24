@@ -688,6 +688,7 @@ impl Studio {
             bitrate_kbps: 0,
             color_range: self.range,
             hdr: false,
+            ..Default::default()
         };
         let titles = self
             .titles
@@ -880,6 +881,7 @@ fn an_export_draws_on_a_lent_compositor() {
         bitrate_kbps: 0,
         color_range: concat_media::ColorRange::Limited,
         hdr: false,
+        ..Default::default()
     };
     let request = export::request(&studio.session, &spec, Vec::new());
     let written = export::run_on(
@@ -1441,6 +1443,7 @@ fn an_hlg_timeline_exports_as_hdr_or_sdr() {
             bitrate_kbps: 0,
             color_range: concat_media::ColorRange::Limited,
             hdr,
+            ..Default::default()
         };
         let request = export::request(&studio.session, &spec, Vec::new());
         export::run(&request, &AtomicBool::new(false), |_| {})
@@ -2660,3 +2663,6 @@ mod consolidate;
 
 #[path = "export/resume.rs"]
 mod resume;
+
+#[path = "export/span.rs"]
+mod span;

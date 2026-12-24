@@ -514,6 +514,8 @@ impl ExportPane {
             // Video range, what every player and every platform expects.
             color_range: ColorRange::Limited,
             hdr: self.hdr(studio),
+            span: None,
+            fallback: false,
         };
         // What the export's thread needs, taken here and nothing more: a
         // copy of the edit, its folder, the frame and the rate, and the
