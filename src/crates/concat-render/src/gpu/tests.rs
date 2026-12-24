@@ -743,6 +743,20 @@ fn an_effect_works_inside_its_mask() {
     near(&frame, 60, 200);
     near(&frame, 20, 200);
     near(&frame, 40, 55);
+
+    // One drawn in several passes keeps inside its mask as well.
+    let mut staged = in_passes(
+        "fn small(uv: vec2<f32>) -> vec4<f32> { return sample(uv) * vec4<f32>(0.0, 0.0, 0.0, 1.0); }\n\
+         fn effect(uv: vec2<f32>) -> vec4<f32> { return small_at(uv); }",
+        "[[wgsl.pass]]\ntarget = \"small\"\nshrink = [\"4\", \"4\"]\n",
+        "",
+        1.0,
+    );
+    staged.within = Some(inside(0.25));
+    drawn.layers[0].effects = vec![staged];
+    let frame = gpu.render(&drawn);
+    near(&frame, 60, 0);
+    near(&frame, 20, 200);
 }
 
 /// A masked picture never counts as covering the frame, and its canvas

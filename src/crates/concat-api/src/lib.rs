@@ -4826,11 +4826,12 @@ mod tests {
     }
 
     /// An effect put on the thing takes it out wherever it is, and nothing
-    /// else.
+    /// else. Big pixels and not a blur: a wide blur does not finish on
+    /// Windows' software adapter (see `heavy_gpu` in concat-render).
     #[test]
-    fn a_blur_goes_where_the_thing_goes() {
+    fn an_effect_goes_where_the_thing_goes() {
         let (mut api, scratch, events) = api();
-        let path = project(&mut api, &scratch, "Blurred");
+        let path = project(&mut api, &scratch, "Hidden");
         let Some(film) = crossing(&mut api, &scratch, &path, false) else {
             return; // no ffmpeg on this machine
         };
@@ -4839,18 +4840,18 @@ mod tests {
         let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 1.8, "target": { "kind": "point", "x": x, "y": y, "size": 0.3 }, "space": "frame" });
         let found = track(&mut api, &events, ask).expect("followed");
 
-        // The blur takes the magenta out where it is, and only there.
+        // It takes the magenta out where it is, and only there.
         let plain = api.pixels(&path, 1.8, Some(SEEN)).expect("draws").2;
         bridged(
             &mut api,
             &path,
-            json!([{ "do": "attach_effect", "clip": film, "track": found.id, "effect": "concat.gaussian-blur", "params": { "radius": 40.0 }, "grow": 1.6 }]),
+            json!([{ "do": "attach_effect", "clip": film, "track": found.id, "effect": "concat.pixelate", "params": { "size": 64 }, "grow": 1.6 }]),
         );
-        let blurred = api.pixels(&path, 1.8, Some(SEEN)).expect("draws").2;
+        let hidden = api.pixels(&path, 1.8, Some(SEEN)).expect("draws").2;
         let (mut near, mut far) = (0, 0);
         for (k, (a, b)) in plain
             .chunks_exact(4)
-            .zip(blurred.chunks_exact(4))
+            .zip(hidden.chunks_exact(4))
             .enumerate()
         {
             let (x, y) = (f64::from(k as u32 % SEEN.0), f64::from(k as u32 / SEEN.0));
