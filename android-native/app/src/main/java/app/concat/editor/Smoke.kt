@@ -74,7 +74,7 @@ object Smoke {
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
                     is ExportState.Done -> {
                         nod(app, path, clipId)
-                        panels(path)
+                        panels(app, path)
                         light(app, end)
                         Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
                     }
@@ -126,8 +126,9 @@ object Smoke {
      * Each of OverFlow's screens up for a moment: one that cannot be drawn
      * takes the app down with it. The script takes a picture at each line.
      */
-    private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+    private suspend fun panels(app: ConcatApplication, path: String) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor", "marks", "pick")) {
+            if (tool == "marks") song(app, path)
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")
@@ -141,6 +142,38 @@ object Smoke {
         }
         show.value = null
         delay(1_000)
+    }
+
+    /**
+     * A song under the picture, its beats marked, with two marks of the
+     * person's own and the top lane hidden: what the timeline
+     * shows of all that. The song is a click every half second, the first
+     * of four higher.
+     */
+    private suspend fun song(app: ConcatApplication, path: String) {
+        try {
+            val rate = 22_050
+            val sound = java.nio.ByteBuffer.allocate(44 + rate * 12 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            sound.put("RIFF".toByteArray()).putInt(36 + rate * 12 * 2).put("WAVEfmt ".toByteArray()).putInt(16)
+                .putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(rate * 12 * 2)
+            for (i in 0 until rate * 12) {
+                val into = (i % (rate / 2)) / rate.toDouble()
+                val pitch = if (i / (rate / 2) % 4 == 0) 1_600 else 900
+                sound.putShort((kotlin.math.sin(2 * Math.PI * pitch * into) * kotlin.math.exp(-into * 40) * 26_000).toInt().toShort())
+            }
+            val file = File(app.filesDir, "smoke-song.wav").apply { writeBytes(sound.array()) }
+            val media = app.api.import(path, file.absolutePath).media.first { it.path == file.absolutePath }
+            app.api.apply(path, Commands.addClipsInSequence(listOf(media.id), 0.0))
+            app.api.apply(path, Commands.setMediaBeats(media.id, "zoom"))
+            app.api.apply(path, Commands.addMarker(0.5, "drop", "#ff6b8b"))
+            app.api.apply(path, Commands.addMarker(1.6))
+            val top = app.api.get(path).tracks.last().id
+            val view = app.api.apply(path, Commands.setTrackFlag(top, "visible", false))
+            app.api.save(path)
+            Log.i(TAG, "smoke: note: song: ${view.markers.size} marks, beats ${view.media.first { it.id == media.id }.beats}, top lane shown: ${view.tracks.last().visible}")
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the song did not work: ${error.message}")
+        }
     }
 
     /**

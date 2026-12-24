@@ -105,7 +105,12 @@ data class MediaItem(
     val height: Int = 0,
     /** A template's slot: the file a person's own replaces when the template is used. */
     val placeholder: Boolean = false,
+    /** Which of its beats are marked on the timeline (`zoom`, `every`, `second`, `bar`), or none. */
+    val beats: String? = null,
 )
+
+/** One of the person's own marks on the timeline; [color] is `#rrggbbaa`, or none for the app's. */
+data class Marker(val id: String, val time: Double, val name: String, val color: String?)
 
 /** One lane; [captions] is a caption lane's shared look (`{style, offsetY}`), none for any other. */
 data class Track(val id: String, val visible: Boolean, val muted: Boolean, val captions: JSONObject? = null)
@@ -190,6 +195,8 @@ data class ProjectView(
     val timelineId: String = "",
     /** The cover as the document holds it (`{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`), or none. */
     val cover: JSONObject? = null,
+    /** The person's own marks on the active timeline, in order of time. */
+    val markers: List<Marker> = emptyList(),
 ) {
     val fps: Double get() = rateNum.toDouble() / rateDen.coerceAtLeast(1)
     val duration: Double get() = clips.maxOfOrNull { it.end } ?: 0.0
@@ -233,6 +240,7 @@ data class ProjectView(
                         width = it.optInt("width"),
                         height = it.optInt("height"),
                         placeholder = it.optBoolean("placeholder"),
+                        beats = it.optString("beats").ifEmpty { null },
                     )
                 },
                 tracks = (timeline.optJSONArray("tracks") ?: JSONArray()).objects().map {
@@ -288,6 +296,9 @@ data class ProjectView(
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },
                 timelineId = timeline.optString("id"),
+                markers = (timeline.optJSONArray("markers") ?: JSONArray()).objects().map {
+                    Marker(it.optString("id"), it.optDouble("time", 0.0), it.optString("name"), it.optString("color").ifEmpty { null })
+                },
             )
         }
 

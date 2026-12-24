@@ -84,6 +84,12 @@ object AppSettings {
     /** Every change to a clip's placement puts a keyframe at the playhead. */
     var autoKey by flag("autoKey", false)
 
+    /** A trimmed edge takes the rest of its lane along, instead of leaving a gap. */
+    var rippleTrim by flag("rippleTrim", false)
+
+    /** The lanes' switches show at the timeline's left. */
+    var trackHeads by flag("trackHeads", true)
+
     /** Where an edit to the beat starts: a style's name, its length (0 for the song's), and the moments picked by what happens. */
     var beatStyle by words("beatStyle", "Velocity")
     var beatLength by number("beatLength", 0)

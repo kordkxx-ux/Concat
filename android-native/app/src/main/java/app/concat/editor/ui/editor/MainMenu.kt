@@ -35,6 +35,8 @@ val MAIN_TOOLS: List<MainTool> = listOf(
     MainTool("reframe", ConcatIcons.Frame, R.string.phoneReframe_title),
     MainTool("aspect", ConcatIcons.Fit, R.string.phoneEditor_aspect),
     MainTool("background", ConcatIcons.Slot, R.string.clipInspector_background),
+    MainTool("marker", ConcatIcons.Tag, R.string.phoneTimeline_marker),
+    MainTool("pick", ConcatIcons.Pointer, R.string.phoneTimeline_pick),
     MainTool("edit", ConcatIcons.Split, R.string.titleBar_edit),
 )
 
