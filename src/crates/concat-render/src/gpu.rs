@@ -33,11 +33,12 @@
 use std::collections::HashMap;
 
 use concat_core::frame::Frame;
-use concat_core::mask::{MaskStack, MaskUniform, StackUniform};
+use concat_core::mask::{MaskMode, MaskStack, MaskUniform, StackUniform, StackedMask};
 
 /// What the mask pass's pipeline is cached under.
 const MASK_STACK_KEY: &str = "concat.mask-stack/1";
-use concat_core::shader::{Lut, RevealMap, ShaderPass, TransitionPass};
+const WITHIN_KEY: &str = "concat.within/1";
+use concat_core::shader::{Lut, RevealMap, ShaderPass, Stage, TransitionPass};
 use concat_core::timeline::Blend;
 
 use crate::compositor::Compositor;
@@ -214,9 +215,8 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VsOut {
     return out;
 }
 
-@fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let matte = textureSampleLevel(source, source_sampler, in.uv, 0.0).a;
+/// How much the masks keep at `uv`: `concat_core::mask::stack_coverage`.
+fn stack_kept(uv: vec2<f32>) -> f32 {
     let count = i32(round(params.header.x));
     var kept = 1.0;
     if (count > 0 && i32(round(params.masks[3].x)) == 1) {
@@ -230,7 +230,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         let b = params.masks[i * 4 + 1];
         let c = params.masks[i * 4 + 2];
         let d = params.masks[i * 4 + 3];
-        let k = mask_coverage_grown(a, b, c, in.uv, d.z);
+        let k = mask_coverage_grown(a, b, c, uv, d.z);
         let covered = k * d.y;
         let mode = i32(round(d.x));
         if (mode == 1) {
@@ -241,7 +241,29 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             kept = kept * (1.0 - d.y + k * d.y);
         }
     }
-    return vec4<f32>(1.0, 1.0, 1.0, matte * kept);
+    return kept;
+}
+"#;
+
+/// What ends the mask pass: the coverage, times the matte it is given.
+const MASK_MATTE_WGSL: &str = r#"
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let matte = textureSampleLevel(source, source_sampler, in.uv, 0.0).a;
+    return vec4<f32>(1.0, 1.0, 1.0, matte * stack_kept(in.uv));
+}
+"#;
+
+/// What ends it for an effect that works inside a mask: the layer as it was
+/// where the mask does not cover, what the effect made of it where it does.
+const MASK_WITHIN_WGSL: &str = r#"
+@group(0) @binding(2) var treated: texture_2d<f32>;
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let was = textureSampleLevel(source, source_sampler, in.uv, 0.0);
+    let now = textureSampleLevel(treated, source_sampler, in.uv, 0.0);
+    return mix(was, now, clamp(stack_kept(in.uv), 0.0, 1.0));
 }
 "#;
 
@@ -1425,6 +1447,7 @@ pub struct WgpuCompositor {
     white: std::sync::Arc<Frame>,
     /// The mask pass's module: the shared mask arithmetic and the pass.
     mask_stack_source: std::sync::Arc<str>,
+    within_source: std::sync::Arc<str>,
     /// Set once the device is given up: when it says it is gone - its lost
     /// callback, Direct3D 12's removed reason - or after [`STRIKES`] frames
     /// in a row failed on it. The compositor then answers every composite
@@ -2382,7 +2405,8 @@ impl WgpuCompositor {
                 white.fill([255, 255, 255, 255]);
                 std::sync::Arc::new(white)
             },
-            mask_stack_source: format!("{MASK_WGSL}{MASK_STACK_WGSL}").into(),
+            mask_stack_source: format!("{MASK_WGSL}{MASK_STACK_WGSL}{MASK_MATTE_WGSL}").into(),
+            within_source: format!("{MASK_WGSL}{MASK_STACK_WGSL}{MASK_WITHIN_WGSL}").into(),
             dead: false,
             strikes: 0,
             gone: std::sync::Arc::default(),
@@ -2784,6 +2808,7 @@ impl WgpuCompositor {
             lut: None,
             reveal_map: None,
             stages: Vec::new(),
+            within: None,
         };
         self.shader(&pass);
         if !self.shaders.contains_key(MASK_STACK_KEY) {
@@ -4398,7 +4423,7 @@ impl WgpuCompositor {
                     (lut_id, reveal_id),
                     &mut spare,
                 );
-                current = target;
+                (current, turns) = self.settled((width, height), current, target, pass, turns);
                 drawn += 1;
                 continue;
             }
@@ -4453,10 +4478,134 @@ impl WgpuCompositor {
                 render.draw(0..3, 0..1);
             }
             self.queue.submit([encoder.finish()]);
-            current = target;
+            (current, turns) = self.settled((width, height), current, target, pass, turns);
             drawn += 1;
         }
         current
+    }
+
+    /// The picture after a pass that read `before` and drew `after`, and the
+    /// textures the next passes take turns with: what it drew, or, for one
+    /// that works inside a mask, that inside it and the picture as it was
+    /// outside, in a texture of its own.
+    fn settled(
+        &mut self,
+        size: (u32, u32),
+        before: usize,
+        after: usize,
+        pass: &ShaderPass,
+        turns: [Option<usize>; 2],
+    ) -> (usize, [Option<usize>; 2]) {
+        match &pass.within {
+            Some(mask) => (self.mix_within(size, before, after, mask), turns),
+            None => (after, turns),
+        }
+    }
+
+    /// `after` inside `mask` and `before` outside it, in a pooled texture
+    /// of their size. A driver that refuses the pass leaves `before`: an
+    /// effect meant for one place is better missing than everywhere.
+    fn mix_within(
+        &mut self,
+        (width, height): (u32, u32),
+        before: usize,
+        after: usize,
+        mask: &StackedMask,
+    ) -> usize {
+        let stack = MaskStack {
+            masks: vec![StackedMask {
+                mode: MaskMode::Add,
+                ..*mask
+            }],
+        };
+        let pixel = 1.0 / width.min(height).max(1) as f32;
+        let mix = ShaderPass {
+            package: "concat.within".to_owned(),
+            key: WITHIN_KEY.to_owned(),
+            source: self.within_source.clone(),
+            params: MaskStack::params_bytes(&stack.uniform(width as f32, height as f32, pixel)),
+            values: Default::default(),
+            intensity: 1.0,
+            lut: None,
+            reveal_map: None,
+            // What the pass drew is bound where a package's first picture
+            // is; the stage itself is never drawn.
+            stages: vec![Stage {
+                entry: "fs_main".to_owned(),
+                shrink: [1, 1],
+                kept: false,
+            }],
+            within: None,
+        };
+        self.shader(&mix);
+        if !self.shaders.contains_key(WITHIN_KEY) {
+            return before;
+        }
+        let target = self.claim(width, height);
+        let lut_id = self.lut_group(None);
+        let reveal_id = self.reveal_group(None);
+        let shader = &self.shaders[WITHIN_KEY];
+        let frame_block: [f32; 8] = [width as f32, height as f32, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+        let frame_bytes: Vec<u8> = frame_block.iter().flat_map(|v| v.to_le_bytes()).collect();
+        self.queue.write_buffer(&shader.frame, 0, &frame_bytes);
+        let mut params = mix.params;
+        params.resize(shader.params.size() as usize, 0);
+        self.queue.write_buffer(&shader.params, 0, &params);
+        let view = |index: usize| {
+            self.pool[&(width, height)][index]
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        let (was, drew, into) = (view(before), view(after), view(target));
+        let inputs = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("concat within"),
+            layout: &self.pictures_layouts[&1],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&was),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&drew),
+                },
+            ],
+        });
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("concat within"),
+            });
+        {
+            let mut render = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("concat within"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &into,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            render.set_pipeline(&shader.pipeline);
+            render.set_bind_group(0, &inputs, &[]);
+            render.set_bind_group(1, &shader.bind_group, &[]);
+            render.set_bind_group(2, &self.luts[&lut_id], &[]);
+            render.set_bind_group(3, &self.reveals[&reveal_id], &[]);
+            render.draw(0..3, 0..1);
+        }
+        self.queue.submit([encoder.finish()]);
+        target
     }
 
     /// One package drawn in several passes, over the pooled texture `layer`,

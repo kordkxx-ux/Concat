@@ -357,11 +357,22 @@ const EARS: f32 = 0.08;
 const SHOULDERS: f32 = 2.6;
 const DOWN: f32 = 6.0;
 
+/// The head this face is on, from crown to chin; past the picture's edge
+/// where the head is.
+pub(crate) fn head_of_face(face: &Face) -> Area {
+    let [left, top, right, bottom] = face.bounds;
+    let (w, h) = (right - left, bottom - top);
+    Area {
+        left: left - EARS * w,
+        top: top - CROWN * h,
+        right: right + EARS * w,
+        bottom,
+    }
+}
+
 /// Whoever has this face, as much of them as is in the picture: their
 /// head from crown to chin, and the body under it as people are built.
 fn of_face(face: &Face) -> Option<Found> {
-    let [left, top, right, bottom] = face.bounds;
-    let (w, h) = (right - left, bottom - top);
     let within = |area: Area| {
         let area = Area {
             left: area.left.clamp(0.0, 1.0),
@@ -371,19 +382,14 @@ fn of_face(face: &Face) -> Option<Found> {
         };
         (area.width() > 0.0 && area.height() > 0.0).then_some(area)
     };
-    let head = Area {
-        left: left - EARS * w,
-        top: top - CROWN * h,
-        right: right + EARS * w,
-        bottom,
-    };
+    let head = head_of_face(face);
     let reach = SHOULDERS * head.width() / 2.0;
     let middle = head.centre().0;
     let body = Area {
         left: middle - reach,
         top: head.top,
         right: middle + reach,
-        bottom: bottom + DOWN * head.height(),
+        bottom: head.bottom + DOWN * head.height(),
     };
     Some(Found {
         head: within(head)?,
@@ -1263,6 +1269,7 @@ mod tests {
     fn a_face_is_a_head_over_a_body_inside_the_picture() {
         let face = |bounds| Face {
             bounds,
+            eyes: [(0.0, 0.0); 2],
             mouth: (0.0, 0.0),
             nose: (0.0, 0.0),
             sure: 0.9,

@@ -497,9 +497,23 @@ pub fn catalogue() -> Vec<Tool> {
             Raw,
         ),
         method(
+            "clips_track",
+            "Follow something in a clip",
+            "Follows one thing through a clip's picture, before and after the moment `at` (the timeline's seconds; the clip's first moment by default), as a job: returns a `job` id; follow it with `export_status`. `target` is `{kind: \"point\", x, y, size}` for whatever is there (`size`: how large it is, a share of the picture's shorter side, 0.12 by default) or `{kind: \"head\"}` for a head, with `index` as `clips_heads` counts them or `x`, `y` on it. Places are shares of the clip's picture from its top left, or of the frame with `space: \"frame\"`. Once done, the status's `track` has its `id`, the share of the clip it is `seen` in and where on the timeline it is `lost`. It changes nothing: `bridge_run`'s `attach` and `attach_effect` take the `id`. Where it went wrong or lost the thing, ask again with `fixes`: [{time, x, y}].",
+            "clips.track",
+            Raw,
+        ),
+        method(
+            "track_cancel",
+            "Stop following",
+            "Stops a `clips_track` job; nothing of it is kept.",
+            "track.cancel",
+            Raw,
+        ),
+        method(
             "bridge_run",
             "Edit by name",
-            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
+            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `attach` makes a title, sticker, picture or video (`clip`) go along with what `clips_track` followed in another (`to`, `track`), by keys on its place, size and turn; `snap: true` puts it on the thing, `dy: -1` over it, `lost` is `glide`, `hold` or `hide`. `attach_effect` puts an effect (`effect`, `params`) on `clip` only where the thing is, such as a blur over a face. `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
             "bridge.run",
             Raw,
         ),
@@ -1193,6 +1207,11 @@ mod tests {
             ),
             ("clips_heads", json!({ "path": "/tmp/Cut", "clipId": "c1" })),
             ("heads_cancel", json!({ "job": "j1" })),
+            (
+                "clips_track",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "at": 1.0, "target": { "kind": "point", "x": 0.5, "y": 0.4 }, "fixes": [{ "time": 2.0, "x": 0.6, "y": 0.4 }] }),
+            ),
+            ("track_cancel", json!({ "job": "j1" })),
             (
                 "bridge_run",
                 json!({ "path": "/tmp/Cut", "actions": [{ "do": "head_bump", "clip": "c1", "preset": "aggressive_mixtape" }] }),

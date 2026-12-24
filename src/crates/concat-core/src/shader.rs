@@ -31,6 +31,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use crate::mask::StackedMask;
+
 /// One fragment pass over a layer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShaderPass {
@@ -66,6 +68,10 @@ pub struct ShaderPass {
     /// its own that every pass after it may read: empty for a package drawn
     /// in one pass, which is most of them. The last pass is `fs_main`.
     pub stages: Vec<Stage>,
+    /// Where it works, at this frame: what the pass draws is kept inside
+    /// this shape and the layer as it was outside it, whatever the shape's
+    /// mode. None works on all of the layer.
+    pub within: Option<StackedMask>,
 }
 
 impl ShaderPass {

@@ -1202,6 +1202,7 @@ dependencies = [
  "concat-footage",
  "concat-host",
  "concat-speech",
+ "concat-vision",
  "png 0.17.16",
  "schemars",
  "serde",

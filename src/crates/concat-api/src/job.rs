@@ -111,6 +111,7 @@ impl Book {
             | Event::CutoutFailed { error, .. }
             | Event::ScenesFailed { error, .. }
             | Event::HeadsFailed { error, .. }
+            | Event::TrackFailed { error, .. }
             | Event::ReverseFailed { error, .. } => {
                 status.state = if error.code == ErrorCode::Cancelled {
                     JobState::Cancelled
@@ -134,6 +135,14 @@ impl Book {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
             }
+            Event::TrackDone { found, .. } => {
+                status.state = JobState::Done;
+                status.fraction = 1.0;
+                status.track = Some(crate::TrackFound {
+                    path: Vec::new(),
+                    ..found.clone()
+                });
+            }
             Event::SpeechDone { file, .. }
             | Event::SmoothDone { file, .. }
             | Event::ReverseDone { file, .. } => {
@@ -155,6 +164,10 @@ impl Book {
             }
             Event::ScenesProgress { fraction, .. } | Event::HeadsProgress { fraction, .. } => {
                 status.stage = Some("watching".to_owned());
+                status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
+            }
+            Event::TrackProgress { fraction, .. } => {
+                status.stage = Some("following".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
             Event::SmoothProgress { fraction, .. } => {

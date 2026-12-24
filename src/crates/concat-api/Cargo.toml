@@ -17,6 +17,7 @@ concat-host.workspace = true
 concat-speech = { workspace = true, features = ["beats"] }
 # The edit to the beat of a song: beats.lay.
 concat-footage.workspace = true
+concat-vision.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 # The frame method hands back a PNG: the one picture format every

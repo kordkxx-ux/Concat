@@ -953,6 +953,7 @@ mod tests {
             lut: None,
             reveal_map: None,
             stages: Vec::new(),
+            within: None,
         };
         let mut frame_plan = plan(8, 8, vec![red, blue]);
         frame_plan.treatments = vec![PlannedTreatment {
@@ -1057,6 +1058,7 @@ mod tests {
             lut: None,
             reveal_map: None,
             stages: Vec::new(),
+            within: None,
         }];
         assert!(CpuCompositor::leaves_out(&treated));
         let deep = Frame::from_rgba64(2, 2, vec![0xff; 32], Signal::Hlg).expect("deep");

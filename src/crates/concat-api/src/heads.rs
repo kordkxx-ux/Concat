@@ -240,6 +240,39 @@ type Track = Vec<(f64, HeadAt)>;
 
 /// The heads in a clip, the largest first.
 fn followed(item: &dm::Item, people: &People, moves: bool) -> Vec<(HeadFound, Track)> {
+    numbered(item, people, moves)
+        .into_iter()
+        .map(|(_, found, path)| (found, path))
+        .collect()
+}
+
+/// Who is in a clip's file and its shots, looked for when that is not
+/// known, and the number each head of the clip has there, in the order
+/// [`crate::Request::ClipsHeads`] counts them. A still has no shots.
+#[allow(clippy::type_complexity)]
+pub(crate) fn ranked(
+    dirs: &concat_host::AppDirs,
+    document: &Model,
+    item: &dm::Item,
+    stop: &AtomicBool,
+    said: &mut dyn FnMut(f32),
+) -> Result<((People, Option<concat_footage::shots::Shots>), Vec<u32>), concat_core::Halt> {
+    let (file, moves, span) = footage(document, item)
+        .ok_or_else(|| concat_core::Halt::from("only a video or a picture has a head to find"))?;
+    let (people, shots) = if moves {
+        People::within(dirs, Path::new(&file), span, 2, stop, said)?
+    } else {
+        People::of(dirs, Path::new(&file), 1, stop, said)?
+    };
+    let order = numbered(item, &people, moves)
+        .into_iter()
+        .map(|(who, _, _)| who)
+        .collect();
+    Ok(((people, moves.then_some(shots)), order))
+}
+
+/// [`followed`], with the number each has among the file's people.
+fn numbered(item: &dm::Item, people: &People, moves: bool) -> Vec<(u32, HeadFound, Track)> {
     let whole = long(item);
     let mut out: Vec<(u32, f32, Track)> = Vec::new();
     for sample in &people.samples {
@@ -267,9 +300,9 @@ fn followed(item: &dm::Item, people: &People, moves: bool) -> Vec<(HeadFound, Tr
             }
         }
     }
-    let mut heads: Vec<(HeadFound, Track)> = out
+    let mut heads: Vec<(u32, HeadFound, Track)> = out
         .into_iter()
-        .map(|(_, sure, mut path)| {
+        .map(|(who, sure, mut path)| {
             path.sort_by(|a, b| a.0.total_cmp(&b.0));
             path.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-3);
             let middle = path[path.len() / 2].1;
@@ -290,14 +323,14 @@ fn followed(item: &dm::Item, people: &People, moves: bool) -> Vec<(HeadFound, Tr
                 },
                 seen,
             };
-            (found, path)
+            (who, found, path)
         })
         .collect();
     let weight =
         |found: &HeadFound| found.head.size * (0.3 + 0.7 * found.seen) * (0.4 + found.sure);
-    heads.sort_by(|a, b| weight(&b.0).total_cmp(&weight(&a.0)));
+    heads.sort_by(|a, b| weight(&b.1).total_cmp(&weight(&a.1)));
     heads.truncate(MOST);
-    for (index, (found, _)) in heads.iter_mut().enumerate() {
+    for (index, (_, found, _)) in heads.iter_mut().enumerate() {
         found.index = index;
     }
     heads

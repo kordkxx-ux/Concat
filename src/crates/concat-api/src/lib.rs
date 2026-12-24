@@ -44,6 +44,7 @@ mod project_close_tests;
 mod ramps;
 pub mod rpc;
 pub mod summary;
+pub mod track;
 pub mod wire;
 
 use std::collections::BTreeMap;
@@ -74,6 +75,7 @@ pub use message::{
     ModelInfo, ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response,
     SettingsView, ShapeCard, Started, Suggestion, VersionInfo, VoiceItem, Written,
 };
+pub use message::{TrackFix, TrackFound, TrackGap, TrackPoint, TrackSpace, TrackTarget};
 
 /// The export sheet's middle quality, and what an export gets when the
 /// caller says nothing.
@@ -274,7 +276,7 @@ pub struct Api {
     reversers: Arc<concat_host::Reversers>,
     /// The same for copies with the frames between.
     smoothers: Arc<concat_host::Smoothers>,
-    /// The stop flags of the looks for heads.
+    /// The stop flags of the looks for heads and of the followings.
     looking: BTreeMap<String, Arc<std::sync::atomic::AtomicBool>>,
 }
 
@@ -601,6 +603,20 @@ impl Api {
                 Ok(Reply::Started(self.find_heads(&path, &clip_id)?))
             }
             Request::HeadsCancel { job } => {
+                self.cancel_heads(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::ClipsTrack {
+                path,
+                clip_id,
+                target,
+                at,
+                fixes,
+                space,
+            } => Ok(Reply::Started(
+                self.track_clip(&path, &clip_id, &target, at, &fixes, space)?,
+            )),
+            Request::TrackCancel { job } => {
                 self.cancel_heads(&job)?;
                 Ok(Reply::Done(Done {}))
             }
@@ -4235,6 +4251,407 @@ mod tests {
             "{}",
             refused.message
         );
+    }
+
+    /// Follows a thing in a clip and says what was found.
+    fn track(
+        api: &mut Api,
+        events: &Mutex<Vec<Event>>,
+        ask: serde_json::Value,
+    ) -> Result<TrackFound, ApiError> {
+        let request: Request = serde_json::from_value(ask).expect("parses");
+        let Reply::Started(started) = ok(api.dispatch(request)) else {
+            panic!("not a job");
+        };
+        api.finish();
+        let all = events.lock().expect("events");
+        all.iter()
+            .rev()
+            .find_map(|event| match event {
+                Event::TrackDone { job, found, .. } if *job == started.job => {
+                    Some(Ok(found.clone()))
+                }
+                Event::TrackFailed { job, error, .. } if *job == started.job => {
+                    Some(Err(error.clone()))
+                }
+                _ => None,
+            })
+            .expect("it ended")
+    }
+
+    /// A file made with ffmpeg in the test's folder, or None on a machine
+    /// without it.
+    fn made(scratch: &tempfile::TempDir, name: &str, args: &[&str]) -> Option<String> {
+        let file = scratch.path().join(name).to_string_lossy().into_owned();
+        std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y"])
+            .args(args)
+            .arg(&file)
+            .status()
+            .is_ok_and(|status| status.success())
+            .then_some(file)
+    }
+
+    /// `file` brought in and laid at the start: its clip.
+    fn laid(api: &mut Api, path: &str, file: &str) -> String {
+        let item = media::probe(file).expect("probes").to_new_media();
+        api.apply_doc(path, DocCommand::AddMedia { media: item })
+            .expect("added");
+        let media = doc(api, path)
+            .media
+            .iter()
+            .find(|(_, media)| media.path == file)
+            .map(|(id, _)| id.to_string())
+            .expect("in the bin");
+        ok(api.dispatch(Request::EditApply {
+            path: path.to_owned(),
+            command: Box::new(Command::AddClipAtFirstFree {
+                media_id: media.clone(),
+                start: 0.0,
+            }),
+        }));
+        clips(api, path)
+            .into_iter()
+            .find(|(_, item)| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media))
+            .map(|(id, _)| id.to_string())
+            .expect("on the timeline")
+    }
+
+    /// Runs the bridge's actions, all of which must go through.
+    fn bridged(api: &mut Api, path: &str, actions: serde_json::Value) {
+        let Reply::Bridge(report) = ok(api.dispatch(Request::BridgeRun {
+            path: path.to_owned(),
+            actions: actions.as_array().expect("a list").clone(),
+            dry_run: false,
+        })) else {
+            panic!("not a report");
+        };
+        assert!(report.actions.iter().all(|a| a.ok), "{:?}", report.actions);
+    }
+
+    /// The size [`middle`] looks at frames in.
+    const SEEN: (u32, u32) = (640, 360);
+
+    /// The middle of everything magenta, or green, in the frame at a time,
+    /// and how many pixels that is.
+    fn middle(api: &mut Api, path: &str, time: f64, magenta: bool) -> Option<(f64, f64, usize)> {
+        let (_, _, px) = api.pixels(path, time, Some(SEEN)).expect("draws");
+        let (mut x, mut y, mut n) = (0.0, 0.0, 0);
+        for (k, p) in px.chunks_exact(4).enumerate() {
+            let (r, g, b) = (i32::from(p[0]), i32::from(p[1]), i32::from(p[2]));
+            let hit = if magenta {
+                r - g > 70 && b - g > 40
+            } else {
+                g - r > 120 && g - b > 120
+            };
+            if hit {
+                x += f64::from(k as u32 % SEEN.0);
+                y += f64::from(k as u32 / SEEN.0);
+                n += 1;
+            }
+        }
+        (n > 0).then(|| (x / n as f64, y / n as f64, n))
+    }
+
+    /// A picture of a thing with a magenta middle.
+    const THING: &str = "nullsrc=s=64x64:r=30:d=0.03,format=yuv444p,geq=lum='if(lt(hypot(X-32,Y-32),7),110,120+100*sin(X/4+Y/9)*sin(Y/5))':cb='if(lt(hypot(X-32,Y-32),7),200,128)':cr='if(lt(hypot(X-32,Y-32),7),220,128)',loop=-1:1,trim=duration=3,setpts=N/30/TB";
+    /// And of a green square to put on it.
+    const DOT: [&str; 6] = [
+        "-f",
+        "lavfi",
+        "-i",
+        "color=0x00ff00:s=60x60",
+        "-frames:v",
+        "1",
+    ];
+
+    /// A thing with a magenta middle crosses a film whose clip is cropped,
+    /// mirrored, turned, grown and moved by keys; a green sticker put on it
+    /// covers that middle in the frames the renderer draws, and a blur goes
+    /// where it goes.
+    #[test]
+    fn a_sticker_and_a_blur_go_along_with_what_was_followed() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Followed");
+        // Out of sight from 1.6 to 2.0 seconds.
+        let film = made(
+            &scratch,
+            "film.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "nullsrc=s=320x180:r=30:d=0.03,format=yuv444p,geq=lum='120+30*sin(X/11)*cos(Y/8)':cb=128:cr=128,loop=-1:1,trim=duration=3,setpts=N/30/TB",
+                "-f",
+                "lavfi",
+                "-i",
+                THING,
+                "-filter_complex",
+                "[0][1]overlay=x='70+45*t':y='58+22*sin(3*t)':enable='not(between(t,1.59,1.99))',format=yuv420p",
+                "-crf",
+                "12",
+            ],
+        );
+        let (Some(film), Some(dot)) = (film, made(&scratch, "dot.png", &DOT)) else {
+            return; // no ffmpeg on this machine
+        };
+        let film = laid(&mut api, &path, &film);
+        let id: ItemId = film.parse().expect("an id");
+        api.apply_doc(
+            &path,
+            DocCommand::UpdateClip {
+                item: id,
+                patch: concat_doc::commands::ItemPatch {
+                    crop: Some(Some(dm::Crop {
+                        left: 0.1,
+                        top: 0.0,
+                        right: 0.0,
+                        bottom: 0.05,
+                    })),
+                    ..Default::default()
+                },
+            },
+        )
+        .expect("cropped");
+        bridged(
+            &mut api,
+            &path,
+            json!([
+                { "do": "set_transform", "clip": film, "scale": 1.15, "rotation": 12.0, "mirror": true, "anchor_x": 0.2 },
+                { "do": "set_keys", "clip": film, "property": "x", "keys": [{ "time": 0.0, "value": -0.05 }, { "time": 2.5, "value": 0.08, "curve": "ease_out" }] }
+            ]),
+        );
+
+        let (w, h) = (f64::from(SEEN.0), f64::from(SEEN.1));
+        let times = [0.0, 0.4, 0.8, 1.2, 1.5, 2.2, 2.6, 2.9];
+        let truth: Vec<(f64, f64, usize)> = times
+            .iter()
+            .map(|t| middle(&mut api, &path, *t, true).expect("it shows"))
+            .collect();
+
+        // Pointed at on the frame, as on a preview, a second in.
+        let there = middle(&mut api, &path, 1.0, true).expect("it shows");
+        let point = json!({ "kind": "point", "x": there.0 / w, "y": there.1 / h, "size": 0.3 });
+        let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 1.0, "target": point, "space": "frame" });
+        let found = track(&mut api, &events, ask.clone()).expect("followed");
+        assert!((0.8..0.95).contains(&found.seen), "{}", found.seen);
+        assert_eq!(found.lost.len(), 1, "{:?}", found.lost);
+        assert!((found.lost[0].from - 1.6).abs() < 0.07 && (found.lost[0].to - 2.0).abs() < 0.2);
+        let said = found.path.iter().find(|p| (p.time - 2.6).abs() < 0.02);
+        let said = said.expect("seen then");
+        assert!((said.x * w - truth[6].0).abs() < 4.0, "{said:?}");
+        assert!((said.y * h - truth[6].1).abs() < 4.0, "{said:?}");
+        // Asked again, it is known.
+        assert_eq!(track(&mut api, &events, ask).expect("kept"), found);
+
+        let sticker = laid(&mut api, &path, &dot);
+        bridged(
+            &mut api,
+            &path,
+            json!([
+                { "do": "set_transform", "clip": sticker, "scale": 0.12, "anchor_x": 0.3 },
+                { "do": "attach", "clip": sticker, "to": film, "track": found.id, "snap": true, "scale": false, "lost": "hide" }
+            ]),
+        );
+        let off = |api: &mut Api| -> Vec<f64> {
+            times
+                .iter()
+                .zip(&truth)
+                .map(|(t, was)| {
+                    let now = middle(api, &path, *t, false).expect("the sticker shows");
+                    (now.0 - was.0).hypot(now.1 - was.1)
+                })
+                .collect()
+        };
+        // Its fixed point is on the thing: a little to the side of its own
+        // middle, and by as much all through.
+        let away = 0.3 * 0.12 * h;
+        for off in off(&mut api) {
+            assert!((off - away).abs() < 4.0, "{off} and not {away}");
+        }
+        assert!(
+            middle(&mut api, &path, 1.8, false).is_none(),
+            "hidden while gone"
+        );
+        let keyed = |api: &Api| {
+            let item: ItemId = sticker.parse().expect("an id");
+            doc(api, &path)
+                .items
+                .get(item)
+                .expect("there")
+                .picture
+                .offset_x
+                .keys
+                .len()
+        };
+        assert!((3..60).contains(&keyed(&api)), "{} keys", keyed(&api));
+        // One step to undo.
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert_eq!(keyed(&api), 0);
+
+        // Where it is, it stays by the thing, through the gap too.
+        bridged(
+            &mut api,
+            &path,
+            json!([
+                { "do": "set_transform", "clip": sticker, "scale": 0.12, "anchor_x": 0.0, "x": 0.2, "y": 0.05 },
+                { "do": "attach", "clip": sticker, "to": film, "track": found.id }
+            ]),
+        );
+        let off = off(&mut api);
+        assert!(off.iter().all(|one| (one - off[0]).abs() < 5.0), "{off:?}");
+        assert!(middle(&mut api, &path, 1.8, false).is_some());
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        api.apply_doc(
+            &path,
+            DocCommand::RemoveClips {
+                items: vec![sticker.parse().expect("an id")],
+                ripple: false,
+            },
+        )
+        .expect("taken off");
+
+        // The blur takes the magenta out where it is, and only there.
+        let plain = api.pixels(&path, 2.6, Some(SEEN)).expect("draws").2;
+        bridged(
+            &mut api,
+            &path,
+            json!([{ "do": "attach_effect", "clip": film, "track": found.id, "effect": "concat.gaussian-blur", "params": { "radius": 40.0 }, "grow": 1.6 }]),
+        );
+        let blurred = api.pixels(&path, 2.6, Some(SEEN)).expect("draws").2;
+        let (mut near, mut far) = (0, 0);
+        for (k, (a, b)) in plain
+            .chunks_exact(4)
+            .zip(blurred.chunks_exact(4))
+            .enumerate()
+        {
+            let (x, y) = (f64::from(k as u32 % SEEN.0), f64::from(k as u32 / SEEN.0));
+            let away = (x - truth[6].0).hypot(y - truth[6].1);
+            if (0..3).any(|c| a[c].abs_diff(b[c]) > 12) {
+                if away < 80.0 {
+                    near += 1;
+                } else if away > 140.0 {
+                    far += 1;
+                }
+            }
+        }
+        assert!(near > 500 && far == 0, "{near} near and {far} far");
+        for t in times {
+            let left = middle(&mut api, &path, t, true).map_or(0, |found| found.2);
+            assert!(left < 30, "{left} still magenta at {t}");
+        }
+
+        // What cannot be is said.
+        let refused =
+            |api: &mut Api, action: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: vec![action],
+                dry_run: true,
+            })) {
+                Reply::Bridge(report) => report.actions[0].error.is_some(),
+                _ => panic!("not a report"),
+            };
+        assert!(refused(
+            &mut api,
+            json!({ "do": "attach", "clip": film, "to": film, "track": found.id })
+        ));
+        assert!(refused(
+            &mut api,
+            json!({ "do": "attach_effect", "clip": film, "track": "nothing", "effect": "concat.gaussian-blur" })
+        ));
+        let nobody = json!({ "method": "clips.track", "path": path, "clipId": film, "target": { "kind": "head", "index": 9 } });
+        let error = track(&mut api, &events, nobody).expect_err("nobody there");
+        assert!(error.message.contains("no head"), "{error}");
+
+        // A following that is stopped says so and leaves nothing behind.
+        let other = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 0.5, "target": point, "space": "frame" });
+        let Reply::Started(started) =
+            ok(api.dispatch(serde_json::from_value(other).expect("parses")))
+        else {
+            panic!("not a job");
+        };
+        ok(api.dispatch(Request::TrackCancel {
+            job: started.job.clone(),
+        }));
+        api.finish();
+        let all = events.lock().expect("events");
+        assert!(all.iter().any(|event| matches!(event,
+            Event::TrackFailed { job, error, .. } if *job == started.job && error.code == ErrorCode::Cancelled)));
+    }
+
+    /// The picture of a stabilized clip is not where the file has it; what
+    /// is put on a thing in it is where the renderer shows the thing.
+    #[test]
+    fn a_sticker_goes_along_in_a_stabilized_clip() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Steadied");
+        let film = made(
+            &scratch,
+            "film.mp4",
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "nullsrc=s=400x240:r=30:d=0.03,format=yuv444p,geq=lum='120+50*sin(X/11)*cos(Y/8)+30*sin(X*Y/900)':cb=128:cr=128,loop=-1:1,trim=duration=3,setpts=N/30/TB",
+                "-f",
+                "lavfi",
+                "-i",
+                THING,
+                "-filter_complex",
+                "[0][1]overlay=x='90+40*t':y=90,crop=320:180:x='40+12*sin(9*t)':y='30+10*cos(7*t)',format=yuv420p",
+                "-crf",
+                "12",
+            ],
+        );
+        let (Some(film), Some(dot)) = (film, made(&scratch, "dot.png", &DOT)) else {
+            return; // no ffmpeg on this machine
+        };
+        let film = laid(&mut api, &path, &film);
+        api.apply_doc(
+            &path,
+            DocCommand::SetClipStabilize {
+                item: film.parse().expect("an id"),
+                stabilize: Some(dm::Stabilize {
+                    smoothness: 0.8,
+                    max_zoom: 1.3,
+                    keep_rotation: false,
+                    tripod: false,
+                }),
+            },
+        )
+        .expect("to be stabilized");
+        let project_dir = std::path::PathBuf::from(&path);
+        for (_, request) in Stabilizers::requests(&doc(&api, &path), &project_dir) {
+            api.stabilizers
+                .analyse(&request, &mut |_| {})
+                .expect("measured");
+        }
+        let times = [0.0, 0.4, 0.8, 1.3, 1.7, 2.2, 2.6, 2.9];
+        let truth: Vec<(f64, f64, usize)> = times
+            .iter()
+            .map(|t| middle(&mut api, &path, *t, true).expect("it shows"))
+            .collect();
+        let (x, y) = (
+            truth[2].0 / f64::from(SEEN.0),
+            truth[2].1 / f64::from(SEEN.1),
+        );
+        let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 0.8, "target": { "kind": "point", "x": x, "y": y, "size": 0.3 } });
+        let found = track(&mut api, &events, ask).expect("followed");
+        assert!(found.seen > 0.98, "{}", found.seen);
+        let sticker = laid(&mut api, &path, &dot);
+        bridged(
+            &mut api,
+            &path,
+            json!([
+                { "do": "set_transform", "clip": sticker, "scale": 0.1 },
+                { "do": "attach", "clip": sticker, "to": film, "track": found.id, "snap": true }
+            ]),
+        );
+        for (t, was) in times.iter().zip(&truth) {
+            let now = middle(&mut api, &path, *t, false).expect("the sticker shows");
+            let off = (now.0 - was.0).hypot(now.1 - was.1);
+            assert!(off < 4.0, "{off} off at {t}");
+        }
     }
 
     /// The bridge: each action on its own, a bad one named and left out,
