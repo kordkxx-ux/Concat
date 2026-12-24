@@ -91,7 +91,9 @@ object Follow {
     /** The videos and pictures on screen at [time] that can be looked at, the lowest first: that is what is filmed, and the rest lies over it. */
     fun films(view: ProjectView, time: Double): List<Clip> {
         val order = view.tracks.map { it.id }
-        return view.clips.filter { shows(it) && time >= it.start && time < it.end }.sortedBy { order.indexOf(it.trackId) }
+        val here = view.clips.filter { shows(it) && time >= it.start && time < it.end }.sortedBy { order.indexOf(it.trackId) }
+        // Nothing goes anywhere in a still picture, so one is offered only where there is no video.
+        return here.filter { it.kind == ClipKind.Video }.ifEmpty { here }
     }
 
     /** What can go along with something in [film]: whatever is over it and on screen with it, but for captions, which are many and have a place of their own. */

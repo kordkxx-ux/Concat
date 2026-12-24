@@ -43,7 +43,9 @@ class FollowTest {
 
     @Test
     fun the_lowest_picture_is_looked_at_and_what_is_over_it_goes_along() {
-        assertEquals(listOf("backdrop", "film", "photo over"), Follow.films(view, 1.0).map { it.id })
+        assertEquals(listOf("film"), Follow.films(view, 1.0).map { it.id })
+        val stills = view.copy(clips = view.clips.filter { it.kind != ClipKind.Video })
+        assertEquals(listOf("backdrop", "photo over"), Follow.films(stills, 1.0).map { it.id })
         assertEquals(emptyList<Clip>(), Follow.films(view, 9.0))
         // Not the captions, not a sound, nothing under it, nothing it never meets.
         assertEquals(listOf("photo over", "title"), Follow.riders(view, view.clip("film")!!).map { it.id })
