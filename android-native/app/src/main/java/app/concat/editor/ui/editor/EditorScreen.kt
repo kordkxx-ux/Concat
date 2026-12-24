@@ -145,7 +145,7 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe }
+private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
@@ -215,6 +215,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "cutout" -> Panel.Cutout
                 "headbump" -> Panel.HeadBump
                 "mixtape" -> Panel.Mixtape
+                "football" -> Panel.Football
                 "motionblur" -> Panel.MotionBlur
                 "reframe" -> Panel.Reframe
                 else -> null
@@ -534,6 +535,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.MotionBlur -> MotionBlurPanel(bridge, model, close)
                                 Panel.Reframe -> ReframePanel(bridge, model, close)
                                 Panel.Mixtape -> MixtapePanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
+                                Panel.Football -> FootballPanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.Hits -> HitsPanel(model, close)
                                 Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
                                 Panel.Ai -> AiPanel(ai, beats, bridge, model, close)
@@ -879,6 +881,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     "critic" -> (panel == Panel.Critic) to open(Panel.Critic)
                     "colour" -> (panel == Panel.Colour) to onClip(open(Panel.Colour))
                     "mixtape" -> (panel == Panel.Mixtape) to open(Panel.Mixtape)
+                    "football" -> (panel == Panel.Football) to open(Panel.Football)
                     "motionblur" -> (panel == Panel.MotionBlur) to open(Panel.MotionBlur)
                     "headbump" -> (panel == Panel.HeadBump) to onClip(open(Panel.HeadBump))
                     "cutout" -> (panel == Panel.Cutout) to onClip(open(Panel.Cutout))

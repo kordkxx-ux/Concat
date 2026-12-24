@@ -554,6 +554,24 @@ pub enum Request {
         #[serde(default)]
         dry_run: bool,
     },
+    /// Writes the files that actions of [`Request::BridgeRun`] would use if
+    /// they were there, such as a `football` edit's shots played backwards,
+    /// as a job: [`Event::BridgeProgress`] as it goes, ending in
+    /// [`Event::BridgeDone`] or [`Event::BridgeFailed`]. Nothing is changed;
+    /// run the same actions after it.
+    #[serde(rename = "bridge.prepare")]
+    BridgePrepare {
+        /// The project folder.
+        path: String,
+        /// The actions, as `bridge.run` is to have them.
+        actions: Vec<Value>,
+    },
+    /// Stops a [`Request::BridgePrepare`].
+    #[serde(rename = "bridge.cancel")]
+    BridgeCancel {
+        /// The job.
+        job: String,
+    },
     /// Finds the masks the active timeline's cutouts are missing, as a job,
     /// so the preview cuts them out now and not only the export:
     /// [`Event::CutoutProgress`] as it goes, ending in
@@ -2959,6 +2977,36 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// The writing of an edit's files moved on.
+    #[serde(rename = "bridge.progress")]
+    BridgeProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How far along, `0..=1`.
+        fraction: f32,
+    },
+    /// An edit's files are written. The job is over.
+    #[serde(rename = "bridge.done")]
+    BridgeDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How many there were to write.
+        files: u32,
+    },
+    /// An edit's files could not be written. The job is over.
+    #[serde(rename = "bridge.failed")]
+    BridgeFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// A look for heads moved on.
     #[serde(rename = "heads.progress")]
     HeadsProgress {
@@ -3278,6 +3326,9 @@ impl Event {
             | Event::StabilizeProgress { job, .. }
             | Event::StabilizeDone { job, .. }
             | Event::StabilizeFailed { job, .. }
+            | Event::BridgeProgress { job, .. }
+            | Event::BridgeDone { job, .. }
+            | Event::BridgeFailed { job, .. }
             | Event::HeadsProgress { job, .. }
             | Event::HeadsDone { job, .. }
             | Event::HeadsFailed { job, .. }

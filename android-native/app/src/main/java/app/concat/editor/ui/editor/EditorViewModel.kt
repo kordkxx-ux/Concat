@@ -325,6 +325,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /** The last edit taken back, in turn with every other, for one made afresh in its place. */
+    suspend fun takeBack() = edits.withLock {
+        val view = api.undo(path)
+        withContext(Dispatchers.IO) { preview?.refresh() }
+        _ui.update { ui -> ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null }, position = ui.position.coerceAtMost(view.duration)) }
+        saveSoon()
+    }
+
     /**
      * An edit another screen's model makes (captions placed, a file read
      * aloud): run in turn with every other edit, its reply shown and the

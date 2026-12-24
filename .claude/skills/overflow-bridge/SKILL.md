@@ -1,6 +1,6 @@
 ---
 name: overflow-bridge
-description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape style. Use when adding or changing a named action an assistant can call, a head bump preset, how heads are found or timed, or how the Mixtape edit is laid out.
+description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape and Football styles. Use when adding or changing a named action an assistant can call, a head bump preset, how heads are found or timed, or how the Mixtape or Football edit is laid out.
 ---
 
 # The bridge
@@ -26,6 +26,15 @@ description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape st
 - `second_wave` is measured from two of them: a black screen with the words for 2 beats, the silhouette for 2, whose it is for 8 (4 when there is no room), the second drop on a bar where the song grows. `second()` finds the place; no place is a note, not an error.
 - `mirror` cuts a picture before a drop into a piece a beat, every other one flipped. The pieces after the first are called `Mixtape mirror`, and `clear()` joins them up again, so a mixtape made over a mixtape starts from whole pictures. Anything new that is laid needs a name `clear()` knows.
 - The references themselves stay out of the repository.
+
+# Football
+
+- `football.rs`. Measured from six references, two of them lessons: the goal as filmed (or a photo a beat, the last four out of red into grey), the drop, one shot a beat for four bars, a cut to black with the tag while the song fades for 1.4 s.
+- The signature is `overflow.bouncy-zoom`: fast at both cuts, almost still between, in and out in turn so the camera goes on over the cut. It is an effect and not keys, because a clip's own keys are not seen by motion blur. It is told the shot's `length`, and by `start` how much of it has played, so two pieces move as one.
+- A video's shot is its first half and the same half backwards. The way back is a file (`concat_host::reverse`), so there are two steps: `bridge.prepare` with the same actions lays the edit out on a copy, collects what it lacks in `Run::wants` and writes it; `bridge.run` then finds the files by name. Without them the shots play forward and the note says so.
+- Prepare and run have to start from the same timeline. To make it again in place of the last one, undo first, then prepare, then run (`Bridge.kt::makeFootball`).
+- The second pieces are called `Football back`, the flashes and words `Football`. `mixtape::clear` knows the names of both styles, so either can be made over the other.
+- A file's length is rounded to millionths and can come out a hair under its frames; the bin's entry is given the piece's length then, or the model refuses the window.
 
 ## Motion blur and outlines
 

@@ -35,6 +35,9 @@ pub mod bridge;
 mod contract;
 mod duck;
 mod exports;
+mod football;
+#[cfg(test)]
+mod football_tests;
 pub mod hands;
 pub mod heads;
 mod insight;
@@ -702,7 +705,11 @@ impl Api {
             }
             Request::StabilizeStatus { path } => Ok(Reply::Steadies(self.steadies(&path)?)),
             Request::VoicePrepare { path } => Ok(Reply::Started(self.prepare_voices(&path)?)),
-            Request::StabilizeCancel { job }
+            Request::BridgePrepare { path, actions } => {
+                Ok(Reply::Started(self.prepare_bridge(&path, &actions)?))
+            }
+            Request::BridgeCancel { job }
+            | Request::StabilizeCancel { job }
             | Request::VoiceCancel { job }
             | Request::SoundsCancel { job }
             | Request::DuckCancel { job } => {

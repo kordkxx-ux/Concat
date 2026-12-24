@@ -63,6 +63,8 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
     private val heard = HashSet<String>()
     /** The timeline as the last mixtape left it. */
     private var made: ProjectView? = null
+    /** The same of the last football edit. */
+    private var kicked: ProjectView? = null
 
     private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
 
@@ -252,6 +254,9 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
     fun mixtape(editor: EditorViewModel, ask: JSONObject) = run { makeMixtape(editor, ask) }
 
     suspend fun makeMixtape(editor: EditorViewModel, ask: JSONObject): String {
+        // Straight after a football edit: out of the clips as they were before it.
+        if (kicked != null && editor.ui.value.view === kicked) editor.takeBack()
+        kicked = null
         val view = editor.ui.value.view
         listen(view, watch = true) ?: throw IOException(t(R.string.phoneBeats_needSong))
         // Nothing done since the last one: this one takes its place, rather
@@ -278,5 +283,39 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
             t(R.string.phoneMixtape_headless).takeIf { "no head was found" in note },
             t(R.string.phoneMixtape_noWave).takeIf { "no room for a second wave" in note },
         ).joinToString(" ")
+    }
+
+    /** The whole football edit: the song heard, the videos watched, the shots' ways back written, then laid out. */
+    fun football(editor: EditorViewModel, ask: JSONObject) = run { makeFootball(editor, ask) }
+
+    suspend fun makeFootball(editor: EditorViewModel, ask: JSONObject): String {
+        listen(editor.ui.value.view, watch = true) ?: throw IOException(t(R.string.phoneBeats_needSong))
+        // Nothing done since the last whole edit: this one takes its place.
+        // It goes first, since which ways back are needed is told by the
+        // clips as they were before it.
+        val now = editor.ui.value.view
+        val again = now != null && (now === kicked || now === made)
+        if (again) editor.takeBack()
+        kicked = null
+        made = null
+        var laid = false
+        try {
+            val actions = JSONArray().put(JSONObject(ask.toString()).put("do", "football"))
+            if (!ask.optBoolean("no_reverse") && editor.ui.value.view?.clips.orEmpty().any { it.kind == ClipKind.Video }) {
+                ended("bridge", R.string.phoneFootball_reversing, { api.bridgeCancel(it) }) { api.bridgePrepare(path, actions) }
+            }
+            val report = editor.bridge(actions)
+            errorsOf(report).firstOrNull()?.let { throw IOException(it) }
+            laid = true
+            kicked = editor.ui.value.view
+            val note = report.optJSONArray("actions")?.optJSONObject(0)?.optString("note").orEmpty()
+            return listOfNotNull(
+                t(R.string.phoneMixtape_done, note.substringBefore(" shots")),
+                t(R.string.phoneFootball_early).takeIf { "nothing is shown before the drop" in note },
+            ).joinToString(" ")
+        } finally {
+            // Stopped or refused: the edit that was there comes back.
+            if (again && !laid) editor.redo()
+        }
     }
 }

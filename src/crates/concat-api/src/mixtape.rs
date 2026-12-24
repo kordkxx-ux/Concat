@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::ApiError;
 use crate::beats::{self, Roll, Slot, known_song, source_of, tick};
 use crate::bridge::{BLUR, ComesFrom, FACE, Run, TextLook, effect_of};
+use crate::football;
 use crate::heads::{BUMP, BumpPreset};
 use crate::message::{BeatPlan, BumpAsk};
 use crate::wire;
@@ -36,9 +37,9 @@ const NAME: &str = "Mixtape";
 /// again, is called: the next one makes the picture whole again.
 const CARRIED: &str = "Mixtape mirror";
 /// The hit under a cut.
-const HIT: &str = "overflow.mixtape-shake";
+pub(crate) const HIT: &str = "overflow.mixtape-shake";
 /// What it was before.
-const OLD_HIT: &str = "overflow.cut-hit";
+pub(crate) const OLD_HIT: &str = "overflow.cut-hit";
 const GRADE: &str = "concat.adjust";
 const FLASH: &str = "overflow.white-hit";
 /// The cuts between the white ones, in the order they are common.
@@ -144,17 +145,18 @@ fn long(len: TickLen) -> f64 {
 }
 
 /// The clips an edit is made of, and its beats.
-struct Song {
-    id: ItemId,
+pub(crate) struct Song {
+    pub(crate) id: ItemId,
     /// Seconds into the song's clip, how hard, and whether a bar starts.
-    beats: Vec<(f64, f64, bool)>,
+    pub(crate) beats: Vec<(f64, f64, bool)>,
     /// Which of them is the drop.
-    drop: usize,
-    whole: f64,
-    gap: f64,
+    pub(crate) drop: usize,
+    pub(crate) whole: f64,
+    pub(crate) gap: f64,
 }
 
-fn song(run: &Run<'_>, ask: &Mixtape) -> Result<Song, ApiError> {
+/// The song named, or the longest sound there is, as it was heard.
+pub(crate) fn song(run: &Run<'_>, named: Option<&str>) -> Result<Song, ApiError> {
     let sound = |item: &dm::Item| match &item.content {
         dm::Content::Media(cut) => run
             .document
@@ -163,7 +165,7 @@ fn song(run: &Run<'_>, ask: &Mixtape) -> Result<Song, ApiError> {
             .is_some_and(|media| media.kind == dm::MediaKind::Audio),
         _ => false,
     };
-    let id = match &ask.song {
+    let id = match named {
         Some(name) => {
             let no = || ApiError::invalid(format!("no clip {name} on the timeline"));
             let id: ItemId = name.parse().map_err(|_| no())?;
@@ -291,17 +293,19 @@ fn second(beats: &[(f64, f64, bool)], drop: usize, end: usize, most: usize) -> O
         })
 }
 
-/// Takes away what an earlier one put on: its words and its cuts, and a
-/// picture it mirrored on the beat is in one piece again.
-fn clear(run: &mut Run<'_>) -> Result<(), ApiError> {
+/// Takes away what an earlier edit of any style put on: its words and its
+/// cuts, and a picture it cut up on the beat is in one piece again.
+pub(crate) fn clear(run: &mut Run<'_>) -> Result<(), ApiError> {
     let end = |item: &dm::Item| item.start + item.len;
     let mut old: Vec<ItemId> = Vec::new();
     let mut carried: Vec<(concat_doc::model::LaneId, Tick, Tick)> = Vec::new();
     for (id, item) in run.document.items.iter() {
-        if item.name == CARRIED {
+        let name = item.name.as_str();
+        let carries = [CARRIED, football::CARRIED].contains(&name);
+        if carries {
             carried.push((item.lane, item.start, end(item)));
         }
-        if item.name == NAME || item.name == CARRIED {
+        if carries || [NAME, football::NAME].contains(&name) {
             old.push(id);
         }
     }
@@ -338,7 +342,7 @@ fn named(run: &mut Run<'_>, id: ItemId) -> Result<(), ApiError> {
     called(run, id, NAME)
 }
 
-fn called(run: &mut Run<'_>, id: ItemId, name: &str) -> Result<(), ApiError> {
+pub(crate) fn called(run: &mut Run<'_>, id: ItemId, name: &str) -> Result<(), ApiError> {
     run.put(Doc::UpdateClip {
         item: id,
         patch: ItemPatch {
@@ -453,7 +457,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
     }
     let power = ask.intensity.unwrap_or(60.0) / 100.0;
     clear(run)?;
-    let song = song(run, ask)?;
+    let song = song(run, ask.song.as_deref())?;
     let clips = beats::pictures(&run.document, song.id)?;
     let moves = |run: &Run<'_>, id: ItemId| {
         run.document
@@ -776,7 +780,9 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             .cloned()
             .ok_or_else(|| ApiError::failed("a piece is gone"))?;
         run.chain(id, |effects| {
-            effects.retain(|effect| ![BUMP, HIT, OLD_HIT, BLUR].contains(&effect.package.as_str()));
+            effects.retain(|effect| {
+                ![BUMP, HIT, OLD_HIT, BLUR, football::ZOOM].contains(&effect.package.as_str())
+            });
             Ok(())
         })?;
         if let Some(wave) = wave
