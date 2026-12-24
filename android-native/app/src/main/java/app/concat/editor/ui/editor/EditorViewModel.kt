@@ -254,6 +254,30 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /** The stretch being played for [playSpan]. */
+    private var span: Job? = null
+
+    /** Plays from one moment to another and stops there, unless it is stopped or moved elsewhere first. */
+    fun playSpan(from: Double, to: Double) {
+        val shown = preview ?: return
+        span?.cancel()
+        span = viewModelScope.launch(Dispatchers.IO) {
+            val start = from.coerceAtLeast(0.0)
+            shown.pause()
+            shown.seek(start)
+            shown.play()
+            scrubbedAt = 0
+            _ui.update { it.copy(playing = shown.isPlaying()) }
+            while (shown.isPlaying()) {
+                delay(30)
+                val at = shown.position()
+                if (at < start - 0.5 || at > to + 0.5) return@launch
+                if (at >= to) shown.pause()
+            }
+            _ui.update { it.copy(playing = false) }
+        }
+    }
+
     /** Moves the playhead to [seconds] at once, the frame as soon as the engine can. */
     fun scrubTo(seconds: Double) {
         val duration = _ui.value.view?.duration ?: 0.0

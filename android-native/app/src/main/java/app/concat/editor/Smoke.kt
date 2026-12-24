@@ -5,10 +5,18 @@ package app.concat.editor
 
 import android.util.Log
 import app.concat.editor.api.AppliedEffect
+import app.concat.editor.api.CaptionEdits
+import app.concat.editor.api.CaptionSegment
 import app.concat.editor.api.Clip
 import app.concat.editor.api.Commands
+import app.concat.editor.api.Hearing
 import app.concat.editor.api.KeyEase
+import app.concat.editor.api.PauseLength
 import app.concat.editor.api.Reframe
+import app.concat.editor.api.captions
+import app.concat.editor.api.captionsEdit
+import app.concat.editor.api.transcript
+import app.concat.editor.api.transcriptFind
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.export.ExportQuality
 import app.concat.editor.export.ExportState
@@ -74,7 +82,7 @@ object Smoke {
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
                     is ExportState.Done -> {
                         nod(app, path, clipId)
-                        panels(path)
+                        panels(app, path)
                         light(app, end)
                         Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
                     }
@@ -126,8 +134,9 @@ object Smoke {
      * Each of OverFlow's screens up for a moment: one that cannot be drawn
      * takes the app down with it. The script takes a picture at each line.
      */
-    private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+    private suspend fun panels(app: ConcatApplication, path: String) {
+        spoken(app, path)
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")
@@ -141,6 +150,34 @@ object Smoke {
         }
         show.value = null
         delay(1_000)
+    }
+
+    /**
+     * The clip listened to for its pauses, and two captions over it with a
+     * keyword, for the text's two screens to show: said, never a failure of
+     * the run. The words need a model, which the run does not download.
+     */
+    private suspend fun spoken(app: ConcatApplication, path: String) {
+        try {
+            coroutineScope {
+                val ended = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(60_000) { app.api.rawEvents.first { it.optString("event") in setOf("transcript.done", "transcript.failed") } } }
+                app.api.transcriptFind(path, Hearing())
+                val event = ended.await()
+                val script = app.api.transcript(path, Hearing(), PauseLength(0.2, 0.05))
+                Log.i(TAG, "smoke: note: the sound ended in ${event?.optString("event")} ${event?.optJSONObject("error") ?: ""}: known ${script.soundKnown}, ${script.pauses.count} pauses")
+            }
+            val clip = app.api.get(path).clips.first { it.kind.hasSound }
+            val from = clip.sourceStart
+            val half = clip.duration * clip.speed / 2
+            val said = listOf(CaptionSegment(from, from + half, "Cut the words"), CaptionSegment(from + half, from + half * 2, "and the video goes"))
+            app.api.captionsPlace(path, clip.id, said, "bottom", "medium", "concat.classic", null)
+            val first = app.api.captions(path).first()
+            val (_, replaced) = app.api.captionsEdit(path, CaptionEdits.mark(first, 2, true, "#ffe14d") + CaptionEdits.replace("video", "picture", matchCase = false, wholeWord = true))
+            Log.i(TAG, "smoke: note: captions: ${app.api.captions(path)}, $replaced replaced")
+            app.api.save(path)
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the text of the video did not work: ${error.message}")
+        }
     }
 
     /**

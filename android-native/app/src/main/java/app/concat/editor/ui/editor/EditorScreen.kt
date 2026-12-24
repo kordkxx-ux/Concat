@@ -145,10 +145,13 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe }
+private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe, Script, CaptionList }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
+
+/** The panels made to be read, which take the toolbar's place too. */
+private val TALL_PANELS = setOf(Panel.Script, Panel.CaptionList)
 
 /** One tool of the bottom toolbar. */
 private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val strong: Boolean = false, val onClick: () -> Unit)
@@ -196,6 +199,14 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "$path#$session#critic",
         factory = viewModelFactory { initializer { CriticViewModel(application, path) } },
     )
+    val script: ScriptViewModel = viewModel(
+        key = "$path#$session#script",
+        factory = viewModelFactory { initializer { ScriptViewModel(application, path) } },
+    )
+    val captionList: CaptionListViewModel = viewModel(
+        key = "$path#$session#captionList",
+        factory = viewModelFactory { initializer { CaptionListViewModel(application, path) } },
+    )
     val catalogue: CatalogueViewModel = viewModel(
         key = "catalogue",
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
@@ -217,6 +228,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "mixtape" -> Panel.Mixtape
                 "motionblur" -> Panel.MotionBlur
                 "reframe" -> Panel.Reframe
+                "script" -> Panel.Script
+                "captionlist" -> Panel.CaptionList
                 else -> null
             },
         )
@@ -446,7 +459,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     // A picture's tools come in pages; an open panel takes their row's place.
                     val paged = selected?.isPicture() == true && panel == null
                     val dock by animateDpAsState(if (paged) Dimens.toolbar + Dimens.groups else Dimens.toolbar, Motion.sheet(), label = "dock")
-                    val under = foot + if (imeVisible) Dimens.float else Dimens.float * 2 + dock
+                    val docked = !imeVisible && panel !in TALL_PANELS
+                    val under = foot + if (docked) Dimens.float * 2 + dock else Dimens.float
                     val room = maxHeight - under
                     if (view != null) {
                         Timeline(
@@ -521,7 +535,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     onClose = close,
                                 )
                                 Panel.Stickers -> StickersPanel(ui.stickers, { card -> model.addSticker(card, stickerName(application, card)) }, close)
-                                Panel.Captions -> CaptionsSheet(captions, model, preferClip = selected?.id, onDismiss = close)
+                                Panel.Captions -> CaptionsSheet(captions, model, preferClip = selected?.id, onDismiss = close, onList = { panel = Panel.CaptionList })
                                 Panel.Speech -> SpeechSheet(speech, model, onDismiss = close)
                                 Panel.Voiceover -> VoiceoverSheet(voiceover, model, onDismiss = close)
                                 Panel.Beats -> BeatsPanel(
@@ -538,12 +552,14 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
                                 Panel.Ai -> AiPanel(ai, beats, bridge, model, close)
                                 Panel.Critic -> CriticPanel(critic, beats, model, close)
+                                Panel.Script -> ScriptPanel(script, model, { ui.position }, close)
+                                Panel.CaptionList -> CaptionListPanel(captionList, model, { ui.position }, onHear = { panel = Panel.Captions }, onClose = close)
                                 null -> Unit
                             }
                         }
                     }
 
-                    if (!imeVisible) {
+                    if (docked) {
                         val tools = toolsFor(
                             selected = selected,
                             menu = menu,
@@ -887,6 +903,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     "audio" -> false to { a.setMenu(Menu.Audio) }
                     "text" -> false to { a.setMenu(Menu.Text) }
                     "captions" -> (panel == Panel.Captions) to open(Panel.Captions)
+                    "script" -> (panel == Panel.Script) to open(Panel.Script)
                     "overlay" -> false to a.addOverlay
                     "stickers" -> (panel == Panel.Stickers) to open(Panel.Stickers)
                     "filters" -> false to onClip { a.library(LibraryTab.Filters) }
@@ -909,6 +926,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                 Tool(ConcatIcons.ChevronLeft, "") { a.setMenu(Menu.Root) },
                 Tool(ConcatIcons.Plus, stringResource(R.string.phonePanels_addText), active = panel == Panel.TextNew, onClick = open(Panel.TextNew)),
                 Tool(ConcatIcons.Rows, stringResource(R.string.mediaPane_autoCaptions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
+                Tool(ConcatIcons.Search, stringResource(R.string.captions_captionList), active = panel == Panel.CaptionList, onClick = open(Panel.CaptionList)),
+                Tool(ConcatIcons.AlignLeft, stringResource(R.string.phoneScript_title), active = panel == Panel.Script, onClick = open(Panel.Script)),
                 Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), active = panel == Panel.Speech, onClick = open(Panel.Speech)),
             )
         }
@@ -953,6 +972,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val fade = Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade))
     val captions = Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions))
     val replace = Tool(ConcatIcons.Import, stringResource(R.string.export_replace)) { a.replace(audio) }
+    val script = Tool(ConcatIcons.AlignLeft, stringResource(R.string.phoneScript_title), active = panel == Panel.Script, onClick = open(Panel.Script))
     // A file the template asks a person for, when this project is saved as one.
     val slot = Tool(
         ConcatIcons.Slot, stringResource(R.string.phoneTemplates_slot),
@@ -975,16 +995,19 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         val mute = Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute)
         return when (group) {
             Group.Main -> listOfNotNull(split, over, overCut, effects, onLayer, presets, transform, remap.takeIf { video }, headBump, motionBlur, colour, cutout, delete)
-            Group.Edit -> listOfNotNull(split, shots.takeIf { video }, delete, duplicate, over, overCut, transform, crop, reframe.takeIf { video }, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
+            Group.Edit -> listOfNotNull(split, shots.takeIf { video }, script.takeIf { video }, delete, duplicate, over, overCut, transform, crop, reframe.takeIf { video }, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
             Group.Look -> listOfNotNull(effects, presets, hits, motionBlur, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
             Group.Move -> listOfNotNull(headBump, transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
-            Group.Sound -> if (video) listOf(volume, fade, mute, captions) else listOf(captions)
+            Group.Sound -> if (video) listOf(volume, fade, mute, captions, script) else listOf(captions)
         }
     }
     return buildList {
         add(back)
         if (selected.kind == ClipKind.Text) add(Tool(ConcatIcons.TextMark, stringResource(R.string.titleBar_edit), active = panel == Panel.TextEdit, strong = true, onClick = open(Panel.TextEdit)))
         if (audio) add(Tool(ConcatIcons.Wand, stringResource(R.string.beats_title), active = panel == Panel.Beats, strong = true, onClick = open(Panel.Beats)))
+        if (a.view?.tracks?.firstOrNull { it.id == selected.trackId }?.captions != null) {
+            add(Tool(ConcatIcons.Rows, stringResource(R.string.captions_captionList), active = panel == Panel.CaptionList, onClick = open(Panel.CaptionList)))
+        }
         add(split)
         add(effects)
         if (laid > 0) add(onLayer)
@@ -1002,6 +1025,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         if (audio) add(slot)
         if (selected.placeable) add(reset)
         if (selected.kind.hasSound) add(captions)
+        if (selected.kind.hasSound) add(script)
         add(delete)
     }
 }
