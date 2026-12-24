@@ -86,7 +86,7 @@ class VoiceoverViewModel(application: Application) : AndroidViewModel(applicatio
     fun start(editor: EditorViewModel) {
         if (session?.isActive == true) return
         editor.pause()
-        at = editor.ui.value.position
+        at = editor.position
         session = viewModelScope.launch {
             for (n in 3 downTo 1) {
                 _ui.update { it.copy(state = VoiceoverState.CountIn(n), error = null) }

@@ -281,6 +281,11 @@ impl Session {
         self.history.can_redo()
     }
 
+    /// How many steps there are to undo.
+    pub fn undo_depth(&self) -> usize {
+        self.history.undo_len()
+    }
+
     /// The label of the step undo would take back, for the menu.
     pub fn undo_label(&self) -> Option<&str> {
         self.history.next_undo().map(|step| step.label())

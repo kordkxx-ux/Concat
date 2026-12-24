@@ -473,6 +473,49 @@ pub enum Request {
         /// To what, and how.
         react: ReactAsk,
     },
+    /// The fonts a title can be set in: those the app carries, the
+    /// person's own, and this device's.
+    #[serde(rename = "fonts.list")]
+    FontsList {
+        /// Says of each whether it has every letter of this.
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// Keeps a font file with the person's own, for every project from now
+    /// on; its families come back.
+    #[serde(rename = "fonts.import")]
+    FontsImport {
+        /// The font's file.
+        file: String,
+    },
+    /// The ready looks a title can be given.
+    #[serde(rename = "titles.presets")]
+    TitlesPresets {
+        /// Says of each whether its font has every letter of this.
+        #[serde(default)]
+        text: Option<String>,
+    },
+    /// Draws a title's look on a small card, as large as fits.
+    #[serde(rename = "titles.card")]
+    TitlesCard {
+        /// The look, with the words to draw.
+        style: Box<crate::wire::TextStyle>,
+        /// On nothing, rather than on a dark ground.
+        #[serde(default)]
+        clear: bool,
+    },
+    /// Works out a title's letters or words landing one by one on the beats
+    /// of the sound over it, for `updateClip` to give it. The sound has to
+    /// have been heard with [`Request::BeatsFind`]; nothing is changed.
+    #[serde(rename = "titles.beats")]
+    TitlesBeats {
+        /// The project folder.
+        path: String,
+        /// The title.
+        clip_id: String,
+        /// What lands on a beat.
+        by: LandingUnit,
+    },
     /// Makes a filter of a grading tool's `.cube` table, kept with the
     /// person's own and there from now on; one of the same name is
     /// replaced. The filters come back, the new one among them.
@@ -625,6 +668,24 @@ pub enum Request {
     /// [`Request::SoundsList`] has it from then on, offline too.
     #[serde(rename = "sounds.refresh")]
     SoundsRefresh,
+    /// Copies a sound file into the person's own shelf, there in every
+    /// project. The reply is the list, as [`Request::SoundsList`] has it,
+    /// the new one the first of the person's.
+    #[serde(rename = "sounds.keep")]
+    SoundsKeep {
+        /// The file.
+        file: String,
+        /// What to call it; the file's own name when absent.
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Takes one of the person's own sounds off their shelf. Projects it
+    /// was laid in have their own copy. The reply is the list.
+    #[serde(rename = "sounds.drop")]
+    SoundsDrop {
+        /// The sound, as [`Request::SoundsList`] names it.
+        id: String,
+    },
     /// Downloads one of Concat's sounds, to be played or placed, as a job:
     /// [`Event::SoundsProgress`] as it comes, ending in
     /// [`Event::SoundsDone`] with the file or [`Event::SoundsFailed`]. One
@@ -1268,6 +1329,8 @@ pub struct EditorView {
     pub can_undo: bool,
     /// Whether there is something to redo.
     pub can_redo: bool,
+    /// How many steps there are to undo.
+    pub undo_depth: usize,
     /// The project's name and the frame of the timeline showing.
     pub settings: SettingsView,
     /// The id a creating command minted, if any.
@@ -1634,8 +1697,15 @@ pub enum Reply {
     Models(ModelsInfo),
     /// [`Request::StabilizeStatus`].
     Steadies(SteadyInfo),
-    /// [`Request::SoundsList`].
+    /// [`Request::SoundsList`], [`Request::SoundsKeep`] and
+    /// [`Request::SoundsDrop`].
     Sounds(SoundsInfo),
+    /// [`Request::FontsList`] and [`Request::FontsImport`].
+    Fonts(Vec<FontInfo>),
+    /// [`Request::TitlesPresets`].
+    TitlePresets(Vec<TitlePreset>),
+    /// [`Request::TitlesBeats`].
+    Landing(Box<Landing>),
     /// [`Request::ShapesList`].
     Shapes(Vec<ShapeCard>),
     /// [`Request::CaptionsStyles`].
@@ -2098,6 +2168,86 @@ pub struct ClipBounds {
     pub offset_x: f64,
     /// The same down the frame, a fraction of its height.
     pub offset_y: f64,
+}
+
+/// Where a font comes from.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FontSource {
+    /// The app carries it, so it draws alike everywhere.
+    Bundled,
+    /// The person brought it.
+    Own,
+    /// This device has it; another may not.
+    System,
+}
+
+/// A family a title can be set in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FontInfo {
+    /// What a title's `fontFamily` names it by.
+    pub family: String,
+    /// Where it comes from.
+    pub source: FontSource,
+    /// The weights it has, lightest first.
+    pub weights: Vec<u16>,
+    /// Whether it has a slanted face.
+    pub italic: bool,
+    /// Whether it has every letter asked about; true when none was.
+    pub covers: bool,
+    /// The person's own font's file: `addFont` gives it to a project
+    /// before a title there is set in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+/// A ready look for a title.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TitlePreset {
+    /// Its id, stable.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+    /// The writing it is made for: "Latin", "Cyrillic", "Japanese".
+    pub language: String,
+    /// Whether its font has every letter asked about; true when none was.
+    pub covers: bool,
+    /// The look, with words of its own.
+    pub style: crate::wire::TextStyle,
+    /// How far below the middle it sits, in frame heights, where it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset_y: Option<f64>,
+    /// The file of the font it brings, for `addFont`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_file: Option<String>,
+}
+
+/// What lands on a beat.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LandingUnit {
+    /// A letter.
+    Letter,
+    /// A word.
+    Word,
+}
+
+/// A title's letters or words timed to the beats over it: the two fields
+/// of its style that make them land.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Landing {
+    /// What lands, and when.
+    pub words: Vec<crate::wire::TimedWord>,
+    /// How it lands.
+    pub word_looks: crate::wire::WordLooks,
 }
 
 /// One card on the Stickers page.

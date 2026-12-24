@@ -11,9 +11,10 @@ use concat_doc::commands::{
 };
 use concat_doc::model::{
     Background, BeatMarks, CaptionLook, Color, ColorRange, Content, Cover, Crop, Cutout,
-    CutoutMode, Ease, Effect, EffectId, Frame, Item, ItemId, LaneId, LinkKind, Mask, MaskId, Media,
-    MediaId, MediaKind, Model, Motion, Move, SequenceId, ShapeStyle, Size, SpeedGraph, SpeedPoint,
-    Stabilize, Stroke, Subject, Take, TimeCurve, TimeMap, Title, VoiceKind, VoiceMix,
+    CutoutMode, Ease, Effect, EffectId, Frame, Item, ItemId, LaneId, LinkKind, MarkerId, Mask,
+    MaskId, Media, MediaId, MediaKind, Model, Motion, Move, SequenceId, ShapeStyle, Size,
+    SpeedGraph, SpeedPoint, Stabilize, Stroke, Subject, Take, TimeCurve, TimeMap, Title, VoiceKind,
+    VoiceMix,
 };
 use concat_doc::{
     Budget, Document, Entry as Step, History, Origin, TICKS_PER_SECOND, Tick, TickDur, TickLen,
@@ -2872,4 +2873,334 @@ fn clips_are_laid_out_in_pieces_with_their_sound() {
     ] {
         assert!(try_exec(&mut h, Command::LayPieces { pieces }).is_err());
     }
+}
+
+// ----- arranging to a beat -------------------------------------------------
+
+/// The stretch of its file a clip shows, in seconds.
+fn shown(h: &Hist, id: ItemId) -> (f64, f64) {
+    let item = item(h, id);
+    let Content::Media(cut) = &item.content else {
+        panic!("a cut")
+    };
+    let at = |t: Tick| cut.time.source_of(t).unwrap().get() as f64 / TICKS_PER_SECOND as f64;
+    (at(item.offset), at(item.offset + item.len))
+}
+
+fn close(a: (f64, f64), b: (f64, f64)) {
+    assert!(
+        (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4,
+        "{a:?} is not {b:?}"
+    );
+}
+
+/// A ten second file on the lane from 0, cut to 4 to 6 seconds of it.
+fn slipped() -> (Hist, ItemId) {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 10.0));
+    let clip = clip_at(&mut h, a, 0.0);
+    for (edge, by) in [(Edge::Head, 4.0), (Edge::Tail, -4.0)] {
+        exec(
+            &mut h,
+            Command::TrimClip {
+                item: clip,
+                edge,
+                delta: dur(by),
+                ripple: false,
+            },
+        );
+    }
+    close(shown(&h, clip), (4.0, 6.0));
+    (h, clip)
+}
+
+#[test]
+fn a_slip_moves_the_footage_under_the_clip_and_stops_at_the_files_ends() {
+    let (mut h, clip) = slipped();
+    let at = item(&h, clip).offset + dur(1.0);
+    exec(
+        &mut h,
+        Command::SetClipKey {
+            item: clip,
+            property: KeyProperty::Scale,
+            at,
+            value: 2.0,
+            ease: Ease::LINEAR,
+        },
+    );
+    let before = item(&h, clip);
+    let slip = |by: f64| Command::SlipClip {
+        item: clip,
+        by: dur(by),
+    };
+    exec(&mut h, slip(1.5));
+    close(shown(&h, clip), (5.5, 7.5));
+    let after = item(&h, clip);
+    assert_eq!(
+        (after.start, after.len, after.offset),
+        (before.start, before.len, before.offset)
+    );
+    assert_eq!(after.picture, before.picture, "its keys stay on the beat");
+    exec(&mut h, slip(100.0));
+    close(shown(&h, clip), (8.0, 10.0));
+    exec(&mut h, slip(-100.0));
+    close(shown(&h, clip), (0.0, 2.0));
+    let steps = h.undo_len();
+    exec(&mut h, slip(-1.0));
+    assert_eq!(h.undo_len(), steps, "nothing left to slip is no step");
+}
+
+#[test]
+fn a_slip_keeps_the_speed_curve_where_it_is() {
+    let (mut h, clip) = slipped();
+    let points = [(0.0, 3.0), (0.5, 0.5), (1.0, 3.0)]
+        .map(|(at, speed)| SpeedPoint {
+            at,
+            speed,
+            slope: Some(0.0),
+        })
+        .to_vec();
+    exec(
+        &mut h,
+        Command::SetClipSpeedCurve {
+            item: clip,
+            curve: Some(points),
+            ripple: true,
+        },
+    );
+    let (from, to) = shown(&h, clip);
+    let (before, graph) = (item(&h, clip), speed_graph(&item(&h, clip)));
+    exec(
+        &mut h,
+        Command::SlipClip {
+            item: clip,
+            by: dur(-1.0),
+        },
+    );
+    close(shown(&h, clip), (from - 1.0, to - 1.0));
+    assert_eq!(item(&h, clip).len, before.len);
+    assert_eq!(speed_graph(&item(&h, clip)), graph);
+}
+
+#[test]
+fn a_still_or_a_title_is_not_slipped() {
+    let mut h = project();
+    let a = add_media(&mut h, still("a"));
+    let clip = clip_at(&mut h, a, 0.0);
+    let refused = try_exec(
+        &mut h,
+        Command::SlipClip {
+            item: clip,
+            by: dur(1.0),
+        },
+    );
+    assert!(matches!(refused, Err(CommandError::Refused(_))));
+}
+
+#[test]
+fn copies_keep_their_distance_and_go_above_what_is_there() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 2.0));
+    let one = clip_at(&mut h, a, 1.0);
+    let two = clip_at(&mut h, a, 4.0);
+    let applied = exec(
+        &mut h,
+        Command::CopyClips {
+            items: vec![two, one, two],
+            at: secs(10.0),
+        },
+    );
+    let made = applied.selection.clone().unwrap();
+    assert_eq!(made.len(), 2);
+    assert_eq!(created::<ItemId>(&applied), made[0]);
+    assert_eq!(item(&h, made[0]).start, secs(10.0));
+    assert_eq!(item(&h, made[1]).start, secs(13.0));
+    assert_eq!(item(&h, made[1]).lane, item(&h, two).lane);
+
+    let over = exec(
+        &mut h,
+        Command::CopyClips {
+            items: vec![one],
+            at: secs(4.5),
+        },
+    );
+    let over = item(&h, created(&over));
+    assert_eq!(over.start, secs(4.5));
+    assert_eq!(over.lane, lanes(&h)[1], "over the clip there, not in it");
+}
+
+#[test]
+fn a_look_goes_to_other_clips_with_its_keys_at_their_shares() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 4.0));
+    let b = add_media(&mut h, video("b", 2.0));
+    let from = clip_at(&mut h, a, 0.0);
+    let to = clip_at(&mut h, b, 4.0);
+    exec(
+        &mut h,
+        Command::UpdateClip {
+            item: from,
+            patch: ItemPatch {
+                effects: Some(vec![Effect::new(placeholder(), "overflow.shake")]),
+                volume: Some(0.2),
+                ..ItemPatch::default()
+            },
+        },
+    );
+    for property in [KeyProperty::Scale, KeyProperty::Opacity] {
+        exec(
+            &mut h,
+            Command::SetClipKey {
+                item: from,
+                property,
+                at: secs(2.0),
+                value: 0.5,
+                ease: Ease::LINEAR,
+            },
+        );
+    }
+    let look = |placement| Command::CopyLook {
+        from,
+        items: vec![from, to],
+        placement,
+    };
+    exec(&mut h, look(false));
+    let worn = item(&h, to);
+    let given = item(&h, from);
+    let id = |item: &Item| item.effects[0].known().unwrap().id;
+    assert_ne!(id(&worn), id(&given), "an effect of its own");
+    assert_eq!(worn.picture.opacity.keys[0].at, worn.offset + dur(1.0));
+    assert!(worn.picture.scale.keys.is_empty(), "placed as it was");
+    assert_eq!(
+        worn.sound,
+        Item::new(worn.lane, worn.start, worn.len, worn.content.clone()).sound
+    );
+    exec(&mut h, look(true));
+    assert_eq!(
+        item(&h, to).picture.scale.keys[0].at,
+        worn.offset + dur(1.0)
+    );
+}
+
+#[test]
+fn an_effect_kept_in_a_mask_stays_in_it_on_a_copy_and_on_another_clip() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 4.0));
+    let b = add_media(&mut h, video("b", 2.0));
+    let from = clip_at(&mut h, a, 0.0);
+    let to = clip_at(&mut h, b, 4.0);
+    let patch = |patch| Command::UpdateClip { item: from, patch };
+    exec(
+        &mut h,
+        patch(ItemPatch {
+            masks: Some(vec![Mask::circle(placeholder())]),
+            ..ItemPatch::default()
+        }),
+    );
+    let mut effect = Effect::new(placeholder(), "overflow.shake");
+    effect.mask = Some(item(&h, from).masks[0].known().unwrap().id);
+    exec(
+        &mut h,
+        patch(ItemPatch {
+            effects: Some(vec![effect]),
+            ..ItemPatch::default()
+        }),
+    );
+    let kept_in = |item: &Item| {
+        let mask = item.masks[0].known().unwrap().id;
+        assert_eq!(item.effects[0].known().unwrap().mask, Some(mask));
+        mask
+    };
+    let own = kept_in(&item(&h, from));
+    exec(
+        &mut h,
+        Command::CopyLook {
+            from,
+            items: vec![to],
+            placement: false,
+        },
+    );
+    assert_ne!(kept_in(&item(&h, to)), own, "a mask of its own");
+    let copied = exec(
+        &mut h,
+        Command::CopyClips {
+            items: vec![from],
+            at: secs(10.0),
+        },
+    );
+    assert_ne!(kept_in(&item(&h, created(&copied))), own);
+}
+
+#[test]
+fn a_titles_look_leaves_the_words() {
+    let mut h = project();
+    let title = |content: &str, size: f64| Command::AddTextClip {
+        start: secs(0.0),
+        len: None,
+        lane: None,
+        above: true,
+        offset_y: None,
+        title: Some(Title {
+            content: content.into(),
+            font_size: size,
+            ..Title::default()
+        }),
+    };
+    let one: ItemId = created(&exec(&mut h, title("ONE", 0.2)));
+    let two: ItemId = created(&exec(&mut h, title("two", 0.05)));
+    exec(
+        &mut h,
+        Command::CopyLook {
+            from: one,
+            items: vec![two],
+            placement: false,
+        },
+    );
+    let Content::Title(worn) = item(&h, two).content else {
+        panic!("a title")
+    };
+    assert_eq!((worn.content.as_str(), worn.font_size), ("two", 0.2));
+}
+
+#[test]
+fn markers_are_put_changed_and_taken_off() {
+    let mut h = project();
+    let markers = |h: &Hist| -> Vec<(Tick, String, Option<Color>)> {
+        let sequence = m(h).sequences.get(showing(h)).unwrap();
+        sequence
+            .markers
+            .iter()
+            .filter_map(|entry| entry.known())
+            .map(|held| (held.at, held.name.clone(), held.color))
+            .collect()
+    };
+    let add = |at: f64| Command::AddMarker {
+        at: secs(at),
+        name: String::new(),
+        color: None,
+    };
+    let one: MarkerId = created(&exec(&mut h, add(1.0)));
+    let again: MarkerId = created(&exec(&mut h, add(1.0)));
+    assert_eq!(one, again, "one place is marked once");
+    exec(&mut h, add(2.0));
+    exec(
+        &mut h,
+        Command::SetMarker {
+            marker: one,
+            at: Some(secs(1.5)),
+            name: Some(" Drop ".into()),
+            color: Some(Some(Color::WHITE)),
+        },
+    );
+    assert_eq!(
+        markers(&h),
+        [
+            (secs(1.5), "Drop".to_owned(), Some(Color::WHITE)),
+            (secs(2.0), String::new(), None)
+        ]
+    );
+    exec(&mut h, Command::RemoveMarkers { markers: vec![one] });
+    assert_eq!(markers(&h).len(), 1);
+    let gone = try_exec(&mut h, Command::RemoveMarkers { markers: vec![one] });
+    assert!(matches!(gone, Err(CommandError::Gone { .. })));
 }

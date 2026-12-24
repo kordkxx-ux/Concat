@@ -77,7 +77,7 @@ private val EASES = listOf(
 fun TransformPanel(clip: Clip, position: Double, editor: EditorViewModel, anchoring: Boolean, onAnchoring: (Boolean) -> Unit, onClose: () -> Unit, curving: Boolean = false) {
     DisposableEffect(clip.id) { onDispose { onAnchoring(false) } }
     val at = clip.shareAt(position)
-    val keyed = clip.tracks.isNotEmpty()
+    val keyed = clip.seenTracks.isNotEmpty()
     var curved by rememberSaveable { mutableStateOf(curving) }
     val way = Way.at(clip, editor)
     ToolPanel(

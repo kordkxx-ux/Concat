@@ -381,7 +381,7 @@ fun LibraryScreen(
                         last = null
                     }, size = 18.dp, box = 36.dp)
                 }
-                if (knob != null) KnobRow(clip, "videoEffects", index, link, knob, editor, ui.position, compact = true, onPulse = null)
+                if (knob != null) AtPlayhead(editor) { at -> KnobRow(clip, "videoEffects", index, link, knob, editor, at, compact = true, onPulse = null) }
             }
         }
         if (query.isBlank()) {

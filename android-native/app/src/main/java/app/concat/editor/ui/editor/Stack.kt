@@ -136,7 +136,7 @@ fun LayerStack(clip: Clip?, catalogue: CatalogueViewModel, editor: EditorViewMod
             val size = if (field == "filters") clip.filters.size else clip.videoEffects.size
             StackCard(
                 clip, field, index, size, link, catalogue.find(link.id), editor,
-                position = ui.position,
+                position = editor.position,
                 open = open == key,
                 onOpen = { open = if (open == key) null else key },
                 onPulse = { knob -> beats.pulse(editor, clip.id, index, knob) },

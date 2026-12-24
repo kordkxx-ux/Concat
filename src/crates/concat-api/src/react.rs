@@ -39,7 +39,7 @@ pub(crate) fn known_hits(dirs: &AppDirs, document: &Model, item: &dm::Item) -> O
 
 /// A clip of the song that is heard over another, and where in time it is
 /// from the other's start.
-struct Piece<'a> {
+pub(crate) struct Piece<'a> {
     song: &'a dm::Item,
     shift: f64,
     /// The seconds of its file it plays, the first the lower.
@@ -47,7 +47,7 @@ struct Piece<'a> {
 }
 
 impl<'a> Piece<'a> {
-    fn of(item: &dm::Item, song: &'a dm::Item) -> Option<Piece<'a>> {
+    pub(crate) fn of(item: &dm::Item, song: &'a dm::Item) -> Option<Piece<'a>> {
         let (a, b) = source_of(song, TickDur::ZERO, song.len)?;
         Some(Piece {
             song,
@@ -57,7 +57,7 @@ impl<'a> Piece<'a> {
     }
 
     /// When a moment of the file is heard, from the other clip's start.
-    fn heard(&self, source: f64) -> Option<f64> {
+    pub(crate) fn heard(&self, source: f64) -> Option<f64> {
         (source >= self.plays.0 && source < self.plays.1)
             .then(|| within(self.song, source))
             .flatten()

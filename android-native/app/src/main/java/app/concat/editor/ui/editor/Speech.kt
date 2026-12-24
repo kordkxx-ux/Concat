@@ -104,7 +104,7 @@ class SpeechViewModel(application: Application, private val path: String) : Andr
         val voice = now.voice ?: 0
         if (now.text.isBlank()) return
         this.editor = editor
-        at = editor.ui.value.position
+        at = editor.position
         finished = done
         _ui.update { it.copy(running = true, stage = "starting", fraction = 0f, error = null) }
         tracker.expect()

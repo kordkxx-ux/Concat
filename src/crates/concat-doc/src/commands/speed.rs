@@ -158,10 +158,26 @@ pub(crate) fn window_limits(m: &Model, item: &Item) -> (Option<Tick>, Option<Tic
 /// old)` to `[from, from + new)`, keeping its share of the clip.
 fn rescale_keys(item: &mut Item, old: TickLen, new: TickLen) {
     let from = item.offset;
-    let at = |t: Tick| -> Tick {
+    move_keys(item, share_kept(from, old, from, new));
+}
+
+/// Where a content tick goes when the window `[from, from + old)` becomes
+/// `[to, to + new)` and what is in it keeps its share.
+pub(crate) fn share_kept(
+    from: Tick,
+    old: TickLen,
+    to: Tick,
+    new: TickLen,
+) -> impl Fn(Tick) -> Tick {
+    move |t| {
         let into = (t - from).get();
-        Tick::new(from.get() + rescale(into, new.get(), old.get()).unwrap_or(into))
-    };
+        Tick::new(to.get() + rescale(into, new.get(), old.get()).unwrap_or(into))
+    }
+}
+
+/// Every key and marker the item holds, on its numbers, its chains and its
+/// masks, moved on content time to where `at` says.
+pub(crate) fn move_keys(item: &mut Item, at: impl Fn(Tick) -> Tick) {
     let each = |a: &mut Animated<f64>| {
         for key in &mut a.keys {
             key.at = at(key.at);
