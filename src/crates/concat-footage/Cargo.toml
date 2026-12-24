@@ -17,6 +17,8 @@ concat-speech.workspace = true
 # The person mask compiled into the app, which people are found by.
 concat-vision = { workspace = true, features = ["infer"] }
 log = "0.4"
+# The spectrum the drums are told by.
+realfft = "3.5"
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 

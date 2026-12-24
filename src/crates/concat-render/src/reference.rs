@@ -312,10 +312,14 @@ impl Weighing<'_> {
         // ground and divides the coverage that results back out.
         let coverage = f32::from(under[3]) / 255.0;
         let covered = alpha + coverage * (1.0 - alpha);
+        let colour: [f32; 3] = std::array::from_fn(|c| self.shading.colour(c, linear(sample[c])));
+        let ground: [f32; 3] = std::array::from_fn(|c| linear(f32::from(under[c])) * coverage);
+        let mixed: [f32; 3] = match blended(self.blend, colour, ground, coverage) {
+            Some(met) => std::array::from_fn(|c| met[c] * alpha + ground[c] * (1.0 - alpha)),
+            None => std::array::from_fn(|c| mix(self.blend, colour[c], ground[c], alpha)),
+        };
         for channel in 0..3 {
-            let colour = self.shading.colour(channel, linear(sample[channel]));
-            let ground = linear(f32::from(under[channel])) * coverage;
-            under[channel] = encoded(mix(self.blend, colour, ground, alpha) / covered);
+            under[channel] = encoded(mixed[channel] / covered);
         }
         under[3] = (covered * 255.0).round().clamp(0.0, 255.0) as u8;
     }
@@ -373,7 +377,120 @@ fn mix(blend: Blend, colour: f32, under: f32, alpha: f32) -> f32 {
         Blend::Add => over + under,
         Blend::Lighten => colour.max(under) * alpha + under * (1.0 - alpha),
         Blend::Darken => colour.min(under) * alpha + under * (1.0 - alpha),
+        // Never asked: `blended` answers for these.
+        Blend::Overlay
+        | Blend::SoftLight
+        | Blend::HardLight
+        | Blend::ColorDodge
+        | Blend::ColorBurn
+        | Blend::Difference
+        | Blend::Exclusion
+        | Blend::Subtract
+        | Blend::Color
+        | Blend::Luminosity => over + under * (1.0 - alpha),
     }
+}
+
+/// What a layer's straight `colour` makes of the ground under a mode from
+/// Overlay on, before the layer's alpha weighs it in, or `None` for the
+/// modes [`mix`] does. `under` is the ground times its `coverage`; where
+/// nothing covers the canvas there is nothing to meet, and the layer is its
+/// own colour. All in linear light, though the formulas run on
+/// gamma-encoded values (see [`Blend`]). The same lines as `fs_ground` in
+/// the GPU's shader, down to the thresholds.
+fn blended(blend: Blend, colour: [f32; 3], under: [f32; 3], coverage: f32) -> Option<[f32; 3]> {
+    let each = |channel: fn(f32, f32) -> f32| {
+        move |s: [f32; 3], d: [f32; 3]| std::array::from_fn(|c| channel(s[c], d[c]))
+    };
+    let signal = |light: f32| light.clamp(0.0, 1.0).powf(1.0 / 2.4);
+    let ground = under.map(|light| light / coverage.max(1e-4));
+    let (s, d) = (colour.map(signal), ground.map(signal));
+    let met: [f32; 3] = match blend {
+        Blend::Normal
+        | Blend::Multiply
+        | Blend::Screen
+        | Blend::Add
+        | Blend::Lighten
+        | Blend::Darken => return None,
+        Blend::Overlay => each(|s, d| hard_light(d, s))(s, d),
+        Blend::SoftLight => each(soft_light)(s, d),
+        Blend::HardLight => each(hard_light)(s, d),
+        Blend::ColorDodge => each(color_dodge)(s, d),
+        Blend::ColorBurn => each(color_burn)(s, d),
+        Blend::Difference => each(|s, d| (s - d).abs())(s, d),
+        Blend::Exclusion => each(|s, d| s + d - 2.0 * s * d)(s, d),
+        Blend::Subtract => each(|s, d| (d - s).max(0.0))(s, d),
+        Blend::Color => with_luma(s, luma(d)),
+        Blend::Luminosity => with_luma(d, luma(s)),
+    };
+    Some(std::array::from_fn(|c| {
+        // A highlight above white meets the layer as white does, and keeps
+        // how far above it was.
+        let light = met[c].clamp(0.0, 1.0).powf(2.4) * ground[c].max(1.0);
+        light * coverage + colour[c] * (1.0 - coverage)
+    }))
+}
+
+fn hard_light(s: f32, d: f32) -> f32 {
+    if s <= 0.5 {
+        2.0 * s * d
+    } else {
+        1.0 - 2.0 * (1.0 - s) * (1.0 - d)
+    }
+}
+
+fn soft_light(s: f32, d: f32) -> f32 {
+    if s <= 0.5 {
+        return d - (1.0 - 2.0 * s) * d * (1.0 - d);
+    }
+    let lifted = if d <= 0.25 {
+        ((16.0 * d - 12.0) * d + 4.0) * d
+    } else {
+        d.sqrt()
+    };
+    d + (2.0 * s - 1.0) * (lifted - d)
+}
+
+/// Black stays black even under white, where the formula jumps: "black" is
+/// anything under a quarter of an eight-bit level, so that a rounding
+/// error does not decide it.
+fn color_dodge(s: f32, d: f32) -> f32 {
+    if d < 0.001 {
+        0.0
+    } else {
+        (d / (1.0 - s).max(1e-4)).min(1.0)
+    }
+}
+
+/// White stays white even under black; see [`color_dodge`].
+fn color_burn(s: f32, d: f32) -> f32 {
+    if d > 0.999 {
+        1.0
+    } else {
+        1.0 - ((1.0 - d) / s.max(1e-4)).min(1.0)
+    }
+}
+
+/// Rec. 709 luma of an encoded colour.
+fn luma(rgb: [f32; 3]) -> f32 {
+    0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+}
+
+/// `rgb` moved to the luma `to`, its hue kept, and pulled towards that grey
+/// as far as it takes to fit `0..1`.
+fn with_luma(rgb: [f32; 3], to: f32) -> [f32; 3] {
+    let by = to - luma(rgb);
+    let moved = rgb.map(|c| c + by);
+    let low = moved[0].min(moved[1]).min(moved[2]);
+    let high = moved[0].max(moved[1]).max(moved[2]);
+    let mut keep = 1.0f32;
+    if low < 0.0 {
+        keep = keep.min(to / (to - low).max(1e-4));
+    }
+    if high > 1.0 {
+        keep = keep.min((1.0 - to) / (high - to).max(1e-4));
+    }
+    moved.map(|c| to + (c - to) * keep)
 }
 
 /// `source` at texel coordinate `sx`, `sy` - its centre at `.0` - sampled
@@ -683,6 +800,76 @@ mod tests {
         assert_eq!(over([30, 30, 30, 255], Blend::Lighten), 100);
         assert_eq!(over([200, 200, 200, 255], Blend::Lighten), 200);
         assert_eq!(over([200, 200, 200, 255], Blend::Normal), 200);
+    }
+
+    /// The modes from Overlay on, on the levels their formulas give for
+    /// (100, 150, 200) under (200, 100, 50).
+    #[test]
+    fn the_modes_that_see_the_ground_give_what_their_formulas_do() {
+        let over = |rgba: [u8; 4], blend: Blend| {
+            let mut top = layer(solid(2, 2, rgba));
+            top.blend = blend;
+            let ground = layer(solid(2, 2, [100, 150, 200, 255]));
+            render(2, 2, vec![ground, top]).pixel(0, 0).unwrap()
+        };
+        let close = |blend: Blend, want: [u8; 3]| {
+            let got = over([200, 100, 50, 255], blend);
+            for channel in 0..3 {
+                assert!(
+                    got[channel].abs_diff(want[channel]) <= 1,
+                    "{blend:?}: want {want:?}, got {got:?}"
+                );
+            }
+        };
+        close(Blend::Overlay, [157, 127, 167]);
+        close(Blend::HardLight, [188, 118, 78]);
+        close(Blend::SoftLight, [134, 137, 174]);
+        close(Blend::ColorDodge, [255, 247, 249]);
+        close(Blend::ColorBurn, [57, 0, 0]);
+        close(Blend::Difference, [100, 50, 150]);
+        close(Blend::Exclusion, [143, 132, 172]);
+        close(Blend::Subtract, [0, 50, 150]);
+
+        // The layer that changes nothing, for each mode that has one.
+        for (blend, neutral) in [
+            (Blend::ColorDodge, 0),
+            (Blend::ColorBurn, 255),
+            (Blend::Difference, 0),
+            (Blend::Exclusion, 0),
+            (Blend::Subtract, 0),
+        ] {
+            let got = over([neutral, neutral, neutral, 255], blend);
+            assert_eq!(got, [100, 150, 200, 255], "{blend:?}");
+        }
+        // A grey layer takes the colour out and leaves the lightness: the
+        // ground's luma is 143. A grey of that luma, by its lightness,
+        // leaves the ground as it is.
+        let grey = over([90, 90, 90, 255], Blend::Color);
+        assert!(grey[..3].iter().all(|c| c.abs_diff(143) <= 1), "{grey:?}");
+        let same = over([143, 143, 143, 255], Blend::Luminosity);
+        for (got, want) in same.iter().zip([100, 150, 200, 255]) {
+            assert!(got.abs_diff(want) <= 1, "{same:?}");
+        }
+        // A clear layer leaves the ground alone.
+        assert_eq!(
+            over([200, 100, 50, 0], Blend::Overlay),
+            [100, 150, 200, 255]
+        );
+    }
+
+    /// Where a see-through canvas is bare there is no ground to meet, and
+    /// the layer keeps its own colour.
+    #[test]
+    fn a_mode_that_sees_the_ground_leaves_a_layer_over_nothing_alone() {
+        for blend in Blend::ALL.into_iter().skip(6) {
+            let mut top = layer(solid(2, 2, [200, 100, 50, 255]));
+            top.blend = blend;
+            let frame = CpuCompositor.render(&FramePlan {
+                canvas: [0, 0, 0, 0],
+                ..plan(2, 2, vec![top])
+            });
+            assert_eq!(frame.pixel(0, 0), Some([200, 100, 50, 255]), "{blend:?}");
+        }
     }
 
     #[test]

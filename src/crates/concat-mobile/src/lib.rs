@@ -32,7 +32,7 @@ mod render;
 mod view;
 
 pub use api::{ApiEvents, EditorApi};
-pub use preview::Preview;
+pub use preview::{CopiesKept, CopiesProgress, Preview, clear_copies, copies_kept};
 
 #[cfg(target_os = "android")]
 mod jni;
@@ -96,6 +96,11 @@ pub struct Stats {
     pub last_draw_ms: f64,
     /// Frames presented per second over the last second of playback.
     pub play_fps: f64,
+    /// How long a frame took from start to shown while playing: the middle
+    /// one of the last second, ms.
+    pub typical_frame_ms: f64,
+    /// The same of the slowest twentieth of them, ms: what a stutter is.
+    pub slow_frame_ms: f64,
     /// Frames playback wanted and the render thread could not deliver in
     /// time (a late frame is skipped, not queued), since play.
     pub late_frames: u64,
@@ -181,7 +186,7 @@ impl Engine {
             position_bits: AtomicU64::new(0f64.to_bits()),
         });
         let playback = Playback::start(clock)?;
-        let renderer = render::Handle::start(Arc::clone(&playback));
+        let renderer = render::Handle::start(Arc::clone(&playback), None);
         let engine = Arc::new(Engine {
             session: Mutex::new(session),
             playback,

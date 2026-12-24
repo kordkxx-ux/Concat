@@ -57,6 +57,7 @@ object Smoke {
         app.scope.launch {
             try {
                 Log.i(TAG, "smoke: exporting ${clip.absolutePath}")
+                SmokeStorage.run(app, clip)
                 File(app.projectsDir, "smoke").deleteRecursively()
                 val path = app.api.createProject(app.projectsDir.absolutePath, "smoke", 1080, 1920, 30)
                 val imported = app.api.import(path, clip.absolutePath)
@@ -74,7 +75,8 @@ object Smoke {
                     is ExportState.Done -> {
                         nod(app, path, clipId)
                         panels(path)
-                        Log.i(TAG, "smoke: export finished: ${end.file} (${end.file.length()} bytes)")
+                        light(app, end.file)
+                        Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
                     }
                     is ExportState.Failed -> Log.e(TAG, "smoke: the export run failed: ${end.message}")
                     else -> Unit
@@ -131,7 +133,7 @@ object Smoke {
             Log.i(TAG, "smoke: shot: $tool")
             delay(4_000)
         }
-        for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "home")) {
+        for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "settings.Storage", "home")) {
             show.value = "" to page
             delay(2_000)
             Log.i(TAG, "smoke: shot: $page")
@@ -139,6 +141,39 @@ object Smoke {
         }
         show.value = null
         delay(1_000)
+    }
+
+    /**
+     * The light copy of a video on a real device, made while the editor
+     * shows it, and gone when it is cleared: said, never a failure of the
+     * run. The export is the video: the clip itself is too small for one.
+     */
+    private suspend fun light(app: ConcatApplication, video: File) {
+        try {
+            File(app.projectsDir, "smoke-light").deleteRecursively()
+            val path = app.api.createProject(app.projectsDir.absolutePath, "smoke-light", 1080, 1920, 30)
+            val media = app.api.import(path, video.absolutePath).media.first()
+            app.api.apply(path, Commands.addClipsInSequence(listOf(media.id), 0.0))
+            app.api.save(path)
+            show.value = path to "editor"
+            val begun = System.currentTimeMillis()
+            val kept = withTimeoutOrNull(40_000) {
+                var bytes = 0L
+                while (bytes == 0L) {
+                    delay(500)
+                    // One still being written is a ".part.mp4".
+                    val files = File(path, "cache/proxy").listFiles().orEmpty()
+                    if (files.isNotEmpty() && files.none { ".part." in it.name }) bytes = app.api.engine.copiesKept(path)
+                }
+                bytes
+            }
+            Log.i(TAG, "smoke: note: light copy: ${kept ?: "none"} bytes of ${video.length()} after ${System.currentTimeMillis() - begun} ms")
+            show.value = null
+            delay(2_000)
+            Log.i(TAG, "smoke: note: light copies cleared: ${app.api.engine.clearCopies(path)} bytes, ${app.api.engine.copiesKept(path)} left")
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the light copy did not work: ${error.message}")
+        }
     }
 
     /**

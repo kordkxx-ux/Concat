@@ -31,7 +31,9 @@ fn bell(p: f32) -> f32 {
 fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     let way = select(-1.0, 1.0, params.way > 0.5);
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < 14; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(14, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         let p = clamp(progress + (f32(k) / 13.0 - 0.5) * 0.16 * pct(params.blur) * bell(progress), 0.0, 1.0);
         let out = pow(clamp(p * 2.0, 0.0, 1.0), 3.0);
         let home = pow(1.0 - clamp(p * 2.0 - 1.0, 0.0, 1.0), 3.0);
@@ -41,5 +43,5 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
         let at = through(uv, vec2<f32>(0.0), angle, zoom);
         sum += select(to_at(at), from_at(at), first);
     }
-    return sum / 14.0;
+    return sum / f32(taps);
 }

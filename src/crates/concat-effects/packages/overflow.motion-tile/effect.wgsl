@@ -31,8 +31,10 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
         return tile(at);
     }
     var sum = vec4<f32>(0.0);
-    for (var k = 0; k < 10; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(10, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         sum += tile(at + open * (f32(k) / 9.0 - 0.5));
     }
-    return sum / 10.0;
+    return sum / f32(taps);
 }

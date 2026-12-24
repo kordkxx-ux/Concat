@@ -536,6 +536,16 @@ pub fn blend_name(blend: &Blend) -> &'static str {
         Blend::Add => "add",
         Blend::Lighten => "lighten",
         Blend::Darken => "darken",
+        Blend::Overlay => "overlay",
+        Blend::SoftLight => "soft_light",
+        Blend::HardLight => "hard_light",
+        Blend::ColorDodge => "color_dodge",
+        Blend::ColorBurn => "color_burn",
+        Blend::Difference => "difference",
+        Blend::Exclusion => "exclusion",
+        Blend::Subtract => "subtract",
+        Blend::Color => "color",
+        Blend::Luminosity => "luminosity",
     }
 }
 

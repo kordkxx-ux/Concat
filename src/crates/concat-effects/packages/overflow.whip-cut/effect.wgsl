@@ -40,7 +40,9 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
     var sum = vec4<f32>(0.0);
     // Each point its own start along the smear, so no comb shows in it.
     let own = hash(floor(uv * frame.size), 5.0);
-    for (var k = 0; k < 20; k++) {
+    // Without blur every tap is the same one.
+    let taps = select(20, 1, params.blur <= 0.0);
+    for (var k = 0; k < taps; k++) {
         var t = p + ((f32(k) + own) / 20.0 - 0.5) * 0.16 * pct(params.blur);
         t = select(clamp(t, 0.5, 1.0), clamp(t, 0.0, 0.4999), side);
         let at = fold(uv + axis * thrown(t) * far);
@@ -50,5 +52,5 @@ fn transition(uv: vec2<f32>, progress: f32) -> vec4<f32> {
             sum += to_at(at);
         }
     }
-    return sum / 20.0;
+    return sum / f32(taps);
 }

@@ -78,6 +78,9 @@ object AppSettings {
     /** What the preview's size is divided by. */
     var quality by number("quality", 1)
 
+    /** Light copies of large videos are made and shown while the picture moves. */
+    var copies by flag("copies", true)
+
     /** Every change to a clip's placement puts a keyframe at the playhead. */
     var autoKey by flag("autoKey", false)
 

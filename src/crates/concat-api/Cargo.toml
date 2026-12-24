@@ -14,7 +14,7 @@ concat-export.workspace = true
 concat-host.workspace = true
 # Transcription, for captions.transcribe: whisper.cpp, run on the
 # scheduler's background lane like the window's Captions sheet.
-concat-speech = { workspace = true, features = ["beats"] }
+concat-speech = { workspace = true, features = ["beats", "isolate"] }
 # The edit to the beat of a song: beats.lay.
 concat-footage.workspace = true
 serde = { version = "1", features = ["derive"] }

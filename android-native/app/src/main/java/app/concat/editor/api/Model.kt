@@ -355,6 +355,7 @@ sealed interface ApiEvent {
                 "export.progress" -> Progress(job, json.optLong("frame"), json.optLong("total"), json.optString("stage"))
                 "cutout.progress" -> Analysing(job, "cutout", json.optDouble("fraction"))
                 "stabilize.progress" -> Analysing(job, "stabilize", json.optDouble("fraction"))
+                "voice.progress" -> Analysing(job, "voice", json.optDouble("fraction"))
                 "export.done" -> Done(job, json.optString("output"), json.optInt("width"), json.optInt("height"))
                 "export.failed" -> {
                     val error = json.optJSONObject("error") ?: JSONObject()

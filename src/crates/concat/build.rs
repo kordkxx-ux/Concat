@@ -103,7 +103,7 @@ fn main() {
         std::fs::write(out, table).expect("write bundled_cards.rs");
     }
 
-    // The moving pictures the phone's library shows, eight frames side by
+    // The pictures the phone's library shows, a moving one's frames side by
     // side: the same files, for a shelf's card under the pointer, for a
     // preset, and for a package that ships no still of its own.
     {

@@ -1802,7 +1802,9 @@ pub struct ClipPatch {
     /// The point its scale and its turn leave where it is, from its centre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Anchor>,
-    /// The blend mode's name.
+    /// The blend mode's name: normal, multiply, screen, add, lighten,
+    /// darken, overlay, soft_light, hard_light, color_dodge, color_burn,
+    /// difference, exclusion, subtract, color or luminosity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blend: Option<String>,
     /// The crop; `null` takes it off.
@@ -2587,6 +2589,16 @@ fn patch(item: &m::Item, model: &Model, patch: &ClipPatch) -> Result<doc::ItemPa
             "add" => m::Blend::Add,
             "lighten" => m::Blend::Lighten,
             "darken" => m::Blend::Darken,
+            "overlay" => m::Blend::Overlay,
+            "soft_light" => m::Blend::SoftLight,
+            "hard_light" => m::Blend::HardLight,
+            "color_dodge" => m::Blend::ColorDodge,
+            "color_burn" => m::Blend::ColorBurn,
+            "difference" => m::Blend::Difference,
+            "exclusion" => m::Blend::Exclusion,
+            "subtract" => m::Blend::Subtract,
+            "color" => m::Blend::Color,
+            "luminosity" => m::Blend::Luminosity,
             _ => m::Blend::Normal,
         }),
         anchor: patch

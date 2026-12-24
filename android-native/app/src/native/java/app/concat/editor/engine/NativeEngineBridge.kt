@@ -68,6 +68,10 @@ class NativeEngineBridge(context: Context) : EngineBridge {
     override fun call(request: String): String = api.call(request)
 
     override fun preview(projectPath: String): PreviewBridge = NativePreview(api.preview(projectPath))
+
+    override fun copiesKept(projectPath: String): Long = uniffi.concat_mobile.copiesKept(projectPath).bytes.toLong()
+
+    override fun clearCopies(projectPath: String): Long = uniffi.concat_mobile.clearCopies(projectPath).toLong()
 }
 
 private class NativePreview(private val preview: Preview) : PreviewBridge {
@@ -82,7 +86,12 @@ private class NativePreview(private val preview: Preview) : PreviewBridge {
         }
     }
 
-    override fun detachSurface() = preview.detachSurface()
+    override fun detachSurface() {
+        val times = frameTimes()
+        // What a phone in somebody's hand can say of its own speed.
+        if (times.shown > 0) Log.i("concat-preview", "detached: $times, ${copies()}")
+        preview.detachSurface()
+    }
 
     override fun refresh() {
         try {
@@ -99,6 +108,12 @@ private class NativePreview(private val preview: Preview) : PreviewBridge {
     override fun duration(): Double = preview.duration()
     override fun isPlaying(): Boolean = preview.isPlaying()
     override fun setQuality(share: Int) = preview.setQuality(share.toUInt())
+    override fun setShowing(showing: Showing) = preview.setShowing(showing.id)
+    override fun setCopies(on: Boolean) = preview.setCopies(on)
+    override fun copies(): CopiesAt = preview.copies().let { CopiesAt(it.ready.toInt(), it.waiting.toInt(), it.fraction) }
+    override fun frameTimes(): FrameTimes = preview.stats().let {
+        FrameTimes(it.frames.toLong(), it.playFps, it.typicalFrameMs, it.slowFrameMs, it.lateFrames.toLong(), it.meanScrubMs)
+    }
     override fun slower(): Boolean = preview.stats().fallbacks > 0uL
     override fun release() {
         preview.detachSurface()
