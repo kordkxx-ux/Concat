@@ -119,9 +119,9 @@ use crate::keymap;
 use crate::panes::settings::installed;
 use crate::platform;
 use crate::prefs::Preferences;
-use crate::presets::{self, TextPreset};
 use crate::speed_ramp;
 use crate::ui::*;
+use concat_host::text_presets::{self as presets, TextPreset};
 
 /// The monitor's output sizes, matching the picker's rows. 4:5 and 3:4
 /// are the upright frames an Instagram post is cut to: its feed and its
@@ -2100,6 +2100,12 @@ fn command_kind(command: &Command) -> &'static str {
         Command::TrimClip { .. } => "Trim",
         Command::SplitClips { .. } => "Split",
         Command::DuplicateClips { .. } => "Duplicate",
+        Command::SlipClip { .. } => "Slip clip",
+        Command::CopyClips { .. } => "Paste clips",
+        Command::CopyLook { .. } => "Paste look",
+        Command::AddMarker { .. } => "Add marker",
+        Command::SetMarker { .. } => "Edit marker",
+        Command::RemoveMarkers { .. } => "Remove markers",
         Command::ReplaceClipMedia { .. } => "Replace clip's file",
         Command::SetClipEnhanced { on: true, .. } => "Enhance on",
         Command::SetClipEnhanced { .. } => "Enhance off",
@@ -2307,7 +2313,9 @@ fn command_words(command: &Command) -> String {
         Command::FreezeFrame { at, .. } => format!("{kind} at {:.2} s", secs(at)),
         Command::MergeClips { items }
         | Command::RemoveClips { items, .. }
-        | Command::DuplicateClips { items } => {
+        | Command::DuplicateClips { items }
+        | Command::CopyClips { items, .. }
+        | Command::CopyLook { items, .. } => {
             format!("{kind} {}", clips_of(items.len()))
         }
         Command::CutOut { items, spans } => {

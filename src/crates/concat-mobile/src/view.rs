@@ -23,13 +23,16 @@
 //! | Field | What it is |
 //! |---|---|
 //! | `activeTimelineId` | the timeline showing; absent when there is none |
-//! | `timelines` | every timeline: `id`, `name`, `video` (`width`, `height`, `rateNum`, `rateDen`, as `project.setVideo` takes it); the one showing also has `tracks` and `clips` |
-//! | `media` | the bin: `id`, `path`, `name`, `kind` (`video`, `audio`, `image`, `unknown`), `duration` in seconds when the file has a length, `width` and `height` when it has a picture |
+//! | `timelines` | every timeline: `id`, `name`, `video` (`width`, `height`, `rateNum`, `rateDen`, as `project.setVideo` takes it); the one showing also has `tracks`, `clips` and `markers` |
+//! | `media` | the bin: `id`, `path`, `name`, `kind` (`video`, `audio`, `image`, `unknown`), `duration` in seconds when the file has a length, `width` and `height` when it has a picture, `beats` (as `setMediaBeats` takes it) when its beats are marked |
 //! | `cover` | `{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`; absent for none |
 //!
 //! A track, bottom of the stack first, the last one drawn on top: `id`,
 //! `visible`, `muted`, and on a caption lane `captions`, the lane's look
 //! (`{style, offsetY}`, as `setCaptionLook` takes it).
+//!
+//! A marker, in order of time: `id`, `time`, `name`, and `color`
+//! (`#rrggbbaa`) when it has one of its own.
 //!
 //! A clip, every item on the showing timeline's tracks:
 //!
@@ -49,6 +52,9 @@
 //! | `filters` | the sound chain, the same way |
 //! | `scale`, `offsetX`, `offsetY`, `rotation`, `opacity` | the placement as it is without its keys: a factor over the fitted size, shares of the frame's width and height (right and down), clockwise degrees, 0 to 1 |
 //! | `muted`, `flipH` | its own sound off; mirrored left to right |
+//! | `hasSound` | its file has sound it could play; left out when it has none |
+//! | `soundOf` | on a sound detached from a video, that video's clip; absent for any other |
+//! | `voice` | voice isolation, as `setClipVoice` takes it: `kind`, `voice`, `background`; absent for the whole sound |
 //! | `fadeIn`, `fadeOut` | seconds |
 //! | `keys` | each key of its placement, opacity and level: `property` (as `setClipKey` names it), `at` (a share of the clip, 0 at its start and 1 at its end; outside that for a key left beyond a trim), `value`, `ease` (a timing function's two control points) |
 //! | `crop` | `left`, `top`, `right`, `bottom`, each a share cut off; absent for none |
@@ -65,9 +71,9 @@ use concat_api::wire;
 use concat_api::{EditorView, Response};
 use concat_doc::Tick;
 use concat_doc::model::{
-    Animated, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane, LaneId, Mask, MaskMode,
-    MaskShape, MaskSource, Media, MediaId, MediaKind, Model, Motion, Sequence, SequenceId, Take,
-    TimeMap,
+    Animated, BeatMarks, Color, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane,
+    LaneId, Link, LinkKind, Marker, Mask, MaskMode, MaskShape, MaskSource, Media, MediaId,
+    MediaKind, Model, Motion, Sequence, SequenceId, Take, TimeMap, VoiceKind,
 };
 use serde_json::{Map, Value, json};
 
@@ -78,6 +84,7 @@ pub(crate) fn reply(view: &EditorView, document: &Model) -> Value {
     out.insert("project".into(), project(document));
     out.insert("canUndo".into(), json!(view.can_undo));
     out.insert("canRedo".into(), json!(view.can_redo));
+    out.insert("undoDepth".into(), json!(view.undo_depth));
     out.insert(
         "settings".into(),
         serde_json::to_value(&view.settings).unwrap_or_default(),
@@ -150,8 +157,23 @@ fn timeline(document: &Model, id: SequenceId, sequence: &Sequence, showing: bool
             .collect();
         out.insert("tracks".into(), Value::Array(tracks));
         out.insert("clips".into(), Value::Array(clips));
+        let mut markers: Vec<_> = sequence.markers.iter().filter_map(Entry::known).collect();
+        markers.sort_by_key(|marker| marker.at);
+        out.insert("markers".into(), markers.into_iter().map(marker).collect());
     }
     Value::Object(out)
+}
+
+fn marker(marker: &Marker) -> Value {
+    let mut out = json!({
+        "id": marker.id.to_string(),
+        "time": marker.at.display_seconds(),
+        "name": marker.name,
+    });
+    if let Some(Color { r, g, b, a }) = marker.color {
+        out["color"] = json!(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"));
+    }
+    out
 }
 
 fn track(id: LaneId, lane: &Lane) -> Value {
@@ -267,6 +289,34 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
         put("speedCurve", json!(points));
     }
     put("volume", json!(item.sound.volume.value));
+    if let Content::Media(cut) = &item.content
+        && document
+            .media
+            .get(cut.media)
+            .is_some_and(|media| media.has_sound)
+    {
+        put("hasSound", json!(true));
+    }
+    if let Some(Link {
+        to,
+        kind: LinkKind::SoundOf,
+    }) = &item.link
+    {
+        put("soundOf", json!(to.to_string()));
+    }
+    if let Some(mix) = &item.sound.voice {
+        let kind = match mix.kind {
+            VoiceKind::Vocals => Some("vocals"),
+            VoiceKind::Speech => Some("speech"),
+            VoiceKind::Unknown(_) => None,
+        };
+        if let Some(kind) = kind {
+            put(
+                "voice",
+                json!({"kind": kind, "voice": mix.voice, "background": mix.background}),
+            );
+        }
+    }
 
     let mut picture_chain: Vec<wire::AppliedFilter> = Vec::new();
     if let Content::Transition(effect) = &item.content {
@@ -405,6 +455,7 @@ fn link(effect: &Effect, share: &impl Fn(Tick) -> f64) -> wire::AppliedFilter {
             .filter(|(_, param)| param.is_keyed())
             .map(|(name, param)| (name.clone(), keys(&param.keys, share)))
             .collect(),
+        mask: effect.mask.map(|mask| mask.to_string()),
     }
 }
 
@@ -512,6 +563,14 @@ fn bin_item(id: MediaId, media: &Media) -> Value {
     });
     if let Some(length) = media.length {
         out["duration"] = json!(length.dur().display_seconds());
+    }
+    if let Some(marks) = &media.beats {
+        out["beats"] = json!(match marks {
+            BeatMarks::Zoom | BeatMarks::Unknown(_) => "zoom",
+            BeatMarks::Every => "every",
+            BeatMarks::Second => "second",
+            BeatMarks::Bar => "bar",
+        });
     }
     if let Some(size) = media.size {
         out["width"] = json!(size.width.get());

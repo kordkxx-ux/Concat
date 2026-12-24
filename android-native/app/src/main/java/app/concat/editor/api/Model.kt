@@ -105,7 +105,12 @@ data class MediaItem(
     val height: Int = 0,
     /** A template's slot: the file a person's own replaces when the template is used. */
     val placeholder: Boolean = false,
+    /** Which of its beats are marked on the timeline (`zoom`, `every`, `second`, `bar`), or none. */
+    val beats: String? = null,
 )
+
+/** One of the person's own marks on the timeline; [color] is `#rrggbbaa`, or none for the app's. */
+data class Marker(val id: String, val time: Double, val name: String, val color: String?)
 
 /** One lane; [captions] is a caption lane's shared look (`{style, offsetY}`), none for any other. */
 data class Track(val id: String, val visible: Boolean, val muted: Boolean, val captions: JSONObject? = null)
@@ -162,14 +167,25 @@ data class Clip(
     val masks: List<JSONObject> = emptyList(),
     /** The entrance (`in`), exit (`out`) and loop (`loop`), or none. */
     val motion: JSONObject? = null,
+    /** How its shake is taken out, or none. */
+    val steady: Steady? = null,
+    /** Whether its file has sound. */
+    val hasSound: Boolean = false,
+    /** On a sound taken off a video, that video's clip. */
+    val soundOf: String? = null,
+    /** The voice set apart, or nothing for the whole sound. */
+    val voice: VoiceMix? = null,
 ) {
     val end get() = start + duration
 
     /** Whether the preview can move it about: a title, a picture, a layer over the main track. */
     val placeable get() = kind == ClipKind.Text || kind == ClipKind.Shape || kind == ClipKind.Image || kind == ClipKind.Video || kind == ClipKind.Other
 
-    /** Whether any property is keyed within half a frame of [at] (0..1 into the clip). */
-    fun keyedAt(at: Double, tolerance: Double): Boolean = tracks.values.any { list -> list.any { kotlin.math.abs(it.at - at) <= tolerance } }
+    /** The keyframes of what is seen: the volume's are the sound screen's own. */
+    val seenTracks get() = tracks - VOLUME
+
+    /** Whether any property that is seen is keyed within half a frame of [at] (0..1 into the clip). */
+    fun keyedAt(at: Double, tolerance: Double): Boolean = seenTracks.values.any { list -> list.any { kotlin.math.abs(it.at - at) <= tolerance } }
 }
 
 /** `EditorView`: what every project and edit method replies with. */
@@ -190,6 +206,10 @@ data class ProjectView(
     val timelineId: String = "",
     /** The cover as the document holds it (`{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`), or none. */
     val cover: JSONObject? = null,
+    /** The person's own marks on the active timeline, in order of time. */
+    val markers: List<Marker> = emptyList(),
+    /** How many steps there are to undo: how far back a panel's cross goes. */
+    val undoDepth: Int = 0,
 ) {
     val fps: Double get() = rateNum.toDouble() / rateDen.coerceAtLeast(1)
     val duration: Double get() = clips.maxOfOrNull { it.end } ?: 0.0
@@ -221,6 +241,7 @@ data class ProjectView(
                 rateNum = video?.optLong("rateNum") ?: settings.optLong("rateNum", 30),
                 rateDen = (video?.optLong("rateDen") ?: settings.optLong("rateDen", 1)).coerceAtLeast(1),
                 cover = project.optJSONObject("cover"),
+                undoDepth = json.optInt("undoDepth"),
                 canUndo = json.optBoolean("canUndo"),
                 canRedo = json.optBoolean("canRedo"),
                 media = (project.optJSONArray("media") ?: JSONArray()).objects().map {
@@ -233,6 +254,7 @@ data class ProjectView(
                         width = it.optInt("width"),
                         height = it.optInt("height"),
                         placeholder = it.optBoolean("placeholder"),
+                        beats = it.optString("beats").ifEmpty { null },
                     )
                 },
                 tracks = (timeline.optJSONArray("tracks") ?: JSONArray()).objects().map {
@@ -284,10 +306,17 @@ data class ProjectView(
                         cutout = it.optJSONObject("cutout") != null || it.optBoolean("cutout"),
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
+                        steady = Steady.from(it.optJSONObject("stabilize")),
+                        hasSound = it.optBoolean("hasSound"),
+                        soundOf = it.optString("soundOf").ifEmpty { null },
+                        voice = VoiceMix.from(it.optJSONObject("voice")),
                     )
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },
                 timelineId = timeline.optString("id"),
+                markers = (timeline.optJSONArray("markers") ?: JSONArray()).objects().map {
+                    Marker(it.optString("id"), it.optDouble("time", 0.0), it.optString("name"), it.optString("color").ifEmpty { null })
+                },
             )
         }
 
@@ -340,7 +369,8 @@ sealed interface ApiEvent {
 
     data class Progress(override val job: String, val frame: Long, val total: Long, val stage: String) : ApiEvent
     data class Analysing(override val job: String, val what: String, val fraction: Double) : ApiEvent
-    data class Done(override val job: String, val output: String, val width: Int, val height: Int) : ApiEvent
+    /** [codec] is the one it was written in, which may not be the one asked for. */
+    data class Done(override val job: String, val output: String, val width: Int, val height: Int, val codec: String = "") : ApiEvent
     data class Failed(override val job: String, val code: String, val message: String) : ApiEvent
 
     companion object {
@@ -356,7 +386,7 @@ sealed interface ApiEvent {
                 "cutout.progress" -> Analysing(job, "cutout", json.optDouble("fraction"))
                 "stabilize.progress" -> Analysing(job, "stabilize", json.optDouble("fraction"))
                 "voice.progress" -> Analysing(job, "voice", json.optDouble("fraction"))
-                "export.done" -> Done(job, json.optString("output"), json.optInt("width"), json.optInt("height"))
+                "export.done" -> Done(job, json.optString("output"), json.optInt("width"), json.optInt("height"), json.optString("codec"))
                 "export.failed" -> {
                     val error = json.optJSONObject("error") ?: JSONObject()
                     Failed(job, error.optString("code", "failed"), error.optString("message"))

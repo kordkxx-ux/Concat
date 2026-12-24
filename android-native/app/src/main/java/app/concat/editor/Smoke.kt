@@ -5,11 +5,22 @@ package app.concat.editor
 
 import android.util.Log
 import app.concat.editor.api.AppliedEffect
+import app.concat.editor.api.CaptionEdits
+import app.concat.editor.api.CaptionSegment
 import app.concat.editor.api.Clip
 import app.concat.editor.api.Commands
+import app.concat.editor.api.Hearing
 import app.concat.editor.api.KeyEase
+import app.concat.editor.api.PauseLength
 import app.concat.editor.api.Reframe
+import app.concat.editor.api.Steady
+import app.concat.editor.api.captions
+import app.concat.editor.api.captionsEdit
+import app.concat.editor.api.transcript
+import app.concat.editor.api.transcriptFind
 import app.concat.editor.export.ExportChoice
+import app.concat.editor.export.ExportCodec
+import app.concat.editor.export.ExportKind
 import app.concat.editor.export.ExportQuality
 import app.concat.editor.export.ExportState
 import app.concat.editor.ui.editor.Ramps
@@ -73,8 +84,11 @@ object Smoke {
                 app.exports.start(path, "smoke", 1080, 1920, ExportChoice(720, null, ExportQuality.Smaller)).getOrThrow()
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
                     is ExportState.Done -> {
+                        formats(app, path)
                         nod(app, path, clipId)
-                        panels(path)
+                        // The clip is black all through: a title says in the pictures that the preview draws.
+                        app.api.apply(path, Commands.addTextClip(0.0, Commands.textStyle("OverFlow", 0.12, "#ffb020")))
+                        panels(app, path)
                         light(app, end)
                         Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
                     }
@@ -84,6 +98,38 @@ object Smoke {
             } catch (error: Exception) {
                 Log.e(TAG, "smoke: the export run failed: ${error.message}", error)
             }
+        }
+    }
+
+    /**
+     * What this device's encoders say they write, and the other files an
+     * export makes: a frame, a GIF, and a video in HEVC with leave to fall
+     * back, asked for all at once so that they wait for each other. A tenth
+     * of a second each, since an emulator draws two frames in five seconds.
+     * Said, never a failure of the run.
+     */
+    private suspend fun formats(app: ConcatApplication, path: String) {
+        try {
+            var codecs = app.exports.codecs(720, 1280, 30)
+            withTimeoutOrNull(20_000) {
+                while (!codecs.ready) {
+                    delay(500)
+                    codecs = app.exports.codecs(720, 1280, 30)
+                }
+            }
+            Log.i(TAG, "smoke: note: codecs: $codecs")
+            app.exports.dismiss()
+            val small = ExportChoice(480, null, ExportQuality.Smaller)
+            for (choice in listOf(small.copy(kind = ExportKind.Frame), small.copy(kind = ExportKind.Gif, gifSide = 320), small.copy(codec = ExportCodec.Hevc))) {
+                app.exports.start(path, "smoke", 1080, 1920, choice, span = 0.2..0.3, at = 0.2).getOrThrow()
+            }
+            val ended = withTimeoutOrNull(90_000) { app.exports.items.first { items -> items.size == 3 && items.all { it.phase.ended } } }
+            for (item in ended ?: app.exports.items.value) Log.i(TAG, "smoke: note: ${item.kind} ended in ${item.phase}, h264 instead: ${item.fellBack}")
+            if (ended == null) app.exports.items.value.filter { !it.phase.ended }.forEach { app.exports.cancel(it.job) }
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the other formats did not work: ${error.message}")
+        } finally {
+            app.exports.lastChoice = ExportChoice(1080, null, ExportQuality.Recommended)
         }
     }
 
@@ -114,8 +160,12 @@ object Smoke {
                 val layers = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "cutout_in").put("clip", second).put("seconds", 0.3)).put(JSONObject().put("do", "duplicate_over").put("clip", clipId).put("cutout", false)))
                 Log.i(TAG, "smoke: note: layers: $layers")
             }
+            // Only asked for: measuring it is the editor's to do, once it opens.
+            app.api.apply(path, Commands.setClipStabilize(clipId, Steady()))
             // Two keyframes, for the curve between them to be shown.
             app.api.apply(path, Commands.batch(listOf(0.0 to 1.0, 1.0 to 1.4).map { (at, scale) -> Commands.setClipKey(clipId, "scale", at, scale, KeyEase.OVERSHOOT) }))
+            // A title in a font with Russian letters, for the text studio.
+            app.api.apply(path, Commands.addTextClip(0.0, JSONObject().put("content", "Качаем бит").put("fontFamily", "Russo One").put("fontSize", 0.06).put("strokeWidth", 0.004)))
             app.api.save(path)
         } catch (error: Exception) {
             Log.w(TAG, "smoke: note: the head bump did not work: ${error.message}")
@@ -126,12 +176,15 @@ object Smoke {
      * Each of OverFlow's screens up for a moment: one that cannot be drawn
      * takes the app down with it. The script takes a picture at each line.
      */
-    private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "football", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+    private suspend fun panels(app: ConcatApplication, path: String) {
+        spoken(app, path)
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "football", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export", "before", "editor", "marks", "pick")) {
+            if (tool == "marks") song(app, path)
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")
             delay(4_000)
+            if (tool == "stabilize") Log.i(TAG, "smoke: note: stabilized: ${runCatching { app.api.stabilizeStatus(path) }}")
         }
         for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "settings.Storage", "home")) {
             show.value = "" to page
@@ -141,6 +194,66 @@ object Smoke {
         }
         show.value = null
         delay(1_000)
+    }
+
+    /**
+     * The clip listened to for its pauses, and two captions over it with a
+     * keyword, for the text's two screens to show: said, never a failure of
+     * the run. The words need a model, which the run does not download.
+     */
+    private suspend fun spoken(app: ConcatApplication, path: String) {
+        try {
+            coroutineScope {
+                val ended = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(60_000) { app.api.rawEvents.first { it.optString("event") in setOf("transcript.done", "transcript.failed") } } }
+                app.api.transcriptFind(path, Hearing())
+                val event = ended.await()
+                val script = app.api.transcript(path, Hearing(), PauseLength(0.2, 0.05))
+                Log.i(TAG, "smoke: note: the sound ended in ${event?.optString("event")} ${event?.optJSONObject("error") ?: ""}: known ${script.soundKnown}, ${script.pauses.count} pauses")
+            }
+            val clip = app.api.get(path).clips.first { it.kind.hasSound }
+            val from = clip.sourceStart
+            val half = clip.duration * clip.speed / 2
+            val said = listOf(CaptionSegment(from, from + half, "Cut the words"), CaptionSegment(from + half, from + half * 2, "and the video goes"))
+            app.api.captionsPlace(path, clip.id, said, "bottom", "medium", "concat.classic", null)
+            val first = app.api.captions(path).first()
+            val (_, replaced) = app.api.captionsEdit(path, CaptionEdits.mark(first, 2, true, "#ffe14d") + CaptionEdits.replace("video", "picture", matchCase = false, wholeWord = true))
+            Log.i(TAG, "smoke: note: captions: ${app.api.captions(path)}, $replaced replaced")
+            app.api.save(path)
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the text of the video did not work: ${error.message}")
+        }
+    }
+
+    /**
+     * A song under the picture, its beats marked, with two marks of the
+     * person's own and the top lane hidden: what the timeline
+     * shows of all that. The song is a click every half second, the first
+     * of four higher.
+     */
+    private suspend fun song(app: ConcatApplication, path: String) {
+        try {
+            val rate = 22_050
+            val sound = java.nio.ByteBuffer.allocate(44 + rate * 12 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            sound.put("RIFF".toByteArray()).putInt(36 + rate * 12 * 2).put("WAVEfmt ".toByteArray()).putInt(16)
+                .putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(rate * 12 * 2)
+            for (i in 0 until rate * 12) {
+                val into = (i % (rate / 2)) / rate.toDouble()
+                val pitch = if (i / (rate / 2) % 4 == 0) 1_600 else 900
+                sound.putShort((kotlin.math.sin(2 * Math.PI * pitch * into) * kotlin.math.exp(-into * 40) * 26_000).toInt().toShort())
+            }
+            val file = File(app.filesDir, "smoke-song.wav").apply { writeBytes(sound.array()) }
+            val media = app.api.import(path, file.absolutePath).media.first { it.path == file.absolutePath }
+            app.api.apply(path, Commands.addClipsInSequence(listOf(media.id), 0.0))
+            app.api.apply(path, Commands.setMediaBeats(media.id, "zoom"))
+            app.api.apply(path, Commands.addMarker(0.5, "drop", "#ff6b8b"))
+            app.api.apply(path, Commands.addMarker(1.6))
+            val top = app.api.get(path).tracks.last().id
+            val view = app.api.apply(path, Commands.setTrackFlag(top, "visible", false))
+            app.api.save(path)
+            Log.i(TAG, "smoke: note: song: ${view.markers.size} marks, beats ${view.media.first { it.id == media.id }.beats}, top lane shown: ${view.tracks.last().visible}")
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the song did not work: ${error.message}")
+        }
     }
 
     /**

@@ -38,11 +38,14 @@ import kotlinx.coroutines.launch
 class ExportService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watching: Job? = null
+    /** The last start asked for, which [end] answers. */
+    private var asked = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val exports = concat.exports
+        asked = startId
         if (intent?.action == ACTION_CANCEL) {
             exports.cancel()
             return START_NOT_STICKY
@@ -50,16 +53,13 @@ class ExportService : Service() {
         channel()
         val running = exports.state.value as? ExportState.Running
         startInForeground(progress(running?.title ?: getString(R.string.common_export), running?.stage ?: "starting", running?.fraction ?: 0f))
-        if (watching == null) {
-            watching = scope.launch {
-                exports.state.collect { state ->
-                    when (state) {
-                        is ExportState.Running -> notify(progress(state.title, state.stage, state.fraction))
-                        is ExportState.Done -> end(finished(state.title, state.note ?: getString(R.string.phoneExport_savedToMovies)))
-                        is ExportState.Failed -> end(finished(state.title, if (state.cancelled) getString(R.string.phoneExport_cancelled) else state.message))
-                        ExportState.Idle -> end(null)
-                    }
-                }
+        // Afresh for every start: one whose export has ended already is told so.
+        watching?.cancel()
+        watching = scope.launch {
+            exports.items.collect { items ->
+                for (item in items) if (item.phase.ended && told.add(item.job)) notify(finished(item.title, ending(item)), DONE_ID + told.size)
+                val state = items.state()
+                if (state is ExportState.Running) notify(progress(state.title, state.stage, state.fraction)) else end()
             }
         }
         return START_NOT_STICKY
@@ -86,12 +86,18 @@ class ExportService : Service() {
         }
     }
 
-    private fun end(notification: Notification?) {
+    private fun ending(item: ExportItem): String = when (val phase = item.phase) {
+        is ExportPhase.Done -> phase.note ?: getString(if (item.kind == ExportKind.Video) R.string.phoneExport_savedToMovies else R.string.phoneExport_savedToPictures)
+        is ExportPhase.Failed -> if (phase.cancelled) getString(R.string.phoneExport_cancelled) else phase.message
+        else -> ""
+    }
+
+    private fun end() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        if (notification != null) notify(notification, DONE_ID)
         watching?.cancel()
         watching = null
-        stopSelf()
+        // By number: an export begun this moment has asked for the service again.
+        stopSelf(asked)
     }
 
     private fun notify(notification: Notification, id: Int = PROGRESS_ID) {
@@ -115,7 +121,7 @@ class ExportService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             .setContentTitle(getString(R.string.phoneSheets_exporting, title))
-            .setContentText(getString(R.string.phoneSheets_progress, (fraction * 100).toInt(), stage))
+            .setContentText(getString(R.string.phoneSheets_progress, (fraction * 100).toInt(), getString(stageLabel(stage))))
             .setProgress(1000, (fraction * 1000).toInt(), fraction <= 0f)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -147,5 +153,7 @@ class ExportService : Service() {
         private const val CHANNEL = "exports"
         private const val PROGRESS_ID = 1
         private const val DONE_ID = 2
+        /** The jobs whose end has had its notification. */
+        private val told = HashSet<String>()
     }
 }

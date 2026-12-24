@@ -110,11 +110,23 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         "edit.redo" -> session(request).let { step(it, it.redo, it.undo) }
         "media.import" -> session(request).let { session -> edit(session) { import(session, request.getString("file")) } }
         "export.run" -> export(request)
+        "export.plan" -> exportPlan(request)
+        "export.codecs" -> JSONObject().put("ready", true).put("codecs", JSONArray().apply {
+            for (codec in listOf("h264", "hevc")) put(JSONObject().put("codec", codec).put("supported", true).put("hardware", true))
+        })
         "export.cancel" -> JSONObject().also { cancelled += request.getString("job") }
         "catalogue.list" -> FakeCatalogue.list(request.optString("kind").ifEmpty { null })
         "models.list" -> modelsList()
         "shapes.list" -> JSONArray().apply {
             for (id in stickerIds) put(JSONObject().put("id", id).put("style", JSONObject().put("kind", id).put("fill", "#ffffff").put("width", 0.35)))
+        }
+        "fonts.list", "fonts.import" -> JSONArray().apply {
+            for (family in listOf("Inter", "Russo One", "Lobster")) put(JSONObject().put("family", family).put("source", "bundled").put("covers", true))
+        }
+        "titles.presets" -> JSONArray().apply {
+            for ((name, colour) in listOf("Plain" to "#ffffff", "Racing" to "#ff375f", "Doodle" to "#ffd60a")) {
+                put(JSONObject().put("id", name).put("name", name).put("covers", true).put("style", JSONObject().put("fontFamily", "Inter").put("fontSize", 0.09).put("fontWeight", 700.0).put("color", colour)))
+            }
         }
         "clips.bounds" -> session(request).let { session -> fakeBounds(session) }
         "models.download" -> modelsDownload(request.getString("kind"), request.getString("id"))
@@ -490,7 +502,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         sessions[request.getString("path")] ?: throw Refusal("notOpen", "${request.getString("path")} is not open")
 
     private fun Session.viewOut(createdId: String? = null): JSONObject {
-        val out = JSONObject(view.toString()).put("canUndo", undo.isNotEmpty()).put("canRedo", redo.isNotEmpty())
+        val out = JSONObject(view.toString()).put("canUndo", undo.isNotEmpty()).put("canRedo", redo.isNotEmpty()).put("undoDepth", undo.size)
         if (createdId != null) out.put("createdId", createdId)
         return out
     }
@@ -614,6 +626,13 @@ class FakeEngineBridge(context: Context) : EngineBridge {
 
     private fun Session.free(track: String, start: Double, end: Double) =
         clipList().none { it.getString("trackId") == track && it.getDouble("start") < end - 1e-6 && it.end() > start + 1e-6 }
+
+    private fun markers(session: Session): JSONArray =
+        session.timeline.optJSONArray("markers") ?: JSONArray().also { session.timeline.put("markers", it) }
+
+    private fun sortMarkers(session: Session) {
+        session.timeline.put("markers", JSONArray(markers(session).objectsList().sortedBy { it.getDouble("time") }))
+    }
 
     private fun applyCommand(session: Session, command: JSONObject): String? = with(session) {
         when (val op = command.getString("op")) {
@@ -783,6 +802,68 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                 }
                 null
             }
+            "slipClip" -> {
+                val clip = clip(command.getString("clipId")) ?: return null
+                val length = media(clip.getString("mediaId")).optDouble("duration", 5.0).takeIf { !it.isNaN() } ?: 5.0
+                val latest = max(0.0, length - clip.getDouble("duration") * clip.getDouble("speed"))
+                clip.put("sourceStart", (clip.getDouble("sourceStart") + command.getDouble("by")).coerceIn(0.0, latest))
+                null
+            }
+            "copyClips" -> {
+                val ids = command.getJSONArray("clipIds").let { a -> (0 until a.length()).map { a.getString(it) } }
+                val from = ids.mapNotNull { clip(it) }.sortedBy { it.getDouble("start") }
+                val shift = command.getDouble("time") - (from.firstOrNull()?.getDouble("start") ?: return null)
+                var first: String? = null
+                for (clip in from) {
+                    val start = clip.getDouble("start") + shift
+                    val end = start + clip.getDouble("duration")
+                    val lane = clip.getString("trackId").takeIf { free(it, start, end) } ?: firstFreeAbove(start, end)
+                    val copy = JSONObject(clip.toString()).put("id", mint("c")).put("start", start).put("trackId", lane)
+                    clips.put(copy)
+                    first = first ?: copy.getString("id")
+                }
+                first
+            }
+            "copyLook" -> {
+                val from = clip(command.getString("fromId")) ?: return null
+                val fields = listOf("videoEffects", "filters", "masks", "opacity", "blend", "motion") +
+                    if (command.optBoolean("placement")) listOf("scale", "offsetX", "offsetY", "rotation", "flipH", "crop") else emptyList()
+                val ids = command.getJSONArray("clipIds")
+                for (i in 0 until ids.length()) {
+                    val clip = clip(ids.getString(i)) ?: continue
+                    val held = JSONObject(from.toString())
+                    for (field in fields) if (held.has(field)) clip.put(field, held.get(field)) else clip.remove(field)
+                }
+                null
+            }
+            "setTrackFlag" -> {
+                tracks.objectsList().firstOrNull { it.getString("id") == command.getString("trackId") }
+                    ?.put(command.getString("flag"), command.getBoolean("value"))
+                null
+            }
+            "setMediaBeats" -> {
+                val media = media(command.getString("mediaId"))
+                if (command.isNull("marks")) media.remove("beats") else media.put("beats", command.getString("marks"))
+                null
+            }
+            "addMarker" -> {
+                val id = mint("m")
+                markers(session).put(JSONObject().put("id", id).put("time", max(0.0, command.getDouble("time"))).put("name", command.optString("name")).put("color", command.optString("color")))
+                sortMarkers(session)
+                id
+            }
+            "setMarker" -> {
+                markers(session).objectsList().firstOrNull { it.getString("id") == command.getString("markerId") }?.let { marker ->
+                    for (field in listOf("time", "name", "color")) if (command.has(field)) marker.put(field, command.get(field))
+                }
+                sortMarkers(session)
+                null
+            }
+            "removeMarkers" -> {
+                val ids = command.getJSONArray("markerIds").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+                session.timeline.put("markers", JSONArray(markers(session).objectsList().filter { it.getString("id") !in ids }))
+                null
+            }
             "updateClip" -> {
                 val clip = clip(command.getString("clipId")) ?: return null
                 val patch = command.getJSONObject("patch")
@@ -860,6 +941,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                 clip.put("keys", JSONArray().apply { kept.forEach { put(it) } })
                 null
             }
+            "addFont" -> null
             "setCaptionLook" -> {
                 val trackId = command.getString("trackId")
                 val look = command.optJSONObject("look")
@@ -983,12 +1065,28 @@ class FakeEngineBridge(context: Context) : EngineBridge {
             try {
                 File(output).parentFile?.mkdirs()
                 File(source).copyTo(File(output), overwrite = true)
-                send(JSONObject().put("event", "export.done").put("output", output).put("width", width).put("height", height))
+                send(JSONObject().put("event", "export.done").put("output", output).put("width", width).put("height", height).put("codec", request.optString("codec")))
             } catch (failure: Exception) {
                 send(JSONObject().put("event", "export.failed").put("error", JSONObject().put("code", "failed").put("message", failure.message ?: "copy failed")))
             }
         }
         return JSONObject().put("job", job).put("path", path).put("output", output)
+    }
+
+    /** The sizes asked for and a guess at the bytes: the real engine's plan knows its limits and its notes. */
+    private fun exportPlan(request: JSONObject): JSONObject {
+        val session = session(request)
+        val settings = session.view.getJSONObject("settings")
+        val end = session.clipList().maxOfOrNull { it.end() } ?: 0.0
+        val seconds = min(end, request.optDouble("to", end)) - request.optDouble("from", 0.0)
+        val moving = request.optString("codec") != "png"
+        val kbps = request.optInt("bitrateKbps", 12_000)
+        return JSONObject()
+            .put("width", request.optInt("width", settings.getInt("width"))).put("height", request.optInt("height", settings.getInt("height")))
+            .put("rateNum", request.optInt("rateNum", 30)).put("rateDen", request.optInt("rateDen", 1)).put("codec", request.optString("codec"))
+            .put("duration", if (moving) seconds else 0.0).put("notes", JSONArray()).apply {
+                if (moving) put("videoKbps", kbps).put("bytes", (seconds * kbps * 125).toLong())
+            }
     }
 
     /** A snapshot of what the preview draws: the open project's view. */

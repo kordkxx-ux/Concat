@@ -384,9 +384,11 @@ const BUNDLED: [&[u8]; 5] = [
 /// under Apache 2.0; the licences are beside the files in fonts/. Pixelify
 /// Sans and Google Sans Code are variable fonts, drawn at their default
 /// (regular) weight: fontdb sets no variation axes. Kosugi Maru carries
-/// Japanese, Secular One and Rubik Scribble Hebrew. The window registers the
-/// same bytes for its preset cards (concat's fonts.rs).
-pub const BASE_FONTS: [&[u8]; 41] = [
+/// Japanese, Secular One and Rubik Scribble Hebrew. The faces from Russo One
+/// on are display and script faces with Cyrillic, which few of the others
+/// have. The window registers the same bytes for its preset cards (concat's
+/// fonts.rs).
+pub const BASE_FONTS: [&[u8]; 54] = [
     include_bytes!("../fonts/Inter-Regular.ttf"),
     include_bytes!("../fonts/Inter-SemiBold.ttf"),
     include_bytes!("../fonts/Inter-Bold.ttf"),
@@ -428,6 +430,19 @@ pub const BASE_FONTS: [&[u8]; 41] = [
     include_bytes!("../fonts/EmilysCandy-Regular.ttf"),
     include_bytes!("../fonts/MysteryQuest-Regular.ttf"),
     include_bytes!("../fonts/ZenTokyoZoo-Regular.ttf"),
+    include_bytes!("../fonts/RussoOne-Regular.ttf"),
+    include_bytes!("../fonts/RubikMonoOne-Regular.ttf"),
+    include_bytes!("../fonts/FiraSansExtraCondensed-Black.ttf"),
+    include_bytes!("../fonts/YesevaOne-Regular.ttf"),
+    include_bytes!("../fonts/MarckScript-Regular.ttf"),
+    include_bytes!("../fonts/AmaticSC-Bold.ttf"),
+    include_bytes!("../fonts/PressStart2P-Regular.ttf"),
+    include_bytes!("../fonts/RubikWetPaint-Regular.ttf"),
+    include_bytes!("../fonts/RubikGlitch-Regular.ttf"),
+    include_bytes!("../fonts/RuslanDisplay-Regular.ttf"),
+    include_bytes!("../fonts/Neucha-Regular.ttf"),
+    include_bytes!("../fonts/KellySlab-Regular.ttf"),
+    include_bytes!("../fonts/StalinistOne-Regular.ttf"),
 ];
 
 /// Noto Sans CJK SC, cut to GB 2312, Big5 level 1, JIS X 0208, KS X 1001's
@@ -566,6 +581,34 @@ impl Fonts {
         }
     }
 
+    /// Every family the database knows with what it can be set in, in
+    /// [`Fonts::families`]' order.
+    pub fn listed(&self) -> Vec<Family> {
+        let mut held: std::collections::HashMap<&str, (Vec<u16>, bool)> =
+            std::collections::HashMap::new();
+        for face in self.db.faces() {
+            let Some((name, _)) = face.families.first() else {
+                continue;
+            };
+            let (weights, italic) = held.entry(name.trim()).or_default();
+            weights.push(face.weight.0);
+            *italic |= face.style != fontdb::Style::Normal;
+        }
+        self.families()
+            .into_iter()
+            .map(|name| {
+                let (mut weights, italic) = held.remove(name.as_str()).unwrap_or_default();
+                weights.sort_unstable();
+                weights.dedup();
+                Family {
+                    name,
+                    weights,
+                    italic,
+                }
+            })
+            .collect()
+    }
+
     /// Adds one font file. A file that does not parse is skipped; a title
     /// that names its family falls back to a system face.
     pub fn add_file(&mut self, path: &std::path::Path) -> bool {
@@ -587,6 +630,37 @@ impl Fonts {
     pub fn families(&self) -> Vec<String> {
         family_names(&self.db)
     }
+}
+
+/// A family of faces, as [`Fonts::listed`] lists it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Family {
+    /// What a title names it by.
+    pub name: String,
+    /// The weights it has faces of, lightest first.
+    pub weights: Vec<u16>,
+    /// Whether it has a slanted face.
+    pub italic: bool,
+}
+
+/// The families the app carries for titles: the bundled face, then those of
+/// [`BASE_FONTS`] in their order. The faces that only stand in for a script
+/// are not among them.
+pub fn carried_families() -> &'static [String] {
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut names = vec![BUNDLED_FAMILY.to_owned()];
+        for face in BASE_FONTS {
+            let mut db = fontdb::Database::new();
+            db.load_font_source(fontdb::Source::Binary(Arc::new(face)));
+            for name in family_names(&db) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names
+    })
 }
 
 /// The families a font file carries - one for a face, several for a
@@ -2207,6 +2281,48 @@ fn straight_rgba(canvas: &Pixmap) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The faces brought for Russian titles draw all of its letters, and
+    /// Ukrainian's, themselves.
+    #[test]
+    fn the_cyrillic_faces_have_the_whole_alphabet() {
+        let letters = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюяІіЇїЄєҐґ";
+        let fonts = Fonts::bundled();
+        for (family, weight) in [
+            ("Russo One", 400),
+            ("Rubik Mono One", 400),
+            ("Fira Sans Extra Condensed", 900),
+            ("Yeseva One", 400),
+            ("Marck Script", 400),
+            ("Amatic SC", 700),
+            ("Press Start 2P", 400),
+            ("Rubik Wet Paint", 400),
+            ("Rubik Glitch", 400),
+            ("Ruslan Display", 400),
+            ("Neucha", 400),
+            ("Kelly Slab", 400),
+            ("Stalinist One", 400),
+        ] {
+            assert!(
+                fonts.missing(family, weight, letters).is_empty(),
+                "{family}"
+            );
+            assert!(
+                carried_families().iter().any(|held| held == family),
+                "{family}"
+            );
+        }
+        assert_eq!(carried_families()[0], BUNDLED_FAMILY);
+        let inter = fonts
+            .listed()
+            .into_iter()
+            .find(|family| family.name == "Inter");
+        let inter = inter.expect("Inter is carried");
+        assert_eq!(
+            (inter.weights, inter.italic),
+            (vec![400, 600, 700, 900], true)
+        );
+    }
 
     std::thread_local! {
         /// Blur and lay the whole shadow layer, as titles were painted

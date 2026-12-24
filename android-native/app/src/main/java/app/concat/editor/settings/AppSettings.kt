@@ -78,17 +78,30 @@ object AppSettings {
     /** What the preview's size is divided by. */
     var quality by number("quality", 1)
 
+    /** The share of the editor's height the preview takes, in thousandths. */
+    var previewShare by number("previewShare", 420)
+
     /** Light copies of large videos are made and shown while the picture moves. */
     var copies by flag("copies", true)
 
     /** Every change to a clip's placement puts a keyframe at the playhead. */
     var autoKey by flag("autoKey", false)
 
+    /** A trimmed edge takes the rest of its lane along, instead of leaving a gap. */
+    var rippleTrim by flag("rippleTrim", false)
+
+    /** The lanes' switches show at the timeline's left. */
+    var trackHeads by flag("trackHeads", true)
+
     /** Where an edit to the beat starts: a style's name, its length (0 for the song's), and the moments picked by what happens. */
     var beatStyle by words("beatStyle", "Velocity")
     var beatLength by number("beatLength", 0)
     var beatSmart by flag("beatSmart", true)
     var beatFill by flag("beatFill", true)
+
+    /** Who listens for the video's text: a speech model's id and a language's code, empty for the first there is and for by ear. */
+    var scriptModel by words("scriptModel", "")
+    var scriptLanguage by words("scriptLanguage", "")
 
     /** The main menu's tools as the person put them, by id, and the ones put away. */
     private var orderText by words("tools", "")

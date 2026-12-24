@@ -544,6 +544,9 @@ struct Shared {
     /// voiceover takes the picture without the timeline's sound, so the
     /// speakers do not bleed into the microphone.
     muted: AtomicBool,
+    /// Set once by [`Playback::close`]: every thread of this playback ends
+    /// at its next look, and the output device is let go.
+    closed: AtomicBool,
     /// The loudest sample each side has sent the speakers since the meters
     /// last looked, before the hard limit, as f32 bits: what the VU meters
     /// show. Above 1.0 is a mix that clipped.
@@ -569,6 +572,7 @@ impl Shared {
             playing: AtomicBool::new(false),
             driven: AtomicBool::new(false),
             muted: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
             peak_left: AtomicU32::new(0),
             peak_right: AtomicU32::new(0),
         }
@@ -799,7 +803,9 @@ fn copy_source(cache: &HashMap<String, CacheEntry>, spec: &ClipSpec) -> Option<(
 }
 
 /// The audio engine: decode workers, the supervised output stream, and the
-/// clock. One per app, for the app's lifetime.
+/// clock. One per app, for the app's lifetime, in the window; one per open
+/// project on the phone, which must [`Playback::close`] it: its own threads
+/// hold it, so letting go of it ends nothing.
 pub struct Playback {
     tx: mpsc::Sender<Msg>,
     shared: Arc<Shared>,
@@ -870,7 +876,7 @@ impl Playback {
             std::thread::Builder::new()
                 .name("transport-events".into())
                 .spawn(move || {
-                    loop {
+                    while !shared.closed.load(Ordering::Relaxed) {
                         std::thread::sleep(std::time::Duration::from_millis(33));
                         if shared.playing.load(Ordering::Relaxed) {
                             events.position(shared.position());
@@ -907,6 +913,24 @@ impl Playback {
         }
 
         Ok(playback)
+    }
+
+    /// Ends this playback for good: silent at once, its threads gone within
+    /// a second or so, and the output device and the decoded sound with
+    /// them. Nothing asked of it afterwards is heard.
+    ///
+    /// Without this every project opened on a phone left an output stream
+    /// playing silence for as long as the app ran, and once a dozen had
+    /// piled up they starved each other: a stream that underruns is built
+    /// anew each second.
+    pub fn close(&self) {
+        self.pause();
+        self.shared.closed.store(true, Ordering::Relaxed);
+        // Under the queue's lock, so a worker about to wait has either seen
+        // the flag or is woken.
+        let mut jobs = locked(&self.queue.jobs);
+        jobs.clear();
+        self.queue.available.notify_all();
     }
 
     /// Starts playing from `position` seconds.
@@ -1126,6 +1150,9 @@ fn decode_worker(playback: &Arc<Playback>) {
         let job = {
             let mut jobs = locked(&playback.queue.jobs);
             loop {
+                if playback.shared.closed.load(Ordering::Relaxed) {
+                    return;
+                }
                 // Newest first: pop from the back where set_clips pushes.
                 match jobs.pop_back() {
                     Some(job) => break job,
@@ -1547,7 +1574,7 @@ fn supervise_stream(
     let mut backoff = std::time::Duration::from_secs(1);
     let mut reported_missing = false;
 
-    loop {
+    while !shared.closed.load(Ordering::Relaxed) {
         let host = cpal::default_host();
         let built = host
             .default_output_device()
@@ -1576,6 +1603,9 @@ fn supervise_stream(
                 let _stream = stream.stream;
                 loop {
                     std::thread::sleep(std::time::Duration::from_millis(1000));
+                    if shared.closed.load(Ordering::Relaxed) {
+                        break;
+                    }
                     if failed.load(Ordering::Relaxed) {
                         report(
                             events.as_ref(),
@@ -1850,8 +1880,37 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{COAST, Shared, sweep_plan, wav_data_range};
+    use super::{COAST, Playback, PlaybackEvents, Shared, sweep_plan, wav_data_range};
     use std::sync::atomic::Ordering;
+
+    /// The phone opens one for every project: closed, its threads let go of
+    /// it, and with them its stream and every sound it had decoded.
+    #[test]
+    fn a_closed_playback_leaves_nothing_behind() {
+        struct Quiet;
+        impl PlaybackEvents for Quiet {
+            fn position(&self, _: f64) {}
+            fn error(&self, _: String) {}
+        }
+        let playback = Playback::start(std::sync::Arc::new(Quiet)).expect("starts");
+        playback.play(1.0);
+        let held = std::sync::Arc::downgrade(&playback);
+        let shared = std::sync::Arc::downgrade(&playback.shared);
+        playback.close();
+        drop(playback);
+        // A machine with no speakers looks again after a second, then two.
+        for _ in 0..100 {
+            if held.strong_count() == 0 && shared.strong_count() == 0 {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        panic!(
+            "still held: {} by its workers, {} by its stream",
+            held.strong_count(),
+            shared.strong_count()
+        );
+    }
 
     /// A machine with no speakers, a remote desktop, headphones unplugged:
     /// no stream ever calls back. Play moved the playhead a tenth of a

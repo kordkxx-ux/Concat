@@ -464,6 +464,9 @@ pub struct AppliedFilter {
     /// The knobs that ride, by key.
     #[serde(default)]
     pub keys: BTreeMap<String, Vec<ParamKey>>,
+    /// The clip's mask it works only inside, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<String>,
 }
 
 fn yes() -> bool {
@@ -2081,6 +2084,40 @@ pub enum Command {
     DuplicateClips {
         clip_ids: Vec<String>,
     },
+    SlipClip {
+        clip_id: String,
+        /// Seconds of the file.
+        by: f64,
+    },
+    CopyClips {
+        clip_ids: Vec<String>,
+        time: f64,
+    },
+    CopyLook {
+        from_id: String,
+        clip_ids: Vec<String>,
+        #[serde(default)]
+        placement: bool,
+    },
+    AddMarker {
+        time: f64,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        color: String,
+    },
+    SetMarker {
+        marker_id: String,
+        #[serde(default)]
+        time: Option<f64>,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    RemoveMarkers {
+        marker_ids: Vec<String>,
+    },
     ReplaceClipMedia {
         clip_id: String,
         item: NewMedia,
@@ -2354,15 +2391,32 @@ fn keyed(
 /// A chain of links as the document's effects: each keeps the id of the
 /// effect at its place in the item's chain when that is the same
 /// package, and is given a new one otherwise.
+///
+/// One that works inside a mask says which. A caller that knows nothing of
+/// masks says nothing, and each effect still in its place keeps its own;
+/// after one was taken out no place says whose it was, so only what is said
+/// counts. One said to work inside a mask this item does not have is left
+/// out, as when a chain is copied to another clip: an effect meant for one
+/// place is better missing than everywhere.
 fn effects(
     item: &m::Item,
     held: &[Entry<m::Effect>],
     links: &[AppliedFilter],
 ) -> Result<Vec<m::Effect>, String> {
     let known: Vec<&m::Effect> = held.iter().filter_map(Entry::known).collect();
+    let mask_of = |link: &AppliedFilter| -> Option<m::MaskId> {
+        let id = link.mask.as_ref()?.parse().ok()?;
+        item.masks
+            .iter()
+            .filter_map(Entry::known)
+            .any(|mask| mask.id == id)
+            .then_some(id)
+    };
+    let unsaid = links.len() >= known.len() && links.iter().all(|link| link.mask.is_none());
     links
         .iter()
         .enumerate()
+        .filter(|(_, link)| link.mask.is_none() || mask_of(link).is_some())
         .map(|(at, link)| {
             let effect_id = known
                 .get(at)
@@ -2383,7 +2437,10 @@ fn effects(
                     effect.params.insert(name.clone(), param);
                 }
             }
-            if let Some(kept) = known.get(at).filter(|effect| effect.package == link.id) {
+            effect.mask = mask_of(link);
+            if let Some(kept) = known.get(at).filter(|effect| effect.package == link.id)
+                && unsaid
+            {
                 effect.mask = kept.mask;
             }
             Ok(effect)
@@ -3019,6 +3076,42 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
         W::SplitClips { clip_ids, time } => D::SplitClips {
             items: ids(clip_ids)?,
             at: place(*time, "time")?,
+        },
+        W::SlipClip { clip_id, by } => D::SlipClip {
+            item: id(clip_id)?,
+            by: distance(*by, "by")?,
+        },
+        W::CopyClips { clip_ids, time } => D::CopyClips {
+            items: ids(clip_ids)?,
+            at: floored(time, "time")?,
+        },
+        W::CopyLook {
+            from_id,
+            clip_ids,
+            placement,
+        } => D::CopyLook {
+            from: id(from_id)?,
+            items: ids(clip_ids)?,
+            placement: *placement,
+        },
+        W::AddMarker { time, name, color } => D::AddMarker {
+            at: floored(time, "time")?,
+            name: name.clone(),
+            color: colour_or_none(color)?,
+        },
+        W::SetMarker {
+            marker_id,
+            time,
+            name,
+            color,
+        } => D::SetMarker {
+            marker: id(marker_id)?,
+            at: time.map(|time| floored(time, "time")).transpose()?,
+            name: name.clone(),
+            color: color.as_deref().map(colour_or_none).transpose()?,
+        },
+        W::RemoveMarkers { marker_ids } => D::RemoveMarkers {
+            markers: ids(marker_ids)?,
         },
         W::DuplicateClips { clip_ids } => D::DuplicateClips {
             items: ids(clip_ids)?,

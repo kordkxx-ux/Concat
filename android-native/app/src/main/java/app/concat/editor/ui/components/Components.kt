@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -198,6 +199,13 @@ fun ValueSlider(
 }
 
 /**
+ * Leaves the project as it was when the panel opened, and closes the
+ * panel: what the cross does beside a check that keeps the changes. None
+ * for a panel whose work is not a setting to take back.
+ */
+val LocalTakeBack = compositionLocalOf<(() -> Unit)?> { null }
+
+/**
  * A tool's options: thick glass floating over the timeline, above the
  * toolbar, so the preview stays in sight and the edit shows through. A
  * title row with a close mark and (when it confirms) a check; the body
@@ -226,8 +234,9 @@ fun ToolPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The cross only where it does something the check does not.
-            val cross = onConfirm == null || onConfirm !== onClose
-            if (cross) IconAction(ConcatIcons.Close, stringResource(R.string.voiceover_close), onClose, size = 20.dp)
+            val takeBack = LocalTakeBack.current.takeIf { onConfirm === onClose }
+            val cross = onConfirm == null || onConfirm !== onClose || takeBack != null
+            if (cross) IconAction(ConcatIcons.Close, stringResource(if (takeBack != null) R.string.common_cancel else R.string.voiceover_close), takeBack ?: onClose, size = 20.dp)
             Text(
                 title,
                 style = ConcatType.title,

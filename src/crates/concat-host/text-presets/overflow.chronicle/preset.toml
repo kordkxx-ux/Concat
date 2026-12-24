@@ -1,0 +1,13 @@
+id = "overflow.chronicle"
+name = "Chronicle"
+language = "Cyrillic"
+order = 209
+
+[style]
+content = "Сказ"
+fontFamily = "Ruslan Display"
+fontWeight = 400
+fontSize = 0.11
+color = "#ffcf5a"
+strokeWidth = 0.007
+strokeColor = "#5a1408"

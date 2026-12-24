@@ -42,6 +42,7 @@ pub mod hands;
 pub mod heads;
 mod insight;
 mod job;
+mod lettering;
 pub mod message;
 mod mixtape;
 #[cfg(test)]
@@ -89,10 +90,10 @@ pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     CodecInfo, CodecsInfo, Dirs, Done, EditorView, ErrorCode, Event, ExportNote, ExportPlan,
-    ExportSpec, Fill, JobState, JobStatus, LookTool, ModelInfo, ModelsInfo, NoteCode, PackageInfo,
-    ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView, ShapeCard, SoundInfo,
-    SoundsInfo, Started, SteadyClip, SteadyInfo, Suggestion, TargetInfo, VersionInfo, VoiceItem,
-    Written,
+    ExportSpec, Fill, FontInfo, FontSource, JobState, JobStatus, Landing, LandingUnit, LookTool,
+    ModelInfo, ModelsInfo, NoteCode, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request,
+    Response, SettingsView, ShapeCard, SoundInfo, SoundsInfo, Started, SteadyClip, SteadyInfo,
+    Suggestion, TargetInfo, TitlePreset, VersionInfo, VoiceItem, Written,
 };
 pub use message::{TrackFix, TrackFound, TrackGap, TrackPoint, TrackSpace, TrackTarget};
 
@@ -577,6 +578,17 @@ impl Api {
             Request::MediaImport { path, file } => view(self.import(&path, &file)?),
             Request::CatalogueList { kind } => Ok(Reply::Packages(catalogue(kind.as_deref())?)),
             Request::TemplateList => Ok(Reply::Templates(templates::list(&self.dirs.config))),
+            Request::FontsList { text } => Ok(Reply::Fonts(self.fonts(text.as_deref()))),
+            Request::FontsImport { file } => Ok(Reply::Fonts(self.import_font(&file)?)),
+            Request::TitlesPresets { text } => {
+                Ok(Reply::TitlePresets(self.title_presets(text.as_deref())))
+            }
+            Request::TitlesCard { style, clear } => {
+                Ok(Reply::Written(self.title_card(&style, clear)?))
+            }
+            Request::TitlesBeats { path, clip_id, by } => {
+                Ok(Reply::Landing(Box::new(self.landing(&path, &clip_id, by)?)))
+            }
             Request::ShapesList => Ok(Reply::Shapes(shape_cards())),
             Request::ProjectLook { path, tool, id } => {
                 Ok(Reply::Look(self.look(&path, tool, id.as_deref())?))
@@ -717,6 +729,8 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::SoundsList => Ok(Reply::Sounds(self.sounds())),
+            Request::SoundsKeep { file, name } => Ok(Reply::Sounds(self.keep_sound(&file, name)?)),
+            Request::SoundsDrop { id } => Ok(Reply::Sounds(self.drop_sound(&id)?)),
             Request::SoundsRefresh => Ok(Reply::Started(self.refresh_sounds()?)),
             Request::SoundsFetch { id } => Ok(Reply::Started(self.fetch_sound(&id)?)),
             Request::SoundsPlace {
@@ -2647,6 +2661,7 @@ fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
         project: document_json(&session.document()),
         can_undo: session.can_undo(),
         can_redo: session.can_redo(),
+        undo_depth: session.undo_depth(),
         settings: SettingsView {
             name: session.name().to_owned(),
             width: frame.width.get(),
@@ -5004,6 +5019,53 @@ mod tests {
             let left = middle(&mut api, &path, t, true).map_or(0, |found| found.2);
             assert!(left < 30, "{left} still magenta at {t}");
         }
+
+        // A chain sent back whole keeps it there: with one laid before it,
+        // moved, or left alone, and also from a caller that says no masks.
+        let film: ItemId = film.parse().expect("an id");
+        let sent = |api: &mut Api, links: serde_json::Value| -> Vec<(String, bool)> {
+            let command = json!({ "op": "updateClip", "clipId": film.to_string(), "patch": { "videoEffects": links } });
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+                gesture: None,
+            }));
+            let document = doc(api, &path);
+            let item = document.items.get(film).expect("there");
+            item.effects
+                .iter()
+                .filter_map(dm::Entry::known)
+                .map(|effect| (effect.package.clone(), effect.mask.is_some()))
+                .collect()
+        };
+        let pixels = |masked: bool| ("concat.pixelate".to_owned(), masked);
+        let glow = ("concat.glow".to_owned(), false);
+        let unsaid = json!({ "id": "concat.pixelate", "params": { "size": 32 } });
+        assert_eq!(
+            sent(&mut api, json!([unsaid, { "id": "concat.glow" }])),
+            [pixels(true), glow.clone()]
+        );
+        let document = doc(&api, &path);
+        let mask = document
+            .items
+            .get(film)
+            .and_then(|item| item.effects.iter().find_map(dm::Entry::known)?.mask)
+            .expect("a mask")
+            .to_string();
+        let said = json!({ "id": "concat.pixelate", "mask": mask });
+        assert_eq!(
+            sent(&mut api, json!([{ "id": "concat.glow" }, said, unsaid])),
+            [glow, pixels(true), pixels(false)]
+        );
+        assert_eq!(sent(&mut api, json!([said])), [pixels(true)]);
+        // One of a mask this clip has not is better missing than everywhere.
+        assert!(
+            sent(
+                &mut api,
+                json!([{ "id": "concat.pixelate", "mask": "mk9999" }])
+            )
+            .is_empty()
+        );
     }
 
     /// What cannot be followed or attached is refused in words, and a

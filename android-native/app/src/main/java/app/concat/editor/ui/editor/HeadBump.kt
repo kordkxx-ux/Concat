@@ -119,7 +119,7 @@ fun HeadBumpPanel(bridge: BridgeViewModel, editor: EditorViewModel, ask: JSONObj
     // Opened with nothing chosen: the picture under the playhead.
     LaunchedEffect(ui.view != null) {
         val pictures = ui.view?.clips.orEmpty().filter { it.isPicture() }
-        if (clip == null) (pictures.firstOrNull { ui.position >= it.start && ui.position < it.end } ?: pictures.firstOrNull())?.let { editor.select(it.id) }
+        if (clip == null) (pictures.firstOrNull { editor.position >= it.start && editor.position < it.end } ?: pictures.firstOrNull())?.let { editor.select(it.id) }
     }
     fun with(change: JSONObject.() -> Unit) = JSONObject(ask.toString()).apply(change)
     fun apply(next: JSONObject) {

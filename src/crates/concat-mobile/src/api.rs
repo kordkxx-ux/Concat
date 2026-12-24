@@ -631,6 +631,38 @@ mod tests {
         }
     }
 
+    /// The sound screen's facts: which clips are heard, the voice mix, and
+    /// whose sound a detached one is, until it goes back.
+    #[test]
+    fn the_phone_reads_what_a_clip_sounds_like() {
+        let (api, dir) = api();
+        let (_, path) = create(&api, &dir);
+        let view = everything(&api, &path);
+        let (first, second) = (clips(&view, "video")[0], clips(&view, "video")[1]);
+        let sound = clips(&view, "audio")[0];
+        assert_eq!(sound["soundOf"], first["id"]);
+        assert_eq!(
+            (&sound["hasSound"], &first["hasSound"], &first["muted"]),
+            (&json!(true), &json!(true), &json!(true))
+        );
+        assert!(second.get("soundOf").is_none() && second.get("voice").is_none());
+        assert!(clips(&view, "text")[0].get("hasSound").is_none());
+        let mix = json!({ "kind": "vocals", "voice": 0.0, "background": 1.0 });
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "setClipVoice", "clipId": second["id"], "voice": mix }),
+        );
+        assert_eq!(clips(&view, "video")[1]["voice"], mix);
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "reattachAudio", "clipId": sound["id"] }),
+        );
+        assert!(clips(&view, "audio").is_empty());
+        assert_eq!(clips(&view, "video")[0]["muted"], false);
+    }
+
     #[test]
     fn what_the_phone_reads_sent_back_whole_changes_nothing() {
         let (api, dir) = api();
@@ -659,6 +691,83 @@ mod tests {
             ]}),
         );
         assert_eq!(after["project"], before["project"]);
+    }
+
+    /// What the timeline sends to arrange by hand, as `Commands` in the
+    /// app builds it, and what it reads back.
+    #[test]
+    fn the_phone_marks_slips_copies_and_mutes() {
+        let (api, dir) = api();
+        let (_, path) = create(&api, &dir);
+        let before = everything(&api, &path);
+        let cut = clips(&before, "video")[0].clone();
+        let other = clips(&before, "video")[1].clone();
+        let lane = &cut["trackId"];
+        let after = edit(
+            &api,
+            &path,
+            json!({ "op": "batch", "commands": [
+                { "op": "addMarker", "time": 3.0, "name": "Drop", "color": "#ff8800" },
+                { "op": "addMarker", "time": 1.0 },
+                { "op": "setMediaBeats", "mediaId": cut["mediaId"], "marks": "bar" },
+                { "op": "setTrackFlag", "trackId": lane, "flag": "muted", "value": true },
+                { "op": "setTrackFlag", "trackId": lane, "flag": "visible", "value": false },
+                { "op": "slipClip", "clipId": cut["id"], "by": -0.5 },
+                { "op": "copyLook", "fromId": cut["id"], "clipIds": [other["id"]], "placement": true },
+                { "op": "copyClips", "clipIds": [cut["id"], other["id"]], "time": 60.0 },
+            ]}),
+        );
+        let markers = showing(&after)["markers"]
+            .as_array()
+            .expect("markers")
+            .clone();
+        assert_eq!(markers.len(), 2);
+        assert!(near(&markers[0]["time"], 1.0) && markers[0].get("color").is_none());
+        assert!(near(&markers[1]["time"], 3.0));
+        assert_eq!(
+            (&markers[1]["name"], &markers[1]["color"]),
+            (&json!("Drop"), &json!("#ff8800ff"))
+        );
+        let track = showing(&after)["tracks"]
+            .as_array()
+            .and_then(|tracks| tracks.iter().find(|track| &track["id"] == lane))
+            .expect("the lane");
+        assert_eq!(
+            (&track["muted"], &track["visible"]),
+            (&json!(true), &json!(false))
+        );
+        assert!(
+            after["project"]["media"]
+                .as_array()
+                .expect("the bin")
+                .iter()
+                .any(|media| media["id"] == cut["mediaId"] && media["beats"] == "bar")
+        );
+        let cuts = clips(&after, "video");
+        assert_eq!(cuts.len(), 4);
+        assert!(near(&cuts[0]["sourceStart"], 0.5), "{}", cuts[0]);
+        assert_eq!(cuts[0]["start"], cut["start"]);
+        assert_eq!(
+            cuts[1]["masks"].as_array().map(Vec::len),
+            Some(1),
+            "{}",
+            cuts[1]
+        );
+        let created = cuts.iter().find(|clip| clip["id"] == after["createdId"]);
+        assert!(near(&created.expect("the first copy")["start"], 60.0));
+
+        let after = edit(
+            &api,
+            &path,
+            json!({ "op": "batch", "commands": [
+                { "op": "setMarker", "markerId": markers[1]["id"], "time": 0.5, "name": "In", "color": "" },
+                { "op": "removeMarkers", "markerIds": [markers[0]["id"]] },
+            ]}),
+        );
+        let left = &showing(&after)["markers"];
+        assert_eq!(left.as_array().map(Vec::len), Some(1));
+        assert_eq!(left[0]["name"], "In");
+        assert!(near(&left[0]["time"], 0.5) && left[0].get("color").is_none());
     }
 
     /// What `Smoke.kt` asks of the engine on CI's emulators, in its order,

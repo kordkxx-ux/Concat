@@ -150,22 +150,6 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun apply(path: String, command: JSONObject, gesture: String? = null) =
         view(method("edit.apply").put("path", path).put("command", command).apply { if (gesture != null) put("gesture", gesture) })
 
-    /** Starts an export; the job's name. */
-    /** [fps] null renders at the timeline's own rate. */
-    suspend fun exportRun(path: String, output: String, width: Int, height: Int, crf: Int, preset: String, fps: Int? = null): String {
-        val run = method("export.run")
-            .put("path", path)
-            .put("output", output)
-            .put("width", width)
-            .put("height", height)
-            .put("crf", crf)
-            .put("preset", preset)
-            .put("codec", "h264")
-        if (fps != null) run.put("rateNum", fps).put("rateDen", 1)
-        val started = request(run) as JSONObject
-        return started.getString("job")
-    }
-
     suspend fun exportCancel(job: String) = request(method("export.cancel").put("job", job))
 
     suspend fun version(): VersionInfo {
@@ -190,6 +174,28 @@ class ConcatApi(val engine: EngineBridge) {
     )
 
     // -- stickers and bounds --
+
+    // -- titles --
+
+    /** `fonts.list`: what a title can be set in, and whether each has the letters of [text]. */
+    suspend fun fonts(text: String): List<FontCard> =
+        (request(method("fonts.list").put("text", text)) as? JSONArray)?.objects()?.map(FontCard::from) ?: emptyList()
+
+    /** `fonts.import`: a font file kept with the person's own; the families in it. */
+    suspend fun fontsImport(file: String): List<FontCard> =
+        (request(method("fonts.import").put("file", file)) as? JSONArray)?.objects()?.map(FontCard::from) ?: emptyList()
+
+    /** `titles.presets`: the ready looks, and whether each has the letters of [text]. */
+    suspend fun titlePresets(text: String): List<TitlePreset> =
+        (request(method("titles.presets").put("text", text)) as? JSONArray)?.objects()?.map(TitlePreset::from) ?: emptyList()
+
+    /** `titles.card`: a picture of [style] on its words, on nothing when [clear]; its file. */
+    suspend fun titleCard(style: JSONObject, clear: Boolean): String =
+        (request(method("titles.card").put("style", style).put("clear", clear)) as JSONObject).getString("path")
+
+    /** `titles.beats`: when each letter or word ([by]) of a title lands, for a song that was heard before. */
+    suspend fun titleBeats(path: String, clipId: String, by: String): Landing =
+        (request(method("titles.beats").put("path", path).put("clipId", clipId).put("by", by)) as JSONObject).let { Landing(it.getJSONArray("words"), it.getJSONObject("wordLooks")) }
 
     /** `shapes.list`: the Stickers page's cards, in order. */
     suspend fun shapes(): List<ShapeCard> =
@@ -287,6 +293,46 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun speechCancel(job: String) = request(method("speech.cancel").put("job", job))
 
+    // -- sound --
+
+    /** Splits the sound of every clip that asks for its voice apart; the job's name. `voice.done` says it can be heard. */
+    suspend fun voicePrepare(path: String): String = job(method("voice.prepare").put("path", path))
+
+    suspend fun voiceCancel(job: String) = request(method("voice.cancel").put("job", job))
+
+    /** `sounds.list`: the sounds on offer, nothing downloaded. */
+    suspend fun sounds() = Shelf.from(request(method("sounds.list")) as JSONObject)
+
+    /** Fetches the list of the app's own sounds; the job's name. */
+    suspend fun soundsRefresh(): String = job(method("sounds.refresh"))
+
+    /** Downloads one sound, or says at once where it is; the job's name. */
+    suspend fun soundsFetch(id: String): String = job(method("sounds.fetch").put("id", id))
+
+    suspend fun soundsCancel(job: String) = request(method("sounds.cancel").put("job", job))
+
+    /** A sound file copied to the person's own shelf as [name]. */
+    suspend fun soundsKeep(file: String, name: String) = Shelf.from(request(method("sounds.keep").put("file", file).put("name", name)) as JSONObject)
+
+    suspend fun soundsDrop(id: String) = Shelf.from(request(method("sounds.drop").put("id", id)) as JSONObject)
+
+    /** A sound that is on this phone laid at [start], one undo step. */
+    suspend fun soundsPlace(path: String, id: String, start: Double) =
+        view(method("sounds.place").put("path", path).put("id", id).put("start", start))
+
+    /** Listens for speech over the music [clipIds]; the job's name. `duck.done` says where. */
+    suspend fun duckFind(path: String, clipIds: List<String>): String =
+        job(method("duck.find").put("path", path).put("clipIds", JSONArray(clipIds)))
+
+    suspend fun duckCancel(job: String) = request(method("duck.cancel").put("job", job))
+
+    /** The music turned down to [level] of itself where [duckFind] heard speech, [fade] seconds down and back. */
+    suspend fun duckLay(path: String, clipIds: List<String>, level: Double, fade: Double) = view(
+        method("duck.lay").put("path", path).put("clipIds", JSONArray(clipIds)).put("level", level).put("fade", fade),
+    )
+
+    private suspend fun job(request: JSONObject): String = (request(request) as JSONObject).getString("job")
+
     // -- clip operations that need the host: a frame grabbed, a file probed or written --
 
     /** The picture at [time] held for [duration] seconds: split, hold, ripple, one undo step. */
@@ -343,6 +389,11 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun headsCancel(job: String) = request(method("heads.cancel").put("job", job))
 
+    /** Follows a point or a head through the clip, as a job; `track.done` says where it went. See [Follow.request]. */
+    suspend fun clipsTrack(request: JSONObject): String = (request(request) as JSONObject).getString("job")
+
+    suspend fun trackCancel(job: String) = request(method("track.cancel").put("job", job))
+
     /** The engine's own named actions, tried one by one and done together; how each went. */
     suspend fun bridgeRun(path: String, actions: JSONArray): JSONObject =
         request(method("bridge.run").put("path", path).put("actions", actions)) as JSONObject
@@ -362,6 +413,19 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun cutoutPrepare(path: String): String = (request(method("cutout.prepare").put("path", path)) as JSONObject).getString("job")
 
     suspend fun cutoutCancel(job: String) = request(method("cutout.cancel").put("job", job))
+
+    /**
+     * Measures the shake of the stabilized clips that is not known yet; the
+     * job's name. With [retry] also of those the app once closed on.
+     */
+    suspend fun stabilizePrepare(path: String, retry: Boolean): String =
+        (request(method("stabilize.prepare").put("path", path).put("retry", retry)) as JSONObject).getString("job")
+
+    suspend fun stabilizeCancel(job: String) = request(method("stabilize.cancel").put("job", job))
+
+    /** How each stabilized clip stands. */
+    suspend fun stabilizeStatus(path: String): List<SteadyClip> =
+        SteadyClip.list(request(method("stabilize.status").put("path", path)) as JSONObject)
 
     /** The clips' subjects on a track above, cut out, with [front] on them and [back] on the clips beneath. */
     suspend fun clipsSeparate(path: String, clipIds: List<String>, subject: String, front: JSONArray, back: JSONArray) = view(
@@ -392,6 +456,9 @@ object Commands {
     fun addTextClip(start: Double, style: JSONObject, duration: Double? = null, trackId: String? = null) =
         op("addTextClip").put("trackId", trackId ?: JSONObject.NULL).put("above", true).put("start", start)
             .put("style", style).apply { if (duration != null) put("duration", duration) }
+
+    /** A font file the project's titles can name by [family]. */
+    fun addFont(family: String, file: String) = op("addFont").put("family", family).put("path", file)
 
     /** A caption lane's look ([look] is `{style, offsetY}`), every caption on it restyled to match, words kept. */
     fun setCaptionLook(trackId: String, look: JSONObject) = op("setCaptionLook").put("trackId", trackId).put("look", look)
@@ -434,6 +501,20 @@ object Commands {
         if (subject == null) JSONObject.NULL else JSONObject().put("mode", "auto").put("subject", subject).put("feather", 0.006),
     )
 
+    /** The clip's shake taken out, or left in for none. */
+    fun setClipStabilize(clipId: String, steady: Steady?) =
+        op("setClipStabilize").put("clipId", clipId).put("stabilize", steady?.json() ?: JSONObject.NULL)
+
+    /** The clip's voice and all else at levels of their own, or its whole sound for none. */
+    fun setClipVoice(clipId: String, voice: VoiceMix?) =
+        op("setClipVoice").put("clipId", clipId).put("voice", voice?.toJson() ?: JSONObject.NULL)
+
+    /** A video's sound onto a track of its own, tied to it. */
+    fun detachAudio(clipId: String) = op("detachAudio").put("clipId", clipId)
+
+    /** The sound taken off a video back into it: [clipId] is either of the two. */
+    fun reattachAudio(clipId: String) = op("reattachAudio").put("clipId", clipId)
+
     /** One knob of the clip's [entry]th effect keyed at a share of the clip. */
     fun setEffectKey(clipId: String, entry: Int, key: String, at: Double, value: Double) =
         op("setEffectKey").put("clipId", clipId).put("entry", entry).put("key", key).put("at", at).put("value", value)
@@ -457,6 +538,37 @@ object Commands {
 
     fun trimClip(clipId: String, edge: String, delta: Double, ripple: Boolean) =
         op("trimClip").put("clipId", clipId).put("edge", edge).put("delta", delta).put("ripple", ripple)
+
+    /** The clip stays where it is and shows its file [by] seconds later on, or earlier below zero. */
+    fun slipClip(clipId: String, by: Double) = op("slipClip").put("clipId", clipId).put("by", by)
+
+    /** Copies of the clips, the earliest at [time] and the rest as far from it as they were; what is there already stays. */
+    fun copyClips(clipIds: List<String>, time: Double) = op("copyClips").put("clipIds", ids(clipIds)).put("time", time)
+
+    /** What the clip [fromId] looks and sounds like put on the others; with [placement] where it sits in the frame too. */
+    fun copyLook(fromId: String, clipIds: List<String>, placement: Boolean) =
+        op("copyLook").put("fromId", fromId).put("clipIds", ids(clipIds)).put("placement", placement)
+
+    /** A lane's [flag], `visible` or `muted`. */
+    fun setTrackFlag(trackId: String, flag: String, value: Boolean) =
+        op("setTrackFlag").put("trackId", trackId).put("flag", flag).put("value", value)
+
+    /** Which of a file's beats are marked on the timeline, or none of them. */
+    fun setMediaBeats(mediaId: String, marks: String?) =
+        op("setMediaBeats").put("mediaId", mediaId).put("marks", marks ?: JSONObject.NULL)
+
+    fun addMarker(time: Double, name: String = "", color: String = "") =
+        op("addMarker").put("time", time).put("name", name).put("color", color)
+
+    /** What is left out stays as it is; an empty [color] is the app's own. */
+    fun setMarker(markerId: String, time: Double? = null, name: String? = null, color: String? = null) =
+        op("setMarker").put("markerId", markerId).apply {
+            if (time != null) put("time", time)
+            if (name != null) put("name", name)
+            if (color != null) put("color", color)
+        }
+
+    fun removeMarkers(markerIds: List<String>) = op("removeMarkers").put("markerIds", ids(markerIds))
 
     fun updateClip(clipId: String, patch: JSONObject) = op("updateClip").put("clipId", clipId).put("patch", patch)
 

@@ -1,0 +1,13 @@
+id = "overflow.doodle"
+name = "Doodle"
+language = "Cyrillic"
+order = 211
+
+[style]
+content = "Заметка"
+fontFamily = "Neucha"
+fontWeight = 400
+fontSize = 0.09
+color = "#101010"
+background = "#fff6c9"
+shadow = false

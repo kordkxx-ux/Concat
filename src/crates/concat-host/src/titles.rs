@@ -543,6 +543,51 @@ impl Titles {
         })
     }
 
+    /// `f` with the faces titles are painted with, the font files `extra`
+    /// among them.
+    pub fn with_fonts<R>(&self, extra: &[String], f: impl FnOnce(&Fonts) -> R) -> R {
+        let mut held = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
+        let fonts = held.get_or_insert_with(Fonts::new);
+        let mut loaded = self.loaded_files.lock().unwrap_or_else(|e| e.into_inner());
+        for file in extra {
+            if loaded.insert(file.clone()) {
+                fonts.add_file(Path::new(file));
+            }
+        }
+        f(fonts)
+    }
+
+    /// A card showing `title`'s words in its look, as large as fits, on
+    /// the cards' dark ground or on nothing (`clear`): the PNG's path.
+    /// Painted once, then kept with the caption styles' cards. `extra` is
+    /// as for [`Titles::with_fonts`].
+    pub fn look_card(
+        &self,
+        title: &Title,
+        clear: bool,
+        extra: &[String],
+    ) -> Result<PathBuf, String> {
+        // The look alone: where words are timed the card shows them all.
+        let mut style = title_style(title);
+        let ground = if clear { "#00000000" } else { PREVIEW_GROUND };
+        let bytes = format!("look:1:{style:?}:{ground}:{PREVIEW:?}").into_bytes();
+        let path = self
+            .previews
+            .join(format!("{:016x}.png", crate::media::fnv1a(&bytes)));
+        if path.is_file() {
+            return Ok(path);
+        }
+        let png = self.with_fonts(extra, |fonts| {
+            let grow = card_grow(fonts, &style)?;
+            grown(&mut style, grow);
+            concat_text::render_over(fonts, &style, PREVIEW.0, PREVIEW.1, ground)
+                .map_err(|error| error.to_string())
+        })?;
+        std::fs::create_dir_all(&self.previews).map_err(|error| error.to_string())?;
+        std::fs::write(&path, png).map_err(|error| error.to_string())?;
+        Ok(path)
+    }
+
     fn clips_with(
         &self,
         project: &Model,
@@ -727,6 +772,22 @@ impl Titles {
                                 art.canvas,
                                 (width, height),
                             );
+                            // Words not said yet are not seen, so neither
+                            // is this one while its share waits for it.
+                            if word.said > word.from
+                                && painting
+                                    .text()
+                                    .and_then(|text| text.word_looks.as_ref())
+                                    .is_some_and(|looks| looks.upcoming.opacity == Some(0.0))
+                                && !keys
+                                    .iter()
+                                    .chain(&share.animation)
+                                    .any(|key| key.property == "opacity")
+                            {
+                                share.animation.extend(shown_from(
+                                    (word.said - word.from) * item_seconds / share.duration,
+                                ));
+                            }
                             share.animation.extend(keys);
                             share.track += lanes;
                         }
@@ -1278,6 +1339,8 @@ fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u
 /// A caption style's card: its size, the line of a style that gave none,
 /// the line's size and the ground under it.
 const PREVIEW: (u32, u32) = (320, 180);
+/// How large the cards are, in pixels.
+pub const CARD_SIZE: (u32, u32) = PREVIEW;
 /// The line on the card of a caption style that wrote none of its own.
 pub const CARD_LINE: &str = "Make every\nword count";
 const PREVIEW_SIZE: f64 = 0.05;
@@ -1726,6 +1789,17 @@ fn motion_keys(
         WordMotionKind::Unknown(_) => {}
     }
     keys
+}
+
+/// The keys of a clip not seen until `at`, a fraction of its length.
+fn shown_from(at: f64) -> [concat_export::ExportKey; 2] {
+    let key = |at: f64, value: f64| concat_export::ExportKey {
+        property: "opacity".to_owned(),
+        at: at.clamp(0.0, 1.0),
+        value,
+        ease: [0.0, 0.0, 1.0, 1.0],
+    };
+    [key(at - 1e-4, 0.0), key(at, 1.0)]
 }
 
 /// `clip`, a title's whole time, cut to the share of it from `from` to

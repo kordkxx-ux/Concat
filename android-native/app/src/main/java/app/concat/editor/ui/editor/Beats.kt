@@ -427,7 +427,7 @@ fun BeatsPanel(beats: BeatsViewModel, editor: EditorViewModel, preferClip: Strin
             )
             if (ui.dropByHand) GhostButton(stringResource(R.string.phoneBeats_auto), { beats.setDrop(null) }, height = 32.dp)
             GhostButton(stringResource(R.string.phoneBeats_dropHere), {
-                song?.let { beats.setDrop(it.sourceStart + (editorUi.position - it.start).coerceIn(0.0, it.duration) * it.speed) }
+                song?.let { beats.setDrop(it.sourceStart + (editor.position - it.start).coerceIn(0.0, it.duration) * it.speed) }
             }, enabled = song != null, height = 32.dp)
         }
         ui.tempo?.let { PanelLabel(stringResource(R.string.beats_bpm, "%.0f".format(it))) }

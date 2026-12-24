@@ -180,7 +180,7 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             .put("videos", view?.clips.orEmpty().count { it.kind == ClipKind.Video })
             .put("pictures", view?.clips.orEmpty().count { it.kind == ClipKind.Image })
             .put("song", BeatsViewModel.songsOf(view).any { it.kind == ClipKind.Audio })
-            .put("playhead", editor.ui.value.position)
+            .put("playhead", editor.position)
             .put("selected", selected?.let { JSONObject().put("kind", it.kind.name).put("seconds", it.duration).put("speed", it.speed) } ?: JSONObject.NULL)
             .put("effectsOnSelected", JSONArray(selected?.videoEffects?.map { it.id }.orEmpty()))
             .put("lastBeatEdit", now.style.toJson().put("length", now.length ?: JSONObject.NULL))

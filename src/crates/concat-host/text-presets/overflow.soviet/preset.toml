@@ -1,0 +1,13 @@
+id = "overflow.soviet"
+name = "Constructor"
+language = "Cyrillic"
+order = 210
+
+[style]
+content = "Вперёд"
+fontFamily = "Stalinist One"
+fontWeight = 400
+fontSize = 0.06
+color = "#ffffff"
+background = "#c8102e"
+shadow = false

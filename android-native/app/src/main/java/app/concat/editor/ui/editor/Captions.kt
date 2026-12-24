@@ -234,7 +234,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
 }
 
 @Composable
-fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferClip: String?, onDismiss: () -> Unit) {
+fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferClip: String?, onDismiss: () -> Unit, onList: () -> Unit = {}) {
     val ui by captions.ui.collectAsStateWithLifecycle()
     val editorUi by editor.ui.collectAsStateWithLifecycle()
     val store = editor.models
@@ -302,6 +302,9 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                         onClick = { pickSubtitles.launch(arrayOf("application/x-subrip", "text/*", "application/octet-stream")) },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text(stringResource(R.string.captions_importSrt)) }
+                    if (view?.tracks?.any { it.captions != null } == true) {
+                        OutlinedButton(onClick = onList, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.captions_captionList)) }
+                    }
                 }
                 CaptionsStep.Hearing -> {
                     JobProgress(ui.stage, ui.fraction)

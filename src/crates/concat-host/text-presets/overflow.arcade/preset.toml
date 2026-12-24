@@ -1,0 +1,13 @@
+id = "overflow.arcade"
+name = "Arcade"
+language = "Cyrillic"
+order = 205
+
+[style]
+content = "Старт"
+fontFamily = "Press Start 2P"
+fontWeight = 400
+fontSize = 0.055
+color = "#ffe45c"
+strokeWidth = 0.006
+strokeColor = "#7a1fff"
