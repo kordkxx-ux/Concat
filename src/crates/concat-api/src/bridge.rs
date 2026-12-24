@@ -14,6 +14,8 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_doc::commands::{self, Command as Doc, ItemPatch};
 use concat_doc::model::{self as dm, ItemId, Model};
@@ -28,8 +30,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::beats::tick;
+use crate::football::{Back, Football};
 use crate::heads::{BUMP, bumped, footage};
-use crate::message::{BridgeReport, BridgeResult, BumpAsk};
+use crate::message::{BridgeReport, BridgeResult, BumpAsk, Event, Started};
 use crate::mixtape::Mixtape;
 use crate::track::{AttachAsk, EffectAsk};
 use crate::wire::{self, Command as Wire, KeyEase, KeyProperty};
@@ -664,6 +667,10 @@ pub enum Action {
     },
     /// The whole mixtape edit out of the clips and the song that are there.
     Mixtape(Mixtape),
+    /// The whole football edit out of them: the goal, or a photo a beat,
+    /// then from the drop a shot a beat that zooms and plays there and back.
+    /// `bridge.prepare` first writes the videos' ways back.
+    Football(Football),
 }
 
 /// Where a character comes in from.
@@ -694,6 +701,10 @@ pub enum TextLook {
     Big,
     /// Blackletter, for a name in a flash.
     Tag,
+    /// Black on a white strip at the top.
+    Strip,
+    /// Small, white and wide apart, in the middle: a name on black.
+    Sign,
 }
 
 impl TextLook {
@@ -737,6 +748,28 @@ impl TextLook {
                 },
                 0.0,
             ),
+            TextLook::Strip => (
+                wire::TextStyle {
+                    font_family: "Montserrat".to_owned(),
+                    font_weight: 800.0,
+                    font_size: 0.036,
+                    color: "#0a0a0a".to_owned(),
+                    background: "#ffffff".to_owned(),
+                    shadow: false,
+                    ..plain
+                },
+                -0.4,
+            ),
+            TextLook::Sign => (
+                wire::TextStyle {
+                    font_family: "Montserrat".to_owned(),
+                    font_weight: 700.0,
+                    font_size: 0.024,
+                    tracking: 0.004,
+                    ..plain
+                },
+                0.0,
+            ),
         }
     }
 }
@@ -756,6 +789,8 @@ pub(crate) struct Run<'a> {
     pub(crate) project: PathBuf,
     pub(crate) document: Document<Model>,
     commands: Vec<Doc>,
+    /// The ways back that would be shown if they were written.
+    pub(crate) wants: Vec<Back>,
 }
 
 /// What one command came to.
@@ -773,7 +808,13 @@ impl<'a> Run<'a> {
             project,
             document,
             commands: Vec::new(),
+            wants: Vec::new(),
         }
+    }
+
+    /// The file a way back is in, once it is written.
+    pub(crate) fn turned(&self, way: &Back) -> Option<PathBuf> {
+        target_of(&self.project, way).filter(|file| file.is_file())
     }
 
     /// Does one of the document's own commands.
@@ -1901,8 +1942,17 @@ impl<'a> Run<'a> {
                 let note = crate::mixtape::make(self, ask)?;
                 Ok((Vec::new(), Some(note)))
             }
+            Action::Football(ask) => {
+                let note = crate::football::make(self, ask)?;
+                Ok((Vec::new(), Some(note)))
+            }
         }
     }
+}
+
+/// Where a way back is written, whether it is yet or not.
+fn target_of(project: &Path, way: &Back) -> Option<PathBuf> {
+    concat_host::reverse::target_for(project, &way.media, way.start, way.covered, false)
 }
 
 /// The motion blur, which goes after whatever moves the picture.
@@ -2063,6 +2113,17 @@ pub(crate) fn ran(
     document: &Document<Model>,
     actions: &[Value],
 ) -> Result<(Option<Doc>, Vec<BridgeResult>), ApiError> {
+    let (run, out) = tried(dirs, project, document, actions)?;
+    Ok((run.whole(), out))
+}
+
+/// [`ran`], with what it came to still in hand.
+fn tried<'a>(
+    dirs: &'a AppDirs,
+    project: PathBuf,
+    document: &Document<Model>,
+    actions: &[Value],
+) -> Result<(Run<'a>, Vec<BridgeResult>), ApiError> {
     if actions.is_empty() || actions.len() > MOST {
         return Err(ApiError::invalid(format!(
             "give between 1 and {MOST} actions"
@@ -2095,7 +2156,7 @@ pub(crate) fn ran(
         }
         out.push(result);
     }
-    Ok((run.whole(), out))
+    Ok((run, out))
 }
 
 impl Api {
@@ -2119,6 +2180,82 @@ impl Api {
         Ok(BridgeReport {
             changed,
             actions: out,
+        })
+    }
+
+    /// [`crate::Request::BridgePrepare`].
+    pub(crate) fn prepare_bridge(
+        &mut self,
+        path: &str,
+        actions: &[Value],
+    ) -> Result<Started, ApiError> {
+        if self.reversers.is_busy() {
+            return Err(ApiError::failed("a reverse is already running"));
+        }
+        let dirs = self.dirs.clone();
+        let (project, ways) = {
+            let session = self.session(path)?;
+            let document = Document::clone(&session.document());
+            let project = PathBuf::from(session.path());
+            let (run, _) = tried(&dirs, project.clone(), &document, actions)?;
+            (project, run.wants)
+        };
+        let mut wanted: Vec<concat_host::ReverseRequest> = Vec::new();
+        for way in ways {
+            let target = target_of(&project, &way)
+                .ok_or_else(|| ApiError::failed(format!("could not read {}", way.media)))?;
+            if wanted.iter().all(|other| other.target != target) {
+                wanted.push(concat_host::ReverseRequest {
+                    media_path: way.media,
+                    audio_only: false,
+                    start: way.start,
+                    duration: way.covered,
+                    target,
+                });
+            }
+        }
+        let path = project.to_string_lossy().into_owned();
+        let started = Started {
+            job: self.jobs.mint(),
+            path: path.clone(),
+            output: String::new(),
+        };
+        let job = started.job.clone();
+        let events = Arc::clone(&self.events);
+        let reversers = Arc::clone(&self.reversers);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        self.stoppable(started, "reversing for an edit", stop, move || {
+            let count = wanted.len().max(1) as f32;
+            for (index, one) in wanted.iter().enumerate() {
+                let mut said = |fraction: f32| {
+                    if stopped.load(Ordering::Relaxed) {
+                        reversers.cancel();
+                    }
+                    events(Event::BridgeProgress {
+                        job: job.clone(),
+                        path: path.clone(),
+                        fraction: (index as f32 + fraction.clamp(0.0, 1.0)) / count,
+                    });
+                };
+                let went = if stopped.load(Ordering::Relaxed) {
+                    Err(concat_core::Halt::Cancelled)
+                } else {
+                    reversers.reverse(one, &mut said).map(|_| ())
+                };
+                if let Err(halt) = went {
+                    return Event::BridgeFailed {
+                        job,
+                        path,
+                        error: crate::halt_error(halt, "The preparing was cancelled"),
+                    };
+                }
+            }
+            Event::BridgeDone {
+                job,
+                path,
+                files: wanted.len() as u32,
+            }
         })
     }
 }

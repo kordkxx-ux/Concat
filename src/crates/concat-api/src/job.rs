@@ -142,6 +142,7 @@ impl Book {
             | Event::SoundsFailed { error, .. }
             | Event::ScenesFailed { error, .. }
             | Event::HeadsFailed { error, .. }
+            | Event::BridgeFailed { error, .. }
             | Event::TrackFailed { error, .. }
             | Event::ReverseFailed { error, .. } => {
                 status.state = if error.code == ErrorCode::Cancelled {
@@ -169,6 +170,7 @@ impl Book {
             | Event::SoundsListed { .. }
             | Event::ScenesDone { .. }
             | Event::HeadsDone { .. }
+            | Event::BridgeDone { .. }
             | Event::BeatsDone { .. }
             | Event::HitsDone { .. }
             | Event::ModelsDone { .. } => {
@@ -219,7 +221,7 @@ impl Book {
                 status.stage = Some("smoothing".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
-            Event::ReverseProgress { fraction, .. } => {
+            Event::ReverseProgress { fraction, .. } | Event::BridgeProgress { fraction, .. } => {
                 status.stage = Some("reversing".to_owned());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }

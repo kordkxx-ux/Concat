@@ -622,8 +622,22 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "bridge_run",
             "Edit by name",
-            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `attach` makes a title, sticker or video go along with what `clips_track` followed in another clip; `attach_effect` works an effect only where that is, such as a blur over a face. `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `reframe` keeps the people of videos in the frame when the footage is another shape, on `clips` or on every one, with `width` and `height` giving the timeline that frame in the same step; run `clips_heads` on each video first. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat; `second_wave` adds a screen, a silhouette, one more nodding picture and another drop, `mirror` turns the pictures before a drop round on every beat. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
+            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `attach` makes a title, sticker or video go along with what `clips_track` followed in another clip; `attach_effect` works an effect only where that is, such as a blur over a face. `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `reframe` keeps the people of videos in the frame when the footage is another shape, on `clips` or on every one, with `width` and `height` giving the timeline that frame in the same step; run `clips_heads` on each video first. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat; `second_wave` adds a screen, a silhouette, one more nodding picture and another drop, `mirror` turns the pictures before a drop round on every beat. `football` makes one too: the goal, or a photo a beat, then from the drop a shot a beat that zooms and plays there and back; run `bridge_prepare` with the same actions first. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
             "bridge.run",
+            Raw,
+        ),
+        method(
+            "bridge_prepare",
+            "Write what an edit needs",
+            "Writes the videos' ways back that `bridge_run` with the same `actions` would show, as a job: returns a `job` id; follow it with `export_status`. The edit does not change.",
+            "bridge.prepare",
+            Raw,
+        ),
+        method(
+            "bridge_cancel",
+            "Stop preparing",
+            "Stops a `bridge_prepare` job; the files written by then are kept.",
+            "bridge.cancel",
             Raw,
         ),
         method(
@@ -1387,6 +1401,11 @@ mod tests {
                 "bridge_run",
                 json!({ "path": "/tmp/Cut", "actions": [{ "do": "head_bump", "clip": "c1", "preset": "aggressive_mixtape" }] }),
             ),
+            (
+                "bridge_prepare",
+                json!({ "path": "/tmp/Cut", "actions": [{ "do": "football", "length": 15.0 }] }),
+            ),
+            ("bridge_cancel", json!({ "job": "j1" })),
             ("clips_bounds", json!({ "path": "/tmp/Cut" })),
             (
                 "project_cover",

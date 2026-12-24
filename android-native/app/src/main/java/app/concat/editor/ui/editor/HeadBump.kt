@@ -173,7 +173,7 @@ fun HeadBumpPanel(bridge: BridgeViewModel, editor: EditorViewModel, ask: JSONObj
 }
 
 @Composable
-private fun HeadRow(key: String, label: String, told: Double, low: Float, high: Float, unit: String, onDone: (Double) -> Unit) {
+internal fun HeadRow(key: String, label: String, told: Double, low: Float, high: Float, unit: String, onDone: (Double) -> Unit) {
     var value by remember(key) { mutableFloatStateOf(told.toFloat()) }
     var moving by remember(key) { mutableStateOf(false) }
     LaunchedEffect(told) { if (!moving) value = told.toFloat() }
@@ -393,7 +393,7 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
 }
 
 @Composable
-private fun Words(value: String, label: Int, most: Int, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+internal fun Words(value: String, label: Int, most: Int, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value, onValueChange = { onChange(it.take(most)) },
         placeholder = { Text(stringResource(label), style = ConcatType.body, color = ConcatColors.fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis) },
