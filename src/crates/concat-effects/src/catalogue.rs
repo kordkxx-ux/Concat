@@ -714,6 +714,7 @@ impl Package {
             params,
             enabled: link.enabled,
             keys,
+            within: link.within.clone(),
         }
     }
 
@@ -1498,7 +1499,7 @@ impl Catalogue {
         effects: &[AppliedFilter],
         reveal_map: Option<Arc<RevealMap>>,
     ) -> Vec<ShaderPass> {
-        self.passes_with(effects, |applied| applied.params.clone(), reveal_map)
+        self.passes_with(effects, None, reveal_map)
     }
 
     /// The same passes at one instant of the clip, `at` in `0..=1`: a
@@ -1510,7 +1511,7 @@ impl Catalogue {
         at: f64,
         reveal_map: Option<Arc<RevealMap>>,
     ) -> Vec<ShaderPass> {
-        self.passes_with(effects, |applied| applied.params_at(at), reveal_map)
+        self.passes_with(effects, Some(at), reveal_map)
     }
 
     /// The two-input pass for a transition package at `progress` in `0..=1`,
@@ -1537,15 +1538,27 @@ impl Catalogue {
     fn passes_with(
         &self,
         effects: &[AppliedFilter],
-        params_of: impl Fn(&AppliedFilter) -> BTreeMap<String, f64>,
+        at: Option<f64>,
         reveal_map: Option<Arc<RevealMap>>,
     ) -> Vec<ShaderPass> {
         effects
             .iter()
             .filter(|applied| applied.enabled)
             .filter_map(|applied| {
-                self.get(&applied.id)?
-                    .pass(&params_of(applied), reveal_map.clone())
+                let params = match at {
+                    Some(at) => applied.params_at(at),
+                    None => applied.params.clone(),
+                };
+                let within = applied
+                    .within
+                    .as_ref()
+                    .map(|mask| mask.at(at.unwrap_or(0.0)));
+                // Inside a mask that is not there now, it is nowhere.
+                if within.is_some_and(|mask| mask.opacity <= 0.0) {
+                    return None;
+                }
+                let pass = self.get(&applied.id)?.pass(&params, reveal_map.clone())?;
+                Some(ShaderPass { within, ..pass })
             })
             .collect()
     }
@@ -1853,6 +1866,7 @@ mod tests {
             params: params.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect(),
             enabled: false,
             keys: BTreeMap::new(),
+            within: None,
         };
         let mut green = link("concat.green-screen", &[("similarity", 40.0)]);
         assert!(catalogue.upgrade(&mut green));

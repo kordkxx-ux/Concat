@@ -269,7 +269,9 @@ impl Api {
         ask: &ReactAsk,
     ) -> Result<EditorView, ApiError> {
         let dirs = self.dirs.clone();
-        let mut run = Run::new(&dirs, Document::clone(&self.session(path)?.document()));
+        let session = self.session(path)?;
+        let project = std::path::PathBuf::from(session.path());
+        let mut run = Run::new(&dirs, project, Document::clone(&session.document()));
         let id = run.item(clip_id)?.0;
         run.react(id, entry, key, ask)?;
         match run.whole() {

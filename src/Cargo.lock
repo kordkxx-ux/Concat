@@ -1203,6 +1203,7 @@ dependencies = [
  "concat-host",
  "concat-media",
  "concat-speech",
+ "concat-vision",
  "log",
  "png 0.17.16",
  "schemars",

@@ -99,6 +99,13 @@ impl Place {
         place
     }
 
+    /// The colour at a point, the edge held past it.
+    pub(crate) fn at(&self, x: f64, y: f64) -> [u8; 3] {
+        let x = x.round().clamp(0.0, (self.width - 1) as f64) as usize;
+        let y = y.round().clamp(0.0, (self.height - 1) as f64) as usize;
+        self.rgb[y * self.width + x]
+    }
+
     /// What a `width` by `height` camera sees with its top-left at
     /// `(x, y)`, at `zoom` times: the place's edge held where it runs out.
     pub(crate) fn view(&self, x: f64, y: f64, zoom: f64, width: u32, height: u32) -> Frame {

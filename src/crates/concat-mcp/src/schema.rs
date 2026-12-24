@@ -489,7 +489,10 @@ mod tests {
         // these is worth a look before it ships. 2026-11-24: 190 KB, for the
         // cover, stickers, bounds, new-lane and caption-lane commands; a
         // caption-restyle tool was left to edit_apply rather than carry a
-        // second copy of the title style.
+        // second copy of the title style. 2026-12-24: 200 KB, for following
+        // a thing in a clip and what goes along with it: 6 KB in all, two
+        // tools and two of the bridge's actions, said as shortly as they
+        // can be and still be used.
         let toolbox = crate::tools::Toolbox::new();
         let sizes: Vec<(String, usize)> = toolbox
             .list()
@@ -497,7 +500,7 @@ mod tests {
             .map(|tool| (tool["name"].to_string(), tool.to_string().len()))
             .collect();
         let total: usize = sizes.iter().map(|(_, size)| size).sum();
-        assert!(total < 190_000, "{total}: {sizes:?}");
+        assert!(total < 200_000, "{total}: {sizes:?}");
         for (name, size) in &sizes {
             assert!(*size < 72_000, "{name}: {size}");
         }

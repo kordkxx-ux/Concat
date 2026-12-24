@@ -216,6 +216,16 @@ impl Pyramid {
         &self.levels[0].image
     }
 
+    /// How many sizes there are: the full one and its halvings.
+    pub fn sizes(&self) -> usize {
+        self.levels.len()
+    }
+
+    /// The picture halved `times` times, or as often as it was.
+    pub fn halved(&self, times: usize) -> &Gray {
+        &self.levels[times.min(self.levels.len() - 1)].image
+    }
+
     /// Where the point at `from` in this picture went in `next`, or `None`
     /// when the flow lost it: out of the picture, or on texture too weak
     /// to say. Positions in full-size pixels, centres at whole numbers.

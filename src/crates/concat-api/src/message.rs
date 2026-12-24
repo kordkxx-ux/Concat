@@ -509,6 +509,36 @@ pub enum Request {
         /// The job.
         job: String,
     },
+    /// Follows a point or a head through a clip's picture, both ways from
+    /// `at`, as a job: [`Event::TrackProgress`] as it goes, ending in
+    /// [`Event::TrackDone`] with the track's name or [`Event::TrackFailed`].
+    /// Nothing is changed, and the track is kept with the file; the
+    /// bridge's `attach` and `attach_effect` use it.
+    #[serde(rename = "clips.track")]
+    ClipsTrack {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// What to follow.
+        target: TrackTarget,
+        /// The timeline's second it is pointed at; the clip's first moment
+        /// when left out.
+        #[serde(default)]
+        at: Option<f64>,
+        /// Where it is at other moments, by hand.
+        #[serde(default)]
+        fixes: Vec<TrackFix>,
+        /// What places are shares of, those given and those that come back.
+        #[serde(default)]
+        space: TrackSpace,
+    },
+    /// Stops a following.
+    #[serde(rename = "track.cancel")]
+    TrackCancel {
+        /// The job.
+        job: String,
+    },
     /// Edits made by name, in the timeline's seconds: what an assistant
     /// asks for. Each action is checked and tried on its own, those that
     /// can be done are done together as one step to undo, and each says how
@@ -1819,6 +1849,112 @@ pub struct HeadFound {
     pub seen: f64,
 }
 
+/// What [`Request::ClipsTrack`] follows.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum TrackTarget {
+    /// Whatever is at a place.
+    Point {
+        /// Its middle, across.
+        x: f64,
+        /// Its middle, down.
+        y: f64,
+        /// How large it is, a share of the shorter side; 0.12 when left
+        /// out.
+        #[serde(default)]
+        size: Option<f64>,
+    },
+    /// Somebody's head: the one at a place, or by number.
+    Head {
+        /// Which, as `clips.heads` counts them; 0, the largest, when left
+        /// out.
+        #[serde(default)]
+        index: Option<usize>,
+        /// A place on it, across.
+        #[serde(default)]
+        x: Option<f64>,
+        /// A place on it, down.
+        #[serde(default)]
+        y: Option<f64>,
+    },
+}
+
+/// What a place is a share of, from the top left.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackSpace {
+    /// The clip's picture as it shows it: after its crop and mirroring,
+    /// wherever on the frame it is.
+    #[default]
+    Picture,
+    /// The timeline's frame: a place on the preview.
+    Frame,
+}
+
+/// Where the thing is at a moment, by hand.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TrackFix {
+    /// The timeline's seconds.
+    pub time: f64,
+    /// Its middle, across.
+    pub x: f64,
+    /// Its middle, down.
+    pub y: f64,
+}
+
+/// What a following found.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackFound {
+    /// The track's name, for the bridge's `attach` and `attach_effect`.
+    pub id: String,
+    /// The share of the clip it is seen in.
+    pub seen: f64,
+    /// Where on the timeline it is not.
+    pub lost: Vec<TrackGap>,
+    /// Where it is while it is seen, a place a frame, or fewer in a long
+    /// clip.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<TrackPoint>,
+}
+
+/// A stretch of the timeline, in its seconds.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackGap {
+    /// From.
+    pub from: f64,
+    /// To.
+    pub to: f64,
+}
+
+/// Where a thing followed is at a frame, in shares of what was asked for.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackPoint {
+    /// The timeline's seconds.
+    pub time: f64,
+    /// Its middle, across.
+    pub x: f64,
+    /// Its middle, down.
+    pub y: f64,
+    /// How wide it is.
+    pub width: f64,
+    /// How tall it is.
+    pub height: f64,
+    /// Clockwise degrees since following began.
+    pub rotation: f64,
+    /// How sure, 0 to 1.
+    pub sure: f64,
+}
+
 /// How a head bump is asked for.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -2279,6 +2415,9 @@ pub struct JobStatus {
     /// The codec the file is written in, once done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub codec: Option<String>,
+    /// What a [`Request::ClipsTrack`] job found, without the places.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<TrackFound>,
     /// Why it failed, or that it was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiError>,
@@ -2299,6 +2438,7 @@ impl JobStatus {
             width: None,
             height: None,
             codec: None,
+            track: None,
             error: None,
         }
     }
@@ -2851,6 +2991,38 @@ pub enum Event {
         /// Why.
         error: ApiError,
     },
+    /// A following moved on.
+    #[serde(rename = "track.progress")]
+    TrackProgress {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// How far along, `0..=1`.
+        fraction: f32,
+    },
+    /// It was followed. The job is over.
+    #[serde(rename = "track.done")]
+    TrackDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// Where it went.
+        found: TrackFound,
+    },
+    /// It could not be followed. The job is over.
+    #[serde(rename = "track.failed")]
+    TrackFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
+    },
     /// A look for changes of shot moved on.
     #[serde(rename = "scenes.progress")]
     ScenesProgress {
@@ -3109,6 +3281,9 @@ impl Event {
             | Event::HeadsProgress { job, .. }
             | Event::HeadsDone { job, .. }
             | Event::HeadsFailed { job, .. }
+            | Event::TrackProgress { job, .. }
+            | Event::TrackDone { job, .. }
+            | Event::TrackFailed { job, .. }
             | Event::ScenesProgress { job, .. }
             | Event::ScenesDone { job, .. }
             | Event::ScenesFailed { job, .. }
