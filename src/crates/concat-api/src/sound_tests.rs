@@ -314,6 +314,39 @@ fn a_sound_is_listed_and_laid_from_the_projects_own_copy() {
     assert_eq!(count(&desk), (1, 2), "the clip and its file in one step");
 }
 
+/// A file taken in is the person's own under the name it is given, and
+/// goes again; Concat's own stay.
+#[test]
+fn a_persons_own_sound_is_kept_and_dropped() {
+    let mut desk = Desk::new();
+    let tone = desk.tone("1700-tone.wav", 2);
+    let kept = desk
+        .ask("sounds.keep", json!({ "file": tone, "name": " Hit " }))
+        .expect("kept");
+    let sound = &kept["sounds"][0];
+    assert_eq!(
+        (&sound["name"], &sound["own"]),
+        (&json!("Hit"), &json!(true))
+    );
+    let file = sound["file"].as_str().expect("a copy").to_owned();
+    assert!(Path::new(&file).is_file() && file != tone);
+    let text = desk.path.clone() + "/note.txt";
+    std::fs::write(&text, "no").expect("written");
+    let refused = desk
+        .ask("sounds.keep", json!({ "file": text }))
+        .expect_err("not a sound");
+    assert_eq!(refused.code, ErrorCode::Invalid);
+    let left = desk
+        .ask("sounds.drop", json!({ "id": sound["id"] }))
+        .expect("dropped");
+    assert_eq!(left["sounds"], json!([]));
+    assert!(!Path::new(&file).exists() && Path::new(&tone).is_file());
+    let gone = desk
+        .ask("sounds.drop", json!({ "id": sound["id"] }))
+        .expect_err("gone");
+    assert_eq!(gone.code, ErrorCode::NotFound);
+}
+
 /// Music is turned down where a voice speaks over it, back up after, and
 /// laid again at another level from the same volume.
 #[test]

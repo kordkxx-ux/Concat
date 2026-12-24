@@ -162,14 +162,23 @@ data class Clip(
     val masks: List<JSONObject> = emptyList(),
     /** The entrance (`in`), exit (`out`) and loop (`loop`), or none. */
     val motion: JSONObject? = null,
+    /** Whether its file has sound. */
+    val hasSound: Boolean = false,
+    /** On a sound taken off a video, that video's clip. */
+    val soundOf: String? = null,
+    /** The voice set apart, or nothing for the whole sound. */
+    val voice: VoiceMix? = null,
 ) {
     val end get() = start + duration
 
     /** Whether the preview can move it about: a title, a picture, a layer over the main track. */
     val placeable get() = kind == ClipKind.Text || kind == ClipKind.Shape || kind == ClipKind.Image || kind == ClipKind.Video || kind == ClipKind.Other
 
-    /** Whether any property is keyed within half a frame of [at] (0..1 into the clip). */
-    fun keyedAt(at: Double, tolerance: Double): Boolean = tracks.values.any { list -> list.any { kotlin.math.abs(it.at - at) <= tolerance } }
+    /** The keyframes of what is seen: the volume's are the sound screen's own. */
+    val seenTracks get() = tracks - VOLUME
+
+    /** Whether any property that is seen is keyed within half a frame of [at] (0..1 into the clip). */
+    fun keyedAt(at: Double, tolerance: Double): Boolean = seenTracks.values.any { list -> list.any { kotlin.math.abs(it.at - at) <= tolerance } }
 }
 
 /** `EditorView`: what every project and edit method replies with. */
@@ -284,6 +293,9 @@ data class ProjectView(
                         cutout = it.optJSONObject("cutout") != null || it.optBoolean("cutout"),
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
+                        hasSound = it.optBoolean("hasSound"),
+                        soundOf = it.optString("soundOf").ifEmpty { null },
+                        voice = VoiceMix.from(it.optJSONObject("voice")),
                     )
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },

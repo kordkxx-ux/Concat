@@ -119,7 +119,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "sounds.fetch"
         | "duck.find" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
-        "sounds.list" => of::<SoundsInfo>(generator),
+        "sounds.list" | "sounds.keep" | "sounds.drop" => of::<SoundsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
         "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),
         "captions.list" => of::<Vec<CaptionInfo>>(generator),

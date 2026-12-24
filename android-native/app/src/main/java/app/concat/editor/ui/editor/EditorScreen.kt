@@ -145,10 +145,10 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe }
+private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
-private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
+private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap)
 
 /** One tool of the bottom toolbar. */
 private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val strong: Boolean = false, val onClick: () -> Unit)
@@ -196,6 +196,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "$path#$session#critic",
         factory = viewModelFactory { initializer { CriticViewModel(application, path) } },
     )
+    val sound: SoundViewModel = viewModel(
+        key = "$path#$session#sound",
+        factory = viewModelFactory { initializer { SoundViewModel(application, path) } },
+    )
     val catalogue: CatalogueViewModel = viewModel(
         key = "catalogue",
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
@@ -217,7 +221,18 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "mixtape" -> Panel.Mixtape
                 "motionblur" -> Panel.MotionBlur
                 "reframe" -> Panel.Reframe
+                "sounds", "voice", "volume", "duck" -> Panel.Sound
                 else -> null
+            },
+        )
+    }
+    var soundTab by remember {
+        mutableStateOf(
+            when (startTool) {
+                "voice" -> SoundTab.Voice
+                "volume" -> SoundTab.Volume
+                "duck" -> SoundTab.Duck
+                else -> SoundTab.Shelf
             },
         )
     }
@@ -247,7 +262,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> model.pause()
+                Lifecycle.Event.ON_PAUSE -> {
+                    model.pause()
+                    sound.hush()
+                }
                 Lifecycle.Event.ON_STOP -> model.stopped()
                 Lifecycle.Event.ON_START -> model.started()
                 else -> Unit
@@ -484,7 +502,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             when (shownPanel) {
                                 Panel.Transform -> selected?.let { TransformPanel(it, ui.position, model, anchoring, { on -> anchoring = on }, close, curving = startTool == "curve") }
                                 Panel.Speed -> selected?.let { SpeedPanel(it, model::setSpeed, model::setSpeedCurve, close) }
-                                Panel.Volume -> selected?.let { VolumePanel(it, model::setVolume, model::toggleMute, close) }
+                                Panel.Sound -> SoundPanel(sound, model, soundTab, { soundTab = it }, onImport = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, { name -> model.setLook(R.string.clipInspector_blend, org.json.JSONObject().put("blend", name)) }, close) }
                                 Panel.Fade -> selected?.let { FadePanel(it, model::setFades, close) }
                                 Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(R.string.clipInspector_crop, patch) }, close) }
@@ -552,6 +570,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             group = group,
                             actions = ToolActions(
                                 openPanel = { panel = if (panel == it) null else it },
+                                openSound = { tab ->
+                                    panel = if (panel == Panel.Sound && soundTab == tab) null else Panel.Sound
+                                    soundTab = tab
+                                },
+                                soundTab = soundTab.takeIf { panel == Panel.Sound },
                                 setMenu = { menu = it },
                                 deselect = {
                                     model.select(null)
@@ -840,6 +863,9 @@ private fun Toolbar(tools: List<Tool>, key: String) {
 
 private class ToolActions(
     val openPanel: (Panel) -> Unit,
+    /** The sound screen on one of its pages, or away when it is on it. */
+    val openSound: (SoundTab) -> Unit,
+    val soundTab: SoundTab?,
     val setMenu: (Menu) -> Unit,
     val deselect: () -> Unit,
     val addMedia: () -> Unit,
@@ -863,6 +889,9 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val a = actions
     val m = a.model
     fun open(which: Panel) = { a.openPanel(which) }
+    @Composable
+    fun sound(icon: ImageVector, label: Int, tab: SoundTab, strong: Boolean = false) =
+        Tool(icon, stringResource(label), active = a.soundTab == tab, strong = strong) { a.openSound(tab) }
     // For the tools that need a clip: the one under the playhead when none is chosen.
     fun onClip(then: () -> Unit) = {
         a.selectMain()
@@ -900,7 +929,11 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             }
             Menu.Audio -> listOf(
                 Tool(ConcatIcons.ChevronLeft, "") { a.setMenu(Menu.Root) },
-                Tool(ConcatIcons.Import, stringResource(R.string.sounds_sounds), onClick = a.addAudio),
+                sound(ConcatIcons.Music, R.string.sounds_sounds, SoundTab.Shelf, strong = true),
+                Tool(ConcatIcons.Import, stringResource(R.string.phoneSound_fromPhone), onClick = a.addAudio),
+                sound(ConcatIcons.Mic, R.string.voice_title, SoundTab.Voice),
+                sound(ConcatIcons.Meter, R.string.phoneSound_duck, SoundTab.Duck),
+                sound(ConcatIcons.Volume, R.string.phoneCommon_volume, SoundTab.Volume),
                 Tool(ConcatIcons.Mic, stringResource(R.string.voiceover_title), active = panel == Panel.Voiceover, onClick = open(Panel.Voiceover)),
                 Tool(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), active = panel == Panel.Speech, onClick = open(Panel.Speech)),
                 Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions)),
@@ -925,7 +958,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val video = selected.kind == ClipKind.Video
     val audio = selected.kind == ClipKind.Audio
     val moved = selected.scale != 1.0 || selected.offsetX != 0.0 || selected.offsetY != 0.0 || selected.rotation != 0.0 ||
-        selected.stretchX != 1.0 || selected.stretchY != 1.0 || selected.anchorX != 0.0 || selected.anchorY != 0.0 || selected.tracks.isNotEmpty()
+        selected.stretchX != 1.0 || selected.stretchY != 1.0 || selected.anchorX != 0.0 || selected.anchorY != 0.0 || selected.seenTracks.isNotEmpty()
     val laid = selected.videoEffects.size + selected.filters.size
 
     val transform = Tool(ConcatIcons.Move, stringResource(R.string.phoneMove_title), active = panel == Panel.Transform, onClick = open(Panel.Transform))
@@ -948,7 +981,11 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val speed = Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed))
     val animation = Tool(ConcatIcons.Wand, stringResource(R.string.phoneClipLook_animation), active = panel == Panel.Animation, onClick = open(Panel.Animation))
     val opacity = Tool(ConcatIcons.Eye, stringResource(R.string.common_opacity), active = panel == Panel.Opacity, onClick = open(Panel.Opacity))
-    val volume = Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume))
+    val volume = sound(ConcatIcons.Volume, R.string.phoneCommon_volume, SoundTab.Volume)
+    val voice = sound(ConcatIcons.Mic, R.string.voice_title, SoundTab.Voice)
+    val duck = sound(ConcatIcons.Meter, R.string.phoneSound_duck, SoundTab.Duck)
+    val apart = selected.soundOf != null || a.view?.clips.orEmpty().any { it.soundOf == selected.id }
+    val detach = Tool(ConcatIcons.Link, stringResource(if (apart) R.string.studio_reattachAudio else R.string.studio_detachAudio), active = apart, onClick = m::toggleDetached)
     val shots = Tool(ConcatIcons.Film, stringResource(R.string.phoneScenes_title), onClick = m::splitScenes)
     val fade = Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade))
     val captions = Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions))
@@ -978,7 +1015,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             Group.Edit -> listOfNotNull(split, shots.takeIf { video }, delete, duplicate, over, overCut, transform, crop, reframe.takeIf { video }, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
             Group.Look -> listOfNotNull(effects, presets, hits, motionBlur, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
             Group.Move -> listOfNotNull(headBump, transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
-            Group.Sound -> if (video) listOf(volume, fade, mute, captions) else listOf(captions)
+            Group.Sound -> if (video) listOf(volume, voice, detach, duck, fade, mute, captions) else listOf(captions)
         }
     }
     return buildList {
@@ -992,6 +1029,9 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         if (audio) add(remap)
         if (selected.kind != ClipKind.Text) add(speed)
         if (audio) add(volume)
+        if (audio) add(voice)
+        if (audio) add(duck)
+        if (audio && apart) add(detach)
         if (audio) add(fade)
         if (selected.placeable) add(transform)
         if (!audio) add(opacity)

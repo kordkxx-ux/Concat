@@ -41,7 +41,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import app.concat.editor.R
 import app.concat.editor.api.Clip
-import app.concat.editor.api.ClipKind
 import app.concat.editor.api.ProjectView
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.PanelLabel
@@ -112,26 +111,6 @@ fun SpeedPanel(clip: Clip, onApply: (Double) -> Unit, onCurve: (List<Pair<Double
 
 private fun log2(value: Double) = ln(value.coerceAtLeast(1e-3)) / ln(2.0)
 private fun roundSpeed(value: Double) = (value * 100).toInt() / 100.0
-
-/** The clip's gain, 0 to 200%. */
-@Composable
-fun VolumePanel(clip: Clip, onApply: (Double) -> Unit, onMute: () -> Unit, onClose: () -> Unit) {
-    var value by remember(clip.id) { mutableFloatStateOf(clip.volume.toFloat()) }
-    ToolPanel(stringResource(R.string.phoneCommon_volume), onClose = onClose, onConfirm = onClose) {
-        ValueSlider(stringResource(R.string.phoneCommon_volume), value, 0f..2f, { "${(it * 100).toInt()}%" }, onChange = { value = it }, onDone = { onApply(value.toDouble()) })
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            for (preset in listOf(0.0, 0.5, 1.0, 1.5, 2.0)) {
-                ChoiceChip("${(preset * 100).toInt()}%", selected = abs(clip.volume - preset) < 1e-3, onClick = {
-                    value = preset.toFloat()
-                    onApply(preset)
-                })
-            }
-        }
-        if (clip.kind == ClipKind.Video) {
-            ChoiceChip(stringResource(if (clip.muted) R.string.phonePanels_mutedTap else R.string.phonePanels_muteClip), selected = clip.muted, onClick = onMute)
-        }
-    }
-}
 
 /** How see-through a picture or title is. */
 @Composable

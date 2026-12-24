@@ -49,6 +49,9 @@
 //! | `filters` | the sound chain, the same way |
 //! | `scale`, `offsetX`, `offsetY`, `rotation`, `opacity` | the placement as it is without its keys: a factor over the fitted size, shares of the frame's width and height (right and down), clockwise degrees, 0 to 1 |
 //! | `muted`, `flipH` | its own sound off; mirrored left to right |
+//! | `hasSound` | its file has sound it could play; left out when it has none |
+//! | `soundOf` | on a sound detached from a video, that video's clip; absent for any other |
+//! | `voice` | voice isolation, as `setClipVoice` takes it: `kind`, `voice`, `background`; absent for the whole sound |
 //! | `fadeIn`, `fadeOut` | seconds |
 //! | `keys` | each key of its placement, opacity and level: `property` (as `setClipKey` names it), `at` (a share of the clip, 0 at its start and 1 at its end; outside that for a key left beyond a trim), `value`, `ease` (a timing function's two control points) |
 //! | `crop` | `left`, `top`, `right`, `bottom`, each a share cut off; absent for none |
@@ -65,9 +68,9 @@ use concat_api::wire;
 use concat_api::{EditorView, Response};
 use concat_doc::Tick;
 use concat_doc::model::{
-    Animated, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane, LaneId, Mask, MaskMode,
-    MaskShape, MaskSource, Media, MediaId, MediaKind, Model, Motion, Sequence, SequenceId, Take,
-    TimeMap,
+    Animated, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane, LaneId, Link, LinkKind,
+    Mask, MaskMode, MaskShape, MaskSource, Media, MediaId, MediaKind, Model, Motion, Sequence,
+    SequenceId, Take, TimeMap, VoiceKind,
 };
 use serde_json::{Map, Value, json};
 
@@ -267,6 +270,34 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
         put("speedCurve", json!(points));
     }
     put("volume", json!(item.sound.volume.value));
+    if let Content::Media(cut) = &item.content
+        && document
+            .media
+            .get(cut.media)
+            .is_some_and(|media| media.has_sound)
+    {
+        put("hasSound", json!(true));
+    }
+    if let Some(Link {
+        to,
+        kind: LinkKind::SoundOf,
+    }) = &item.link
+    {
+        put("soundOf", json!(to.to_string()));
+    }
+    if let Some(mix) = &item.sound.voice {
+        let kind = match mix.kind {
+            VoiceKind::Vocals => Some("vocals"),
+            VoiceKind::Speech => Some("speech"),
+            VoiceKind::Unknown(_) => None,
+        };
+        if let Some(kind) = kind {
+            put(
+                "voice",
+                json!({"kind": kind, "voice": mix.voice, "background": mix.background}),
+            );
+        }
+    }
 
     let mut picture_chain: Vec<wire::AppliedFilter> = Vec::new();
     if let Content::Transition(effect) = &item.content {
