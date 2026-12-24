@@ -258,7 +258,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var group by remember { mutableStateOf(Group.Main) }
     var shownPanel by remember { mutableStateOf(panel) }
     if (panel != null) shownPanel = panel
-    var exporting by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(startTool == "export") }
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
@@ -405,7 +405,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 canExport = view != null && view.clips.isNotEmpty(),
                 onClose = { model.close(onClosed) },
                 onRename = { renaming = true },
-                onExport = { exporting = true },
+                onExport = {
+                    model.pause()
+                    exporting = true
+                },
             )
 
             // The preview, letterboxed on the page.

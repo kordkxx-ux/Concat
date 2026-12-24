@@ -110,6 +110,10 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         "edit.redo" -> session(request).let { step(it, it.redo, it.undo) }
         "media.import" -> session(request).let { session -> edit(session) { import(session, request.getString("file")) } }
         "export.run" -> export(request)
+        "export.plan" -> exportPlan(request)
+        "export.codecs" -> JSONObject().put("ready", true).put("codecs", JSONArray().apply {
+            for (codec in listOf("h264", "hevc")) put(JSONObject().put("codec", codec).put("supported", true).put("hardware", true))
+        })
         "export.cancel" -> JSONObject().also { cancelled += request.getString("job") }
         "catalogue.list" -> FakeCatalogue.list(request.optString("kind").ifEmpty { null })
         "models.list" -> modelsList()
@@ -983,12 +987,28 @@ class FakeEngineBridge(context: Context) : EngineBridge {
             try {
                 File(output).parentFile?.mkdirs()
                 File(source).copyTo(File(output), overwrite = true)
-                send(JSONObject().put("event", "export.done").put("output", output).put("width", width).put("height", height))
+                send(JSONObject().put("event", "export.done").put("output", output).put("width", width).put("height", height).put("codec", request.optString("codec")))
             } catch (failure: Exception) {
                 send(JSONObject().put("event", "export.failed").put("error", JSONObject().put("code", "failed").put("message", failure.message ?: "copy failed")))
             }
         }
         return JSONObject().put("job", job).put("path", path).put("output", output)
+    }
+
+    /** The sizes asked for and a guess at the bytes: the real engine's plan knows its limits and its notes. */
+    private fun exportPlan(request: JSONObject): JSONObject {
+        val session = session(request)
+        val settings = session.view.getJSONObject("settings")
+        val end = session.clipList().maxOfOrNull { it.end() } ?: 0.0
+        val seconds = min(end, request.optDouble("to", end)) - request.optDouble("from", 0.0)
+        val moving = request.optString("codec") != "png"
+        val kbps = request.optInt("bitrateKbps", 12_000)
+        return JSONObject()
+            .put("width", request.optInt("width", settings.getInt("width"))).put("height", request.optInt("height", settings.getInt("height")))
+            .put("rateNum", request.optInt("rateNum", 30)).put("rateDen", request.optInt("rateDen", 1)).put("codec", request.optString("codec"))
+            .put("duration", if (moving) seconds else 0.0).put("notes", JSONArray()).apply {
+                if (moving) put("videoKbps", kbps).put("bytes", (seconds * kbps * 125).toLong())
+            }
     }
 
     /** A snapshot of what the preview draws: the open project's view. */

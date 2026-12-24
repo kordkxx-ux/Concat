@@ -52,6 +52,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -371,12 +372,13 @@ private fun BlurBehind() {
     }
 }
 
-/** A sheet that floats over the screen's foot. */
+/** A sheet that floats over the screen's foot; a [tall] one comes up whole, with what is at its own foot in sight. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ModalBottomSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun ModalBottomSheet(onDismissRequest: () -> Unit, tall: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismissRequest,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = tall),
         containerColor = Color.Transparent,
         contentColor = ConcatColors.fg,
         scrimColor = Color.Black.copy(alpha = 0.5f),

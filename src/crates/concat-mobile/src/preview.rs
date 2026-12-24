@@ -258,8 +258,10 @@ impl Preview {
 
 impl Drop for Preview {
     /// Nothing more goes into the project's folder: it may be deleted next.
+    /// And nothing more to the speakers.
     fn drop(&mut self) {
         self.copies.close();
+        self.playback.close();
     }
 }
 

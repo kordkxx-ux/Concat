@@ -3,11 +3,9 @@
 
 package app.concat.editor.export
 
-import kotlin.math.pow
 import android.content.ContentValues
 import app.concat.editor.R
 import android.content.Context
-import androidx.annotation.StringRes
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -18,6 +16,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import app.concat.editor.api.ApiEvent
 import app.concat.editor.api.ConcatApi
+import app.concat.editor.api.ExportPlan
+import app.concat.editor.api.PhoneCodecs
+import app.concat.editor.api.exportCodecs
+import app.concat.editor.api.exportPlan
+import app.concat.editor.api.exportRun
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,41 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** How a file comes out: smaller and quicker, the recommended default, or finer and bigger. */
-enum class ExportQuality(val crf: Int, val preset: String, @StringRes val label: Int) {
-    Smaller(24, "veryfast", R.string.phoneExport_smaller),
-    Recommended(20, "medium", R.string.phoneExport_recommended),
-    Higher(17, "slow", R.string.phoneExport_higher),
-}
-
-/**
- * What the export sheet chose: the short side of the frame (the timeline's
- * shape kept), the frame rate (null for the timeline's own), and the quality.
- */
-data class ExportChoice(val shortSide: Int, val fps: Int?, val quality: ExportQuality) {
-    /**
-     * About how big the file comes out, in bytes, for [duration] seconds of a [width] x [height]
-     * timeline at [timelineFps]. A phone's encoder is steered by a bitrate, and the engine sets it
-     * from the quality by its own rule: 16 Mb/s for H.264 at 1080p30 and quality 16, halving every
-     * five steps, scaled by the pixels and the rate. The same rule here, so the size the sheet
-     * promises is the size written.
-     */
-    fun estimate(width: Int, height: Int, timelineFps: Double, duration: Double): Long {
-        val (w, h) = ExportManager.sized(width, height, shortSide)
-        val rate = fps?.toDouble() ?: timelineFps.coerceAtLeast(1.0)
-        val mbps = 16.0 * 2.0.pow((16 - quality.crf) / 5.0) * (w.toDouble() * h / (1920.0 * 1080.0)) * (rate / 30.0)
-        val videoBits = (mbps * 1_000_000.0).coerceIn(500_000.0, 200_000_000.0) * duration
-        val audioBits = 192_000.0 * duration
-        return ((videoBits + audioBits) / 8).toLong()
-    }
-}
-
-/** The short sides the sheet offers, and the names it gives them. */
-val EXPORT_SIDES = listOf(480 to "480p", 720 to "720p", 1080 to "1080p", 1440 to "2K", 2160 to "4K")
-
-/** The frame rates the sheet offers besides the timeline's own. */
-val EXPORT_RATES = listOf(24, 25, 30, 50, 60)
-
+/** The exports in one word, for whoever does not need each: the notification, the storage page, the smoke run. */
 sealed interface ExportState {
     data object Idle : ExportState
     data class Running(val job: String, val title: String, val stage: String, val fraction: Float) : ExportState
@@ -69,79 +38,89 @@ sealed interface ExportState {
 }
 
 /**
- * The one export a process runs, as the sheet and the foreground service
- * both see it: `export.run`, then the job's events, then the file
- * published to Movies/OverFlow. Lives in the application, so it outlives
- * the editor screen and the activity.
+ * The exports of a process, one rendering and the rest waiting for it, as
+ * the sheet and the foreground service both see them: `export.run`, then the
+ * job's events, then the file published to the gallery. Lives in the
+ * application, so it outlives the editor screen and the activity.
  */
 class ExportManager(private val context: Context, private val api: ConcatApi, private val scope: CoroutineScope) {
+    private val _items = MutableStateFlow<List<ExportItem>>(emptyList())
+    /** Oldest first; ended ones stay until [dismiss]. */
+    val items: StateFlow<List<ExportItem>> = _items
+
     private val _state = MutableStateFlow<ExportState>(ExportState.Idle)
     val state: StateFlow<ExportState> = _state
 
     /** Events for a job whose `export.run` reply has not come back yet. */
     private val early = HashMap<String, ApiEvent>()
 
-    /** The file the running export writes. */
-    @Volatile private var rendering: File? = null
-
     init {
         scope.launch { api.events.collect { handle(it) } }
     }
 
+    private fun change(with: (List<ExportItem>) -> List<ExportItem>) = synchronized(this) {
+        val next = with(_items.value)
+        // The word first: whoever is woken by the items finds it said.
+        _state.value = next.state()
+        _items.value = next
+    }
+
     private fun handle(event: ApiEvent) = synchronized(this) {
-        val running = _state.value as? ExportState.Running
-        if (running == null || event.job != running.job) {
+        val before = _items.value.firstOrNull { it.job == event.job }
+        if (before == null) {
             // An engine may report before the reply naming the job lands;
             // the last word on each job is kept for that moment.
             if (early.size > 8) early.clear()
             early[event.job] = event
             return@synchronized
         }
-        when (event) {
-            is ApiEvent.Progress -> _state.value = running.copy(
-                stage = event.stage,
-                fraction = if (event.total > 0) (event.frame.toFloat() / event.total).coerceIn(0f, 1f) else running.fraction,
-            )
-            is ApiEvent.Analysing -> _state.value = running.copy(stage = event.what, fraction = event.fraction.toFloat())
-            is ApiEvent.Done -> finish(running.title, File(event.output))
-            is ApiEvent.Failed -> {
-                // What was written of it is no video.
-                rendering?.delete()
-                _state.value = ExportState.Failed(running.title, event.message, cancelled = event.code == "cancelled")
-            }
+        val after = before.heard(event)
+        if (after == before) return@synchronized
+        change { items -> items.map { if (it.job == after.job) after else it } }
+        when (after.phase) {
+            ExportPhase.Saving -> finish(after)
+            // What was written of it is no video.
+            is ExportPhase.Failed -> after.file.delete()
+            else -> Unit
         }
     }
 
     /** The sheet's last choice, kept between exports and launches. */
     var lastChoice: ExportChoice
-        get() {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val side = prefs.getInt("side", 1080).takeIf { s -> EXPORT_SIDES.any { it.first == s } } ?: 1080
-            val fps = prefs.getInt("fps", 0).takeIf { it in EXPORT_RATES }
-            val quality = runCatching { ExportQuality.valueOf(prefs.getString("quality", null) ?: "") }.getOrDefault(ExportQuality.Recommended)
-            return ExportChoice(side, fps, quality)
-        }
-        set(choice) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putInt("side", choice.shortSide).putInt("fps", choice.fps ?: 0).putString("quality", choice.quality.name).apply()
-        }
+        get() = ExportChoice.kept(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
+        set(choice) = choice.keep(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
 
-    /** Starts rendering [path] as [choice] says; the frame keeps the timeline's shape. */
-    suspend fun start(path: String, title: String, width: Int, height: Int, choice: ExportChoice): Result<Unit> {
-        if (_state.value is ExportState.Running) return Result.failure(IllegalStateException(context.getString(R.string.phoneExport_alreadyRunning)))
-        val (w, h) = sized(width, height, choice.shortSide)
+    /** What [choice] comes to on the timeline of [path], or the engine's refusal thrown. */
+    suspend fun plan(path: String, width: Int, height: Int, choice: ExportChoice, span: ClosedFloatingPointRange<Double>?, at: Double): ExportPlan =
+        api.exportPlan(path, choice.spec("", width, height, span, at))
+
+    /** What this phone writes at a size; see [PhoneCodecs.ready]. */
+    suspend fun codecs(width: Int, height: Int, fps: Int): PhoneCodecs = api.exportCodecs(width, height, fps)
+
+    /**
+     * Starts rendering [path] as [choice] says, or puts it behind the ones
+     * before it. The edit is the one there is now: what is changed while it
+     * waits is not in it.
+     */
+    suspend fun start(
+        path: String,
+        title: String,
+        width: Int,
+        height: Int,
+        choice: ExportChoice,
+        span: ClosedFloatingPointRange<Double>? = null,
+        at: Double = 0.0,
+    ): Result<Unit> {
         lastChoice = choice
         val dir = folder.apply { mkdirs() }
         val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "OverFlow" }
-        val output = File(dir, "$safe-${System.currentTimeMillis()}.mp4")
+        val output = File(dir, "$safe-${System.currentTimeMillis()}.${choice.kind.extension}")
         return try {
-            val job = api.exportRun(path, output.absolutePath, w, h, choice.quality.crf, choice.quality.preset, choice.fps)
-            val caught = synchronized(this) {
-                rendering = output
-                _state.value = ExportState.Running(job, title, "starting", 0f)
-                early.remove(job)
+            val job = api.exportRun(path, choice.spec(output.absolutePath, width, height, span, at))
+            synchronized(this) {
+                change { it + ExportItem(job, title, choice.kind, choice.codec.takeIf { choice.kind == ExportKind.Video }, output) }
+                early.remove(job)?.let(::handle)
             }
-            caught?.let(::handle)
             ContextCompat.startForegroundService(context, Intent(context, ExportService::class.java))
             Result.success(Unit)
         } catch (error: Exception) {
@@ -149,61 +128,62 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         }
     }
 
-    fun cancel() {
-        val running = _state.value as? ExportState.Running ?: return
+    /** Stops the one that renders, or [job]. */
+    fun cancel(job: String? = null) {
+        val named = job ?: _items.value.current()?.job ?: return
         scope.launch {
             try {
-                api.exportCancel(running.job)
+                api.exportCancel(named)
             } catch (error: Exception) {
                 Log.w(TAG, "cancel refused", error)
             }
         }
     }
 
-    /** Back to nothing, once the sheet has shown how it ended. */
-    fun dismiss() {
-        if (_state.value !is ExportState.Running) _state.value = ExportState.Idle
-    }
+    /** Puts away what has ended, once the sheet has shown how. */
+    fun dismiss() = change { items -> items.filterNot { it.phase.ended } }
 
-    private fun finish(title: String, file: File) {
+    private fun finish(item: ExportItem) {
         scope.launch {
-            val bytes = file.length()
+            val bytes = item.file.length()
             val (uri, note) = withContext(Dispatchers.IO) {
                 try {
                     // The gallery has it whole: the app's own copy would only take the room twice.
-                    publish(file, title).also { file.delete() } to null
+                    publish(item.file, item.title, item.kind).also { item.file.delete() } to null
                 } catch (error: Exception) {
-                    Log.w(TAG, "could not publish ${file.name}", error)
+                    Log.w(TAG, "could not publish ${item.file.name}", error)
                     null to context.getString(R.string.phoneExport_savedInAppOnly, error.message)
                 }
             }
-            _state.value = ExportState.Done(title, file, bytes, uri, note)
+            change { items -> items.map { if (it.job == item.job) it.copy(phase = ExportPhase.Done(bytes, uri, note)) else it } }
         }
     }
 
-    /** Copies the file into Movies/OverFlow, where the gallery finds it. */
-    private fun publish(file: File, title: String): Uri {
+    /** Copies the file into Movies/OverFlow, or a picture into Pictures/OverFlow, where the gallery finds it. */
+    private fun publish(file: File, title: String, kind: ExportKind): Uri {
+        val video = kind == ExportKind.Video
+        val home = if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
         val resolver = context.contentResolver
         val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-            put(MediaStore.Video.Media.TITLE, title)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.TITLE, title)
+            put(MediaStore.MediaColumns.MIME_TYPE, kind.mime)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/OverFlow")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$home/OverFlow")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             } else {
                 // Before scoped storage the row names its file, which needs
                 // WRITE_EXTERNAL_STORAGE (declared up to API 28).
                 @Suppress("DEPRECATION")
-                val movies = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "OverFlow").apply { mkdirs() }
+                val into = File(Environment.getExternalStoragePublicDirectory(home), "OverFlow").apply { mkdirs() }
                 @Suppress("DEPRECATION")
-                put(MediaStore.Video.Media.DATA, File(movies, file.name).absolutePath)
+                put(MediaStore.MediaColumns.DATA, File(into, file.name).absolutePath)
             }
         }
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            if (video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         } else {
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         }
         val uri = resolver.insert(collection, values) ?: error("the media store made no entry")
         try {
@@ -211,7 +191,7 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
                 ?: error("the media store would not open the entry")
             check(copied > 0 && copied == file.length()) { "only $copied of ${file.length()} bytes were copied" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             }
         } catch (error: Exception) {
             resolver.delete(uri, null, null)
@@ -230,32 +210,24 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
 
     /** Deletes those of [files] that are [kept], but not one the export sheet is still showing. */
     fun forget(files: Collection<File>) = synchronized(this) {
-        val shown = (_state.value as? ExportState.Done)?.takeIf { it.published == null }?.file
-        kept().filter { it in files && it != shown }.forEach { it.delete() }
+        val shown = _items.value.filter { (it.phase as? ExportPhase.Done)?.published == null }.map { it.file }
+        kept().filter { it in files && it !in shown }.forEach { it.delete() }
     }
 
     /** The share sheet for a finished export: its gallery entry, or the app's own copy. */
-    fun shareIntent(done: ExportState.Done): Intent {
-        val uri = done.published
-            ?: FileProvider.getUriForFile(context, "${context.packageName}.files", done.file)
+    fun shareIntent(item: ExportItem): Intent {
+        val uri = (item.phase as? ExportPhase.Done)?.published
+            ?: FileProvider.getUriForFile(context, "${context.packageName}.files", item.file)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "video/mp4"
+            type = item.kind.mime
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, context.getString(R.string.phoneExport_shareVideo))
+        return Intent.createChooser(send, context.getString(R.string.phoneSheets_share))
     }
 
     companion object {
         private const val TAG = "concat-export"
         private const val PREFS = "app.concat.editor.export"
-
-        /** The timeline's shape with its short side at [short], both even. */
-        internal fun sized(width: Int, height: Int, short: Int): Pair<Int, Int> {
-            if (width <= 0 || height <= 0) return 1080 to 1920
-            val scale = short.toDouble() / minOf(width, height)
-            fun even(v: Double) = (Math.round(v / 2) * 2).toInt().coerceAtLeast(2)
-            return even(width * scale) to even(height * scale)
-        }
     }
 }
