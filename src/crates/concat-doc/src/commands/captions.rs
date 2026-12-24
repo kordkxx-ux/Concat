@@ -9,7 +9,7 @@
 
 use crate::id::TypedId;
 use crate::model::{
-    Content, Item, ItemId, LaneId, TextRun, TimedWord, Title, realign_words, word_spans,
+    Color, Content, Item, ItemId, LaneId, TextRun, TimedWord, Title, realign_words, word_spans,
 };
 use crate::time::{TICKS_PER_SECOND, Tick, TickDur};
 
@@ -63,6 +63,17 @@ pub enum CaptionEdit {
         word: usize,
         /// A keyword.
         on: bool,
+    },
+    /// The colour keywords are drawn in, on caption lanes and every caption
+    /// on them, what is placed there later included. The rest of the
+    /// keyword look stays; the word being said still takes the spoken
+    /// look's colour, where there is one.
+    SetKeywordColor {
+        /// The colour; none for the caption's own.
+        color: Option<Color>,
+        /// One caption lane; none for every caption lane of the sequence
+        /// showing.
+        lane: Option<LaneId>,
     },
     /// Every caption's text with `find` replaced by `with`; how many were
     /// replaced is the command's count.
@@ -257,6 +268,9 @@ impl Ed<'_> {
                 CaptionEdit::Shift { items, by } => self.shift_captions(items, *by)?,
                 CaptionEdit::SetKeyword { item, word, on } => {
                     self.set_keyword(*item, *word, *on)?;
+                }
+                CaptionEdit::SetKeywordColor { color, lane } => {
+                    self.set_keyword_color(*color, *lane)?;
                 }
                 CaptionEdit::Replace {
                     find,
@@ -488,6 +502,54 @@ impl Ed<'_> {
         })
     }
 
+    /// The caption lane named, or every one of the sequence showing.
+    fn caption_lanes(&mut self, lane: Option<LaneId>) -> Result<Vec<LaneId>, CommandError> {
+        let captions = |ed: &Self, id: LaneId| {
+            let lane = ed.d.lanes.get(id);
+            lane.is_some_and(|lane| lane.captions.is_some())
+        };
+        if let Some(lane) = lane {
+            if !captions(self, lane) {
+                return refuse("That is not a caption lane.");
+            }
+            return Ok(vec![lane]);
+        }
+        let sequence = self.showing()?;
+        let lanes = self.d.lanes.index().of(sequence);
+        Ok(lanes
+            .map(|(id, _)| id)
+            .filter(|id| captions(self, *id))
+            .collect())
+    }
+
+    fn set_keyword_color(
+        &mut self,
+        color: Option<Color>,
+        lane: Option<LaneId>,
+    ) -> Result<(), CommandError> {
+        let paint = |title: &mut Title| {
+            let mut looks = title.word_looks.take().unwrap_or_default();
+            looks.keyword.color = color;
+            title.word_looks = (!looks.is_plain()).then_some(looks);
+        };
+        for lane in self.caption_lanes(lane)? {
+            self.d.lanes.update(lane, |lane| {
+                if let Some(look) = &mut lane.captions {
+                    paint(&mut look.title);
+                }
+            })?;
+            let on = self.d.items.index().on_lane(lane);
+            for id in on.map(|(id, _, _)| id).collect::<Vec<_>>() {
+                self.update(id, |item| {
+                    if let Content::Title(title) = &mut item.content {
+                        paint(title);
+                    }
+                })?;
+            }
+        }
+        Ok(())
+    }
+
     fn replace_in_captions(
         &mut self,
         find: &str,
@@ -499,28 +561,8 @@ impl Ed<'_> {
         if find.is_empty() {
             return refuse("There is nothing to find.");
         }
-        let lanes: Vec<LaneId> = match lane {
-            Some(lane) => vec![lane],
-            None => {
-                let sequence = self.showing()?;
-                let lanes: Vec<LaneId> = self
-                    .d
-                    .lanes
-                    .index()
-                    .of(sequence)
-                    .map(|(id, _)| id)
-                    .collect();
-                lanes
-                    .into_iter()
-                    .filter(|id| self.d.lanes.get(*id).is_some_and(|l| l.captions.is_some()))
-                    .collect()
-            }
-        };
         let mut count = 0;
-        for lane in lanes {
-            if self.d.lanes.get(lane).is_none_or(|l| l.captions.is_none()) {
-                return refuse("That is not a caption lane.");
-            }
+        for lane in self.caption_lanes(lane)? {
             let on: Vec<ItemId> = self
                 .d
                 .items

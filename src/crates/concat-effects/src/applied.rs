@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use concat_core::animate::{Ease, Key, Track};
+use concat_core::animate::{Ease, Key, RidingMask, Track};
 
 /// One key of one knob.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -34,6 +34,9 @@ pub struct AppliedFilter {
     pub enabled: bool,
     /// Each keyed knob's keys, in order of `at`.
     pub keys: BTreeMap<String, Vec<ParamKey>>,
+    /// The mask it works inside, with its own keys; None for all of the
+    /// picture.
+    pub within: Option<RidingMask>,
 }
 
 impl AppliedFilter {
@@ -44,6 +47,7 @@ impl AppliedFilter {
             params: BTreeMap::new(),
             enabled: true,
             keys: BTreeMap::new(),
+            within: None,
         }
     }
 

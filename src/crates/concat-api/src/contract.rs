@@ -13,9 +13,10 @@ use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 
 use crate::message::{
-    API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
-    ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
-    SoundsInfo, Started, Suggestion, VersionInfo, Written,
+    API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, CodecsInfo,
+    Done, ErrorCode, Event, ExportPlan, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture,
+    Request, ShapeCard, SoundsInfo, Started, SteadyInfo, Suggestion, TargetInfo, TranscriptCut,
+    TranscriptInfo, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
@@ -90,7 +91,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.useReversed" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
         | "models.delete" | "speech.cancel" | "reverse.cancel" | "smooth.cancel"
-        | "cutout.cancel" | "heads.cancel" | "voice.cancel" | "sounds.cancel" | "duck.cancel" => {
+        | "cutout.cancel" | "stabilize.cancel" | "heads.cancel" | "track.cancel"
+        | "voice.cancel" | "sounds.cancel" | "duck.cancel" | "transcript.cancel" => {
             of::<Done>(generator)
         }
         "project.list" => of::<Vec<ProjectInfo>>(generator),
@@ -105,6 +107,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "template.save" => of::<TemplateInfo>(generator),
         "export.run"
         | "captions.transcribe"
+        | "transcript.find"
         | "beats.find"
         | "hits.find"
         | "models.download"
@@ -113,17 +116,22 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.smooth"
         | "clips.scenes"
         | "clips.heads"
+        | "clips.track"
         | "cutout.prepare"
+        | "stabilize.prepare"
         | "voice.prepare"
         | "sounds.refresh"
         | "sounds.fetch"
         | "duck.find" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
+        "stabilize.status" => of::<SteadyInfo>(generator),
         "sounds.list" => of::<SoundsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
         "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),
         "captions.list" => of::<Vec<CaptionInfo>>(generator),
         "captions.edit" => of::<CaptionsEdited>(generator),
+        "transcript.get" => of::<TranscriptInfo>(generator),
+        "transcript.cut" => of::<TranscriptCut>(generator),
         "project.look" => json!({ "description": "What was looked at, as an object." }),
         "bridge.run" => of::<BridgeReport>(generator),
         "project.check" => of::<Vec<Suggestion>>(generator),
@@ -131,6 +139,10 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "media.filmstrip" => of::<Picture>(generator),
         "media.peaks" => of::<PeaksInfo>(generator),
         "export.status" => of::<JobStatus>(generator),
+        "export.list" => of::<Vec<JobStatus>>(generator),
+        "export.plan" => of::<ExportPlan>(generator),
+        "export.targets" => of::<Vec<TargetInfo>>(generator),
+        "export.codecs" => of::<CodecsInfo>(generator),
         "preview.frame" => json!({
             "description": "The file written when the request names an `output`; the picture itself when it does not.",
             "oneOf": [of::<Written>(generator), of::<Picture>(generator)]

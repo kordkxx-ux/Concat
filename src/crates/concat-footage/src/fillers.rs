@@ -39,13 +39,14 @@ pub struct Filler {
 /// Sounds of thinking, as recognisers spell them, whatever the language.
 /// Only spellings that are no word in any language Concat hears: "er" is
 /// German for "he", "eh" is Spanish and a word in Canada, "a" is a word.
-const HESITATIONS: [&str; 22] = [
+const HESITATIONS: [&str; 33] = [
     "um", "umm", "ummm", "uh", "uhh", "uhhh", "uhm", "uhmm", "erm", "ehm", "ähm", "äh", "öhm",
-    "euh", "hm", "hmm", "hmmm", "mm", "mmm", "mhm", "ээ", "эм",
+    "euh", "hm", "hmm", "hmmm", "mm", "mmm", "mhm", "ээ", "эм", "эээ", "ээээ", "э-э", "э-э-э",
+    "эмм", "эммм", "ммм", "м-м", "м-м-м", "хм", "хмм",
 ];
 
 /// Phrases said from habit, by language.
-const PHRASES: [(&str, &[&str]); 6] = [
+const PHRASES: [(&str, &[&str]); 7] = [
     (
         "en",
         &[
@@ -63,6 +64,21 @@ const PHRASES: [(&str, &[&str]); 6] = [
     ("de", &["sozusagen", "halt", "quasi", "irgendwie"]),
     ("pt", &["tipo", "né", "quer dizer"]),
     ("it", &["cioè", "praticamente", "diciamo"]),
+    (
+        "ru",
+        &[
+            "как бы",
+            "в общем",
+            "это самое",
+            "так сказать",
+            "короче говоря",
+            "короче",
+            "типа",
+            "значит",
+            "ну",
+            "вот",
+        ],
+    ),
 ];
 
 /// A sound no word was written for is a filler between these lengths:
@@ -126,7 +142,9 @@ pub fn find(said: &Said, sound: &Sound, language: Option<&str>) -> Vec<Filler> {
             None => at += 1,
         }
     }
-    let language = language.filter(|l| !l.is_empty()).unwrap_or("en");
+    let language = language
+        .filter(|language| !language.is_empty())
+        .unwrap_or_else(|| guessed(&plain));
     let phrases = PHRASES
         .iter()
         .find(|(code, _)| *code == language)
@@ -166,10 +184,53 @@ pub fn find(said: &Said, sound: &Sound, language: Option<&str>) -> Vec<Filler> {
     found
 }
 
+/// The language of words nobody named one for, by the letters only one of
+/// those with [`PHRASES`] is written in: Russian, told from its neighbours by
+/// theirs, or English.
+fn guessed(words: &[String]) -> &'static str {
+    let count = |letters: std::ops::RangeInclusive<char>| {
+        let all = words.iter().flat_map(|word| word.chars());
+        all.filter(|c| letters.contains(c)).count()
+    };
+    let others = words
+        .iter()
+        .any(|word| word.contains(['і', 'ї', 'є', 'ґ', 'ў', 'ј', 'љ', 'њ', 'ћ', 'ђ']));
+    if !others && count('а'..='я') > count('a'..='z') {
+        "ru"
+    } else {
+        "en"
+    }
+}
+
 /// Words that are said twice on purpose.
 fn doubled(word: &str) -> bool {
     [
-        "very", "really", "no", "yes", "so", "ha", "bye", "now", "many", "much", "had", "that",
+        "very",
+        "really",
+        "no",
+        "yes",
+        "so",
+        "ha",
+        "bye",
+        "now",
+        "many",
+        "much",
+        "had",
+        "that",
+        "да",
+        "нет",
+        "очень",
+        "чуть",
+        "еле",
+        "так",
+        "вот",
+        "давай",
+        "много",
+        "быстро",
+        "ха",
+        "пока",
+        "едва",
+        "ну",
     ]
     .contains(&word)
 }
@@ -260,7 +321,7 @@ mod tests {
 
     fn found(text: &str) -> Vec<(Kind, String)> {
         let (said, sound) = said(text);
-        find(&said, &sound, Some("en"))
+        find(&said, &sound, None)
             .into_iter()
             .map(|filler| {
                 let words: Vec<&str> = said.words[filler.words]
@@ -297,6 +358,22 @@ mod tests {
                 (Kind::Hesitation, "um".into())
             ]
         );
+    }
+
+    /// Russian, the language told by the letters when nobody said.
+    #[test]
+    fn russian_is_heard_too() {
+        assert_eq!(
+            found("Я, короче, пошёл в в магазин, э-э, за хлебом"),
+            vec![
+                (Kind::Phrase, "короче,".into()),
+                (Kind::Repeat, "в".into()),
+                (Kind::Hesitation, "э-э,".into()),
+            ]
+        );
+        assert_eq!(found("Так будет короче и очень очень быстро"), vec![]);
+        // Ukrainian "значить" and the rest are not Russian's.
+        assert_eq!(found("Це, вот, її книга"), vec![]);
     }
 
     #[test]

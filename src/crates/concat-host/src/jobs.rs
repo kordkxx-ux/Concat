@@ -15,6 +15,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use concat_core::Halt;
 pub use concat_sched as sched;
 
 /// The process's one scheduler, opened the first time a job is handed to
@@ -58,6 +59,9 @@ pub fn scheduler() -> &'static concat_sched::Scheduler {
 /// probe of a large import, is a second or two.
 const SHORT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How often a job waiting for its turn looks whether the slot is free.
+const TURN: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// The slot: at most one running job, identified by its own cancel flag.
 pub struct SingleFlight {
     slot: Mutex<Option<Arc<AtomicBool>>>,
@@ -81,22 +85,41 @@ impl SingleFlight {
     ///
     /// `what` is the user-facing job name ("export", "transcription", ...).
     pub fn begin(self: &Arc<Self>, what: &str) -> Result<Job, String> {
+        self.claim(what)?
+            .ok_or_else(|| format!("a {what} is already running - wait for it or cancel it first"))
+    }
+
+    /// [`SingleFlight::begin`], waiting for the job in the slot to end
+    /// rather than being refused: for work that needs what that job makes.
+    /// Raising `stop` ends the wait.
+    pub fn begin_in_turn(self: &Arc<Self>, what: &str, stop: &AtomicBool) -> Result<Job, Halt> {
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return Err(Halt::Cancelled);
+            }
+            if let Some(job) = self.claim(what)? {
+                return Ok(job);
+            }
+            std::thread::sleep(TURN);
+        }
+    }
+
+    /// The slot for a new job, or `None` while another has it.
+    fn claim(self: &Arc<Self>, what: &str) -> Result<Option<Job>, String> {
         let mut slot = self
             .slot
             .lock()
             .map_err(|_| format!("{what} state poisoned"))?;
         if slot.is_some() {
-            return Err(format!(
-                "a {what} is already running - wait for it or cancel it first"
-            ));
+            return Ok(None);
         }
         let cancel = Arc::new(AtomicBool::new(false));
         *slot = Some(Arc::clone(&cancel));
-        Ok(Job {
+        Ok(Some(Job {
             owner: Arc::clone(self),
             cancel,
             _awake: crate::awake::Awake::hold(),
-        })
+        }))
     }
 
     /// Whether a job currently holds the slot.
@@ -303,6 +326,26 @@ mod tests {
         drop(job);
         assert!(!flight.is_busy());
         assert!(flight.begin("export").is_ok(), "slot frees on drop");
+    }
+
+    #[test]
+    fn a_job_in_turn_waits_for_the_slot_until_it_is_stopped() {
+        let flight = Arc::new(SingleFlight::new());
+        let stop = AtomicBool::new(false);
+        let first = flight.begin("measurement").expect("begin");
+        std::thread::scope(|scope| {
+            let second = scope.spawn(|| flight.begin_in_turn("measurement", &stop).map(drop));
+            std::thread::sleep(TURN * 2);
+            assert!(!second.is_finished(), "waits while the first runs");
+            drop(first);
+            assert_eq!(second.join().expect("joins"), Ok(()));
+        });
+
+        let held = flight.begin("measurement").expect("begin again");
+        stop.store(true, Ordering::Relaxed);
+        let stopped = flight.begin_in_turn("measurement", &stop).map(drop);
+        assert_eq!(stopped, Err(Halt::Cancelled));
+        assert!(!held.cancelled(), "the job waited for is left alone");
     }
 
     #[test]

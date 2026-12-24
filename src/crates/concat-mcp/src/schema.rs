@@ -74,7 +74,7 @@ impl Schemas {
         let inlined = inline(def, &self.defs, &mut vec![name.to_owned()], &mut kept);
         // A type that nests itself would need its definitions carried; none
         // a tool builds around does, and `finish` is for whole schemas.
-        Some(inlined)
+        Some(plain(inlined))
     }
 
     /// Every edit command's alternative.
@@ -124,7 +124,30 @@ impl Schemas {
             }
             schema["$defs"] = Value::Object(defs);
         }
-        schema
+        plain(schema)
+    }
+}
+
+/// `schema` without what says nothing to a caller and is repeated on nearly
+/// every field: the Rust width of a number (`"format": "uint32"`, its range
+/// stands beside it) and `"default": null`, which being left out of
+/// `required` says already. A twentieth of the whole tool list was these.
+fn plain(schema: Value) -> Value {
+    match schema {
+        Value::Object(object) => Value::Object(
+            object
+                .into_iter()
+                // A field may be called either name; its schema is an object.
+                .filter(|(key, value)| match key.as_str() {
+                    "format" => !value.is_string(),
+                    "default" => !value.is_null(),
+                    _ => true,
+                })
+                .map(|(key, value)| (key, plain(value)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(plain).collect()),
+        other => other,
     }
 }
 
@@ -466,7 +489,10 @@ mod tests {
         // these is worth a look before it ships. 2026-11-24: 190 KB, for the
         // cover, stickers, bounds, new-lane and caption-lane commands; a
         // caption-restyle tool was left to edit_apply rather than carry a
-        // second copy of the title style.
+        // second copy of the title style. 2026-12-24: 200 KB, for following
+        // a thing in a clip and what goes along with it: 6 KB in all, two
+        // tools and two of the bridge's actions, said as shortly as they
+        // can be and still be used.
         let toolbox = crate::tools::Toolbox::new();
         let sizes: Vec<(String, usize)> = toolbox
             .list()
@@ -474,7 +500,7 @@ mod tests {
             .map(|tool| (tool["name"].to_string(), tool.to_string().len()))
             .collect();
         let total: usize = sizes.iter().map(|(_, size)| size).sum();
-        assert!(total < 190_000, "{total}: {sizes:?}");
+        assert!(total < 200_000, "{total}: {sizes:?}");
         for (name, size) in &sizes {
             assert!(*size < 72_000, "{name}: {size}");
         }

@@ -1044,11 +1044,11 @@ impl Default for TextStyle {
     }
 }
 
-fn hex(color: m::Color) -> String {
+pub(crate) fn hex(color: m::Color) -> String {
     concat_export::rgba::to_hex([color.r, color.g, color.b, color.a])
 }
 
-fn colour(text: &str) -> Result<m::Color, String> {
+pub(crate) fn colour(text: &str) -> Result<m::Color, String> {
     let [r, g, b, a] =
         concat_export::rgba::parse_hex(text).ok_or_else(|| format!("{text:?} is no colour"))?;
     Ok(m::Color { r, g, b, a })

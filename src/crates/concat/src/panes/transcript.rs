@@ -20,8 +20,8 @@ use concat_core::Halt;
 use concat_doc::commands::{Command, Cue, made};
 use concat_doc::model::{CaptionLook, ItemId, Model, SequenceId};
 use concat_doc::{Document, Tick, TickDur};
-use concat_footage::edits::{Plan, seconds, window};
-use concat_footage::fillers::{self, Kind};
+use concat_footage::edits::{Plan, seconds};
+use concat_footage::fillers::Kind;
 use concat_footage::moments::{self, Lengths, Moment};
 use concat_footage::pauses::Pauses;
 use concat_footage::people::People;
@@ -808,7 +808,7 @@ impl TranscriptPane {
                     let known = sound.map(|sound| {
                         let said =
                             Said::known(&dirs, file, source.1, &heard_by, language.as_deref());
-                        known(sound, said, language.as_deref())
+                        Known::new(sound, said, language.as_deref())
                     });
                     tell(
                         epoch,
@@ -840,7 +840,7 @@ impl TranscriptPane {
             .into_iter()
             .filter_map(|(source, windows)| {
                 let known = self.facts.get(&source)?;
-                let left = left(known, &windows);
+                let left = known.left(&windows);
                 let path = self.paths.get(&source)?.clone();
                 (left > 0.0).then(|| (source, path, Arc::clone(&known.sound), windows, left))
             })
@@ -914,7 +914,7 @@ impl TranscriptPane {
                         &mut listener,
                         &cancel,
                     )?;
-                    let known = known((*sound).clone(), Some(said), language.as_deref());
+                    let known = Known::new((*sound).clone(), Some(said), language.as_deref());
                     tell(
                         epoch,
                         TranscriptMsg::Found(Box::new(Found {
@@ -1012,38 +1012,13 @@ impl TranscriptPane {
                 Piece::Pause(span) => quiet.push(*span),
             }
         }
-        let mut plan = transcript::strike(doc, &self.facts, &words);
-        if !quiet.is_empty()
-            && let Some(sequence) = doc_view::showing(doc)
-        {
-            let touched = |id: &ItemId| {
-                doc.items.get(*id).is_some_and(|item| {
-                    let end = item.start + item.len;
-                    quiet
-                        .iter()
-                        .any(|(from, to)| *from < end && *to > item.start)
-                })
-            };
-            plan.clips.extend(
-                transcript::clips(doc, sequence)
-                    .into_iter()
-                    .map(|(id, _)| id)
-                    .filter(touched),
-            );
-            plan.clips.sort();
-            plan.clips.dedup();
-            plan.spans.extend(quiet);
-            plan.spans.sort();
-            let mut joined: Vec<(Tick, Tick)> = Vec::new();
-            for (from, to) in plan.spans.drain(..) {
-                match joined.last_mut() {
-                    Some(last) if from <= last.1 => last.1 = last.1.max(to),
-                    _ => joined.push((from, to)),
-                }
+        let plan = transcript::strike(doc, &self.facts, &words);
+        match doc_view::showing(doc) {
+            Some(sequence) if !quiet.is_empty() => {
+                plan.with(transcript::quiet(doc, sequence, &quiet))
             }
-            plan.spans = joined;
+            _ => plan,
         }
-        plan
     }
 
     /// What is selected, in order.
@@ -1143,7 +1118,7 @@ impl TranscriptPane {
                 || self
                     .facts
                     .get(source)
-                    .is_some_and(|known| left(known, windows) <= 0.0)
+                    .is_some_and(|known| known.left(windows) <= 0.0)
         });
         if everything {
             Stage::Heard
@@ -1249,40 +1224,12 @@ fn apart(
     concat_speech::apart::transcribe(&program, dirs, request, report)
 }
 
-/// Everything known of a file, from its sound and its words.
-fn known(sound: Sound, said: Option<Said>, language: Option<&str>) -> Known {
-    let fillers = said
-        .as_ref()
-        .map(|said| fillers::find(said, &sound, language))
-        .unwrap_or_default();
-    Known {
-        sound: Arc::new(sound),
-        said: said.map(Arc::new),
-        fillers: fillers.into(),
-    }
-}
-
 /// The files heard on the timeline, each with the stretches of it that
 /// are.
 fn files(doc: &Model) -> BTreeMap<Source, Vec<(f64, f64)>> {
-    let mut out: BTreeMap<Source, Vec<(f64, f64)>> = BTreeMap::new();
-    let Some(sequence) = doc_view::showing(doc) else {
-        return out;
-    };
-    for (clip, source) in transcript::clips(doc, sequence) {
-        if let Some(window) = doc.items.get(clip).and_then(|item| window(item)) {
-            out.entry(source).or_default().push(window);
-        }
-    }
-    out
-}
-
-/// The seconds of `windows` nobody listened to yet.
-fn left(known: &Known, windows: &[(f64, f64)]) -> f64 {
-    match &known.said {
-        Some(said) => said.left(windows, &known.sound),
-        None => Said::default().left(windows, &known.sound),
-    }
+    doc_view::showing(doc)
+        .map(|sequence| transcript::files(doc, sequence))
+        .unwrap_or_default()
 }
 
 /// The transcriber chosen, as the Captions page chooses it.

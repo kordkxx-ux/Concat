@@ -17,7 +17,7 @@ use concat_doc::model::{ItemId, LaneId, MediaId, Model, SequenceId, Take};
 use concat_doc::{Tick, TickDur};
 
 use crate::edits::{Cuts, Plan, cut_of, plan, window};
-use crate::fillers::{Filler, Kind};
+use crate::fillers::{self, Filler, Kind};
 use crate::pauses::Pauses;
 use crate::sound::Sound;
 use crate::words::Said;
@@ -31,6 +31,31 @@ pub struct Known {
     pub said: Option<Arc<Said>>,
     /// The fillers among that.
     pub fillers: Arc<[Filler]>,
+}
+
+impl Known {
+    /// Everything known of a file, from its sound and its words.
+    /// `language` is what it was said in, where somebody said.
+    pub fn new(sound: Sound, said: Option<Said>, language: Option<&str>) -> Known {
+        let fillers = said
+            .as_ref()
+            .map(|said| fillers::find(said, &sound, language))
+            .unwrap_or_default();
+        Known {
+            sound: Arc::new(sound),
+            said: said.map(Arc::new),
+            fillers: fillers.into(),
+        }
+    }
+
+    /// The seconds of `windows` somebody speaks in and nobody listened to
+    /// yet.
+    pub fn left(&self, windows: &[(f64, f64)]) -> f64 {
+        match &self.said {
+            Some(said) => said.left(windows, &self.sound),
+            None => Said::default().left(windows, &self.sound),
+        }
+    }
 }
 
 /// A file's sound stream: what facts are known of.
@@ -116,6 +141,17 @@ pub fn clips(model: &Model, sequence: SequenceId) -> Vec<(ItemId, Source)> {
         .into_iter()
         .map(|(_, id, source)| (id, source))
         .collect()
+}
+
+/// The files heard on a sequence, each with the stretches of it that are.
+pub fn files(model: &Model, sequence: SequenceId) -> BTreeMap<Source, Vec<(f64, f64)>> {
+    let mut out: BTreeMap<Source, Vec<(f64, f64)>> = BTreeMap::new();
+    for (clip, source) in clips(model, sequence) {
+        if let Some(window) = model.items.get(clip).and_then(|item| window(item)) {
+            out.entry(source).or_default().push(window);
+        }
+    }
+    out
 }
 
 /// What is said on a sequence, line by line.
@@ -260,6 +296,24 @@ pub fn pauses(model: &Model, sequence: SequenceId, facts: &Facts, settings: &Pau
         })
         .collect();
     plan(model, &cuts)
+}
+
+/// The cut that takes stretches of the timeline out of a sequence's
+/// talking: pauses picked one by one.
+pub fn quiet(model: &Model, sequence: SequenceId, spans: &[(Tick, Tick)]) -> Plan {
+    let touched = |id: &ItemId| {
+        model.items.get(*id).is_some_and(|item| {
+            let end = item.start + item.len;
+            spans
+                .iter()
+                .any(|(from, to)| *from < end && *to > item.start)
+        })
+    };
+    let clips = clips(model, sequence).into_iter().map(|(id, _)| id);
+    Plan::default().with(Plan {
+        clips: clips.filter(touched).collect(),
+        spans: spans.to_vec(),
+    })
 }
 
 /// The fillers of the kinds `wanted` on a sequence.

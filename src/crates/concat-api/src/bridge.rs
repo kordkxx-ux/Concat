@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use concat_doc::commands::{self, Command as Doc, ItemPatch};
 use concat_doc::model::{self as dm, ItemId, Model};
@@ -31,6 +31,7 @@ use crate::beats::tick;
 use crate::heads::{BUMP, bumped, footage};
 use crate::message::{BridgeReport, BridgeResult, BumpAsk};
 use crate::mixtape::Mixtape;
+use crate::track::{AttachAsk, EffectAsk};
 use crate::wire::{self, Command as Wire, KeyEase, KeyProperty};
 use crate::{Api, ApiError};
 
@@ -542,6 +543,26 @@ pub enum Action {
         /// The clip.
         clip: String,
     },
+    /// Makes a title, a sticker, a picture or a video go along with what
+    /// `clips.track` followed in the clip under it: by keys on its place,
+    /// size and turn, in place of those there.
+    Attach {
+        /// The clip that goes along.
+        clip: String,
+        /// With what, and how.
+        #[serde(flatten)]
+        ask: AttachAsk,
+    },
+    /// Puts an effect on a clip that works only where what `clips.track`
+    /// followed in it is: blurs a face, makes a sign glow. The place is a
+    /// mask of the clip's with keys on it.
+    AttachEffect {
+        /// The clip it was followed in.
+        clip: String,
+        /// Which effect, and how it follows.
+        #[serde(flatten)]
+        ask: EffectAsk,
+    },
     /// A transition over the cut into a clip.
     AddTransition {
         /// The clip the cut goes into.
@@ -731,6 +752,8 @@ struct Looked {
 /// The edit as it goes: the document so far and the commands that made it.
 pub(crate) struct Run<'a> {
     pub(crate) dirs: &'a AppDirs,
+    /// The project's folder.
+    pub(crate) project: PathBuf,
     pub(crate) document: Document<Model>,
     commands: Vec<Doc>,
 }
@@ -744,9 +767,10 @@ pub(crate) struct Made {
 }
 
 impl<'a> Run<'a> {
-    pub(crate) fn new(dirs: &'a AppDirs, document: Document<Model>) -> Run<'a> {
+    pub(crate) fn new(dirs: &'a AppDirs, project: PathBuf, document: Document<Model>) -> Run<'a> {
         Run {
             dirs,
+            project,
             document,
             commands: Vec::new(),
         }
@@ -1730,6 +1754,14 @@ impl<'a> Run<'a> {
                 })?;
                 none
             }
+            Action::Attach { clip, ask } => {
+                let (id, _) = self.item(clip)?;
+                Ok((Vec::new(), self.attach(id, ask)?))
+            }
+            Action::AttachEffect { clip, ask } => {
+                let (id, _) = self.item(clip)?;
+                Ok((Vec::new(), self.attach_effect(id, ask)?))
+            }
             Action::AddTransition {
                 clip,
                 transition,
@@ -1876,7 +1908,7 @@ impl<'a> Run<'a> {
 /// The motion blur, which goes after whatever moves the picture.
 pub(crate) const BLUR: &str = "overflow.live-blur";
 /// Where a new effect goes: last, but before the motion blur.
-fn end_of(effects: &[dm::Effect]) -> usize {
+pub(crate) fn end_of(effects: &[dm::Effect]) -> usize {
     match effects.last() {
         Some(last) if last.package == BLUR => effects.len() - 1,
         _ => effects.len(),
@@ -2027,6 +2059,7 @@ pub(crate) fn check(
 /// command, none when nothing did, and how each went.
 pub(crate) fn ran(
     dirs: &AppDirs,
+    project: PathBuf,
     document: &Document<Model>,
     actions: &[Value],
 ) -> Result<(Option<Doc>, Vec<BridgeResult>), ApiError> {
@@ -2035,7 +2068,7 @@ pub(crate) fn ran(
             "give between 1 and {MOST} actions"
         )));
     }
-    let mut run = Run::new(dirs, document.clone());
+    let mut run = Run::new(dirs, project, document.clone());
     let mut out = Vec::new();
     for given in actions {
         let name = given["do"].as_str().unwrap_or_default().to_owned();
@@ -2074,8 +2107,10 @@ impl Api {
         dry_run: bool,
     ) -> Result<BridgeReport, ApiError> {
         let dirs = self.dirs.clone();
-        let document = Document::clone(&self.session(path)?.document());
-        let (command, out) = ran(&dirs, &document, actions)?;
+        let session = self.session(path)?;
+        let project = PathBuf::from(session.path());
+        let document = Document::clone(&session.document());
+        let (command, out) = ran(&dirs, project, &document, actions)?;
         let mut changed = false;
         if !dry_run && let Some(command) = command {
             self.apply_doc(path, command)?;

@@ -38,6 +38,10 @@
 //! tracking corners from frame to frame, cached beside the masks, and the
 //! correction worked out from it live. Plain arithmetic, no model.
 //!
+//! One thing in the picture is followed by [`follow`]: where a patch of
+//! it went, how much larger it got and how far it turned, and whether it
+//! can still be seen. The same arithmetic as the stabilizer's, on a patch.
+//!
 //! A mask is whatever shape its model answers in - square for the object
 //! model, the picture's own aspect for the person model - and every
 //! position in one is a fraction of the source picture: `(0, 0)` its
@@ -54,6 +58,7 @@ pub mod compact;
 pub mod enhance;
 #[cfg(feature = "infer")]
 pub mod faces;
+pub mod follow;
 pub mod int8;
 pub mod mask;
 pub mod models;

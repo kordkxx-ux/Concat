@@ -103,10 +103,11 @@ pub fn look_for_heads(document: &Document<Model>, clip_id: &str) -> Result<Looki
 /// one undo step, and how each went.
 pub fn run(
     dirs: &AppDirs,
+    project: &Path,
     document: &Document<Model>,
     actions: &[Value],
 ) -> Result<(Option<Command>, Vec<BridgeResult>), ApiError> {
-    crate::bridge::ran(dirs, document, actions)
+    crate::bridge::ran(dirs, project.to_owned(), document, actions)
 }
 
 /// See [`crate::Request::ProjectCheck`].
