@@ -118,6 +118,7 @@ impl Book {
             | Event::SpeechFailed { error, .. }
             | Event::SmoothFailed { error, .. }
             | Event::CutoutFailed { error, .. }
+            | Event::StabilizeFailed { error, .. }
             | Event::VoiceFailed { error, .. }
             | Event::DuckFailed { error, .. }
             | Event::SoundsFailed { error, .. }
@@ -139,6 +140,7 @@ impl Book {
             }
             Event::CaptionsDone { .. }
             | Event::CutoutDone { .. }
+            | Event::StabilizeDone { .. }
             | Event::VoiceDone { .. }
             | Event::DuckDone { .. }
             | Event::SoundsListed { .. }

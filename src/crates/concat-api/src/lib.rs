@@ -48,6 +48,9 @@ pub mod rpc;
 #[cfg(test)]
 mod sound_tests;
 mod sounds;
+mod steady;
+#[cfg(test)]
+mod steady_tests;
 pub mod summary;
 mod voice;
 pub mod wire;
@@ -79,8 +82,8 @@ pub use message::{
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, LookTool,
     ModelInfo, ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response,
-    SettingsView, ShapeCard, SoundInfo, SoundsInfo, Started, Suggestion, VersionInfo, VoiceItem,
-    Written,
+    SettingsView, ShapeCard, SoundInfo, SoundsInfo, Started, SteadyClip, SteadyInfo, Suggestion,
+    VersionInfo, VoiceItem, Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -643,8 +646,13 @@ impl Api {
                 self.cancel_cutouts(&job)?;
                 Ok(Reply::Done(Done {}))
             }
+            Request::StabilizePrepare { path, retry } => {
+                Ok(Reply::Started(self.prepare_steadies(&path, retry)?))
+            }
+            Request::StabilizeStatus { path } => Ok(Reply::Steadies(self.steadies(&path)?)),
             Request::VoicePrepare { path } => Ok(Reply::Started(self.prepare_voices(&path)?)),
-            Request::VoiceCancel { job }
+            Request::StabilizeCancel { job }
+            | Request::VoiceCancel { job }
             | Request::SoundsCancel { job }
             | Request::DuckCancel { job } => {
                 self.stop(&job)?;
@@ -1215,9 +1223,9 @@ impl Api {
             ));
         }
         // Whichever phase it is in: the analysis ahead of the render, or
-        // the render itself.
+        // the render itself. The shake is measured under the export's own
+        // flag, so a clip being measured for the preview goes on.
         self.cutouts.cancel();
-        self.stabilizers.cancel();
         self.exporter.cancel();
         Ok(())
     }
@@ -2400,14 +2408,18 @@ impl ExportJob {
             if slot.cancelled() {
                 return Err(Halt::Cancelled);
             }
-            self.stabilizers.analyse(request, &mut |fraction| {
-                (self.events)(Event::StabilizeProgress {
-                    job: self.name.clone(),
-                    path: self.path.clone(),
-                    media_id: media_id.clone(),
-                    fraction,
-                });
-            })?;
+            // After a measurement for the preview still running, which may
+            // be of the same clip.
+            let flag = slot.cancel_flag();
+            self.stabilizers
+                .analyse_in_turn(request, flag, &mut |fraction| {
+                    (self.events)(Event::StabilizeProgress {
+                        job: self.name.clone(),
+                        path: self.path.clone(),
+                        media_id: media_id.clone(),
+                        fraction,
+                    });
+                })?;
         }
         Ok(())
     }

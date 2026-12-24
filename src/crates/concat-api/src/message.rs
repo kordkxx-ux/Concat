@@ -444,6 +444,33 @@ pub enum Request {
         /// The job [`Started`] named.
         job: String,
     },
+    /// Measures the shake `setClipStabilize` is to take out, as a job, so
+    /// the preview shows the clips steadied and not only the export; draw
+    /// it again once done. [`Event::StabilizeProgress`] as it goes, ending
+    /// in [`Event::StabilizeDone`] or [`Event::StabilizeFailed`]. Busy while
+    /// something is being measured: ask again after, if
+    /// [`Request::StabilizeStatus`] has a clip not measured.
+    #[serde(rename = "stabilize.prepare")]
+    StabilizePrepare {
+        /// The project folder.
+        path: String,
+        /// Measures a file the app died measuring too, which is otherwise
+        /// left alone: for when the person asks, not an app by itself.
+        #[serde(default)]
+        retry: bool,
+    },
+    /// Stops that job; what it measured is kept.
+    #[serde(rename = "stabilize.cancel")]
+    StabilizeCancel {
+        /// The job [`Started`] named.
+        job: String,
+    },
+    /// How the showing timeline's stabilized clips stand.
+    #[serde(rename = "stabilize.status")]
+    StabilizeStatus {
+        /// The project folder.
+        path: String,
+    },
     /// Sets apart the voices the showing timeline's clips ask for and do
     /// not have yet, as a job: `setClipVoice` says what a clip asks for -
     /// its vocals apart from the music, or its speech from the noise, each
@@ -1139,6 +1166,8 @@ pub enum Reply {
     Done(Done),
     /// [`Request::ModelsList`].
     Models(ModelsInfo),
+    /// [`Request::StabilizeStatus`].
+    Steadies(SteadyInfo),
     /// [`Request::SoundsList`].
     Sounds(SoundsInfo),
     /// [`Request::ShapesList`].
@@ -1159,6 +1188,44 @@ pub enum Reply {
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
     CaptionsEdited(Box<CaptionsEdited>),
+}
+
+/// How the stabilized clips stand: [`Request::StabilizeStatus`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteadyInfo {
+    /// Whether something is being measured now, for
+    /// `stabilize.prepare` or for an export.
+    pub measuring: bool,
+    /// Every stabilized clip of the timeline, lane by lane.
+    pub clips: Vec<SteadyClip>,
+}
+
+/// One clip of [`SteadyInfo`].
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteadyClip {
+    /// The clip.
+    pub clip_id: String,
+    /// Whether all it shows is measured. While it is not,
+    /// `stabilize.prepare` has work to do.
+    pub measured: bool,
+    /// Whether it is left unmeasured because the app died measuring its
+    /// file; `stabilize.prepare` with `retry` tries again.
+    pub skipped: bool,
+    /// The zoom it is drawn at to hide its edges, 1 for none. Absent until
+    /// measured, and for footage too short to have moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f64>,
+    /// The zoom that would steady all of it. More than `zoom` where its
+    /// `maxZoom` held it back: some of the shake is then left in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub needed: Option<f64>,
+    /// How shaky it is as shot, as a share of the frame's height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shake: Option<f64>,
 }
 
 /// The sounds on offer: [`Request::SoundsList`]'s reply.
@@ -1989,7 +2056,8 @@ pub enum Event {
         /// How far along, `0..=1`.
         fraction: f32,
     },
-    /// A stabilized clip's media is being measured ahead of an export.
+    /// A stabilized clip's media is being measured, for
+    /// `stabilize.prepare` or ahead of an export.
     #[serde(rename = "stabilize.progress")]
     StabilizeProgress {
         /// The job.
@@ -1998,8 +2066,31 @@ pub enum Event {
         path: String,
         /// The media being measured.
         media_id: String,
-        /// How far along, `0..=1`.
+        /// How far along, `0..=1`: all of it for `stabilize.prepare`, this
+        /// media's for an export.
         fraction: f32,
+    },
+    /// The shake of every stabilized clip is measured. The job is over.
+    #[serde(rename = "stabilize.done")]
+    StabilizeDone {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// The media left alone because the app died measuring them last
+        /// time; `retry` measures them all the same.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        skipped: Vec<String>,
+    },
+    /// The shake could not be measured. The job is over.
+    #[serde(rename = "stabilize.failed")]
+    StabilizeFailed {
+        /// The job.
+        job: String,
+        /// The project folder.
+        path: String,
+        /// Why.
+        error: ApiError,
     },
     /// The export moved on.
     #[serde(rename = "export.progress")]
@@ -2520,6 +2611,8 @@ impl Event {
             | Event::DuckDone { job, .. }
             | Event::DuckFailed { job, .. }
             | Event::StabilizeProgress { job, .. }
+            | Event::StabilizeDone { job, .. }
+            | Event::StabilizeFailed { job, .. }
             | Event::HeadsProgress { job, .. }
             | Event::HeadsDone { job, .. }
             | Event::HeadsFailed { job, .. }

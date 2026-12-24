@@ -346,7 +346,7 @@ pub fn catalogue() -> Vec<Tool> {
         command(
             "clip_stabilize",
             "Stabilize a clip",
-            "Takes the camera's shake out of a video clip, or with `stabilize: null` stops. `smoothness` 0-1 (low keeps pans and removes jitter, high leaves only the slowest moves), `maxZoom` (at least 1) is how far the picture may be enlarged to hide the moving edges, `tripod: true` locks the frame entirely. The shake is measured when the clip is previewed or exported.",
+            "Takes the camera's shake out of a video clip, or with `stabilize: null` stops. `smoothness` 0-1 (low keeps pans and removes jitter, high leaves only the slowest moves), `maxZoom` (at least 1) is how far the picture may be enlarged to hide the moving edges, `tripod: true` locks the frame entirely. `stabilize_prepare` then measures the shake, so a preview shows the clip steadied; an export measures it first by itself.",
             "setClipStabilize",
         ),
         command(
@@ -483,6 +483,28 @@ pub fn catalogue() -> Vec<Tool> {
             "beats.find",
             Raw,
         ),
+        method(
+            "stabilize_prepare",
+            "Measure stabilized clips' shake",
+            "Measures the shake of every clip `clip_stabilize` was used on, as a job: returns a `job` id; follow it with `export_status`. Until then a clip shows as shot; an export does this first by itself. New settings need no new measurement, a longer clip does.",
+            "stabilize.prepare",
+            Raw,
+        ),
+        method(
+            "stabilize_cancel",
+            "Stop measuring shake",
+            "Stops a `stabilize_prepare` job; what was measured is kept.",
+            "stabilize.cancel",
+            Raw,
+        ),
+        method(
+            "stabilize_status",
+            "See how stabilized clips stand",
+            "Every stabilized clip: whether it is `measured`, the `zoom` it is drawn at, the zoom `needed` to steady all of it (more than `zoom` where `maxZoom` held it back) and its `shake` as shot.",
+            "stabilize.status",
+            Raw,
+        )
+        .reading(),
         method(
             "voice_prepare",
             "Set voices apart",
@@ -1277,6 +1299,12 @@ mod tests {
                 "beats_find",
                 json!({ "path": "/tmp/Cut", "clipId": "c1", "watch": true }),
             ),
+            (
+                "stabilize_prepare",
+                json!({ "path": "/tmp/Cut", "retry": true }),
+            ),
+            ("stabilize_cancel", json!({ "job": "j1" })),
+            ("stabilize_status", json!({ "path": "/tmp/Cut" })),
             ("voice_prepare", json!({ "path": "/tmp/Cut" })),
             ("voice_cancel", json!({ "job": "j1" })),
             ("sounds_list", json!({})),

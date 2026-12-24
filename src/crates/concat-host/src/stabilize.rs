@@ -20,19 +20,26 @@
 //! One job at a time through a [`SingleFlight`], like the cutout's, and
 //! guarded by a [`Tripwire`] so footage the app died measuring is not
 //! measured again by itself on the next open.
+//!
+//! [`Stabilizers::clips`] says how each stabilized clip stands: whether it
+//! is measured, and how far its picture is zoomed to hide its edges.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use concat_core::Halt;
 use concat_core::time::Rational;
-use concat_doc::model::Model;
-use concat_export::ClipKind;
+use concat_doc::model::{ItemId, Model};
+use concat_export::{ClipKind, ExportClip};
 use concat_media::{DecodeOptions, Decoder, FrameSource};
 use concat_vision::stabilize::track::{Gray, Measured, Tracker};
 use concat_vision::stabilize::{ANALYSIS_SIDE, FrameMotion, Motion, Similarity, Step, motion_dir};
 
-use crate::jobs::{SingleFlight, Tripwire};
+use crate::jobs::{Job, SingleFlight, Tripwire};
+
+/// What the slot's job is called where a second is refused.
+const ANALYSIS: &str = "stabilization analysis";
 
 /// What one analysis covers: one media file, the stretches of it clips
 /// show.
@@ -54,6 +61,55 @@ pub struct StabilizeRequest {
 /// pace, more for a clip sped up.
 fn margin(speed: f64) -> f64 {
     (1.5 * speed.max(1.0)).min(10.0)
+}
+
+/// The stretch of source, in seconds, `clip` needs measured, margins
+/// included.
+fn stretch(clip: &ExportClip) -> (f64, f64) {
+    let speed = clip.speed.max(0.0625);
+    let pad = margin(speed);
+    (
+        (clip.source_start - pad).max(0.0),
+        clip.source_start + clip.duration * speed + pad,
+    )
+}
+
+/// Counts the analyses that ended: a preview planned before the last one
+/// does not know of its measurement.
+static MADE: AtomicU64 = AtomicU64::new(0);
+
+/// See [`MADE`].
+pub(crate) fn made() -> u64 {
+    MADE.load(Ordering::Acquire)
+}
+
+/// How one stabilized clip stands.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SteadyClip {
+    /// The clip.
+    pub item: ItemId,
+    /// The file it shows.
+    pub media_path: String,
+    /// How it is steadied, once all it shows is measured; `None` before,
+    /// and for footage too short to have a movement.
+    pub steadied: Option<Steadied>,
+    /// Whether all it shows is measured.
+    pub measured: bool,
+    /// Whether the app died measuring its file last time; see
+    /// [`Stabilizers::tripped`]. Only meaningful while nothing is measured.
+    pub tripped: bool,
+}
+
+/// What a clip's correction comes to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Steadied {
+    /// The zoom its picture is drawn at to hide the edges, `>= 1`.
+    pub zoom: f64,
+    /// The zoom that would steady every frame in full; more than `zoom`
+    /// where the clip's own limit held it back.
+    pub needed: f64,
+    /// How shaky it is as shot, as a share of the frame's height.
+    pub shake: f64,
 }
 
 /// The analysis service: the one-job slot.
@@ -88,37 +144,96 @@ impl Stabilizers {
 
     /// What the active timeline's stabilized clips need measured: one
     /// request per media, covering every stretch its stabilized clips
-    /// show, paired with the media's id. The window asks after every
+    /// show, paired with the media's id in the document. The window asks after every
     /// change and the API before an export; both get the same list.
     pub fn requests(project: &Model, project_dir: &Path) -> Vec<(String, StabilizeRequest)> {
-        let mut wanted: Vec<(String, StabilizeRequest)> = Vec::new();
+        let mut wanted: Vec<StabilizeRequest> = Vec::new();
         let Some(sequence) = project.view.showing else {
-            return wanted;
+            return Vec::new();
         };
         for clip in concat_export::flatten::clips(project, sequence, None) {
             if clip.stabilize.is_none() || clip.kind != ClipKind::Video {
                 continue;
             }
-            let speed = clip.speed.max(0.0625);
-            let pad = margin(speed);
-            let range = (
-                (clip.source_start - pad).max(0.0),
-                clip.source_start + clip.duration * speed + pad,
-            );
-            match wanted.iter_mut().find(|(path, _)| *path == clip.path) {
-                Some((_, request)) => request.ranges.push(range),
-                None => wanted.push((
-                    clip.path.clone(),
-                    StabilizeRequest {
-                        project: project_dir.to_path_buf(),
-                        media_path: clip.path.clone(),
-                        media_size: clip.media_width.zip(clip.media_height),
-                        ranges: vec![range],
-                    },
-                )),
+            match wanted
+                .iter_mut()
+                .find(|request| request.media_path == clip.path)
+            {
+                Some(request) => request.ranges.push(stretch(&clip)),
+                None => wanted.push(StabilizeRequest {
+                    project: project_dir.to_path_buf(),
+                    media_path: clip.path.clone(),
+                    media_size: clip.media_width.zip(clip.media_height),
+                    ranges: vec![stretch(&clip)],
+                }),
             }
         }
         wanted
+            .into_iter()
+            .map(|request| {
+                let media = project
+                    .media
+                    .iter()
+                    .find(|(_, media)| media.path == request.media_path)
+                    .map_or_else(|| request.media_path.clone(), |(id, _)| id.to_string());
+                (media, request)
+            })
+            .collect()
+    }
+
+    /// How each of the active timeline's stabilized clips stands, in the
+    /// timeline's order.
+    pub fn clips(project: &Model, project_dir: &Path) -> Vec<SteadyClip> {
+        let mut standing = Vec::new();
+        let Some(sequence) = project.view.showing else {
+            return standing;
+        };
+        for (lane, _) in project.lanes.index().of(sequence) {
+            for (item, _, _) in project.items.index().on_lane(lane) {
+                if project
+                    .items
+                    .get(item)
+                    .is_none_or(|item| item.picture.stabilize.is_none())
+                {
+                    continue;
+                }
+                // Alone, as the renderer is given it.
+                let alone = concat_export::flatten::clips_of(
+                    project,
+                    sequence,
+                    Some(&[item]),
+                    Some(project_dir),
+                );
+                let Some(clip) = alone
+                    .iter()
+                    .find(|clip| clip.kind == ClipKind::Video && clip.stabilize.is_some())
+                else {
+                    continue;
+                };
+                let request = StabilizeRequest {
+                    project: project_dir.to_path_buf(),
+                    media_path: clip.path.clone(),
+                    media_size: clip.media_width.zip(clip.media_height),
+                    ranges: vec![stretch(clip)],
+                };
+                let measured = Self::outstanding(&request).is_empty();
+                standing.push(SteadyClip {
+                    item,
+                    steadied: measured
+                        .then(|| concat_export::correction_of(clip))
+                        .flatten()
+                        .map(|correction| Steadied {
+                            zoom: correction.zoom,
+                            needed: correction.needed,
+                            shake: correction.shake,
+                        }),
+                    measured,
+                    tripped: Self::tripped(&request),
+                    media_path: request.media_path,
+                });
+            }
+        }
+        standing
     }
 
     /// Where `request`'s movement is kept.
@@ -140,6 +255,12 @@ impl Stabilizers {
         }
     }
 
+    /// Lets `request` be measured again though the app died measuring it:
+    /// for when the person asks for it anew.
+    pub fn untrip(request: &StabilizeRequest) {
+        Tripwire::clear(&Self::dir(request));
+    }
+
     /// Measures what `request` is missing. Blocks for the whole run, so
     /// run it on its own thread; `progress` is told `0..=1` of the source
     /// seconds wanted as it goes. Returns how many frames were measured.
@@ -148,7 +269,42 @@ impl Stabilizers {
         request: &StabilizeRequest,
         progress: &mut dyn FnMut(f32),
     ) -> Result<usize, Halt> {
-        let job = self.gate.begin("stabilization analysis")?;
+        let job = self.gate.begin(ANALYSIS)?;
+        self.run(&job, &AtomicBool::new(false), request, progress)
+    }
+
+    /// [`Stabilizers::analyse`], after the analysis already running where
+    /// there is one, and stopped by `stop` as well: for a job with a stop
+    /// flag of its own, which may want what the other is measuring.
+    pub fn analyse_in_turn(
+        &self,
+        request: &StabilizeRequest,
+        stop: &AtomicBool,
+        progress: &mut dyn FnMut(f32),
+    ) -> Result<usize, Halt> {
+        let job = self.gate.begin_in_turn(ANALYSIS, stop)?;
+        self.run(&job, stop, request, progress)
+    }
+
+    fn run(
+        &self,
+        job: &Job,
+        stop: &AtomicBool,
+        request: &StabilizeRequest,
+        progress: &mut dyn FnMut(f32),
+    ) -> Result<usize, Halt> {
+        let measured = self.measure(job, stop, request, progress);
+        MADE.fetch_add(1, Ordering::Release);
+        measured
+    }
+
+    fn measure(
+        &self,
+        job: &Job,
+        stop: &AtomicBool,
+        request: &StabilizeRequest,
+        progress: &mut dyn FnMut(f32),
+    ) -> Result<usize, Halt> {
         let dir = Self::dir(request);
         let wanted = Self::outstanding(request);
         let total: f64 = wanted.iter().map(|(a, b)| b - a).sum();
@@ -183,7 +339,7 @@ impl Stabilizers {
             let mut reached = from;
             let mut cancelled = false;
             loop {
-                if job.cancelled() {
+                if job.cancelled() || stop.load(Ordering::Relaxed) {
                     cancelled = true;
                     break;
                 }
