@@ -340,7 +340,8 @@ sealed interface ApiEvent {
 
     data class Progress(override val job: String, val frame: Long, val total: Long, val stage: String) : ApiEvent
     data class Analysing(override val job: String, val what: String, val fraction: Double) : ApiEvent
-    data class Done(override val job: String, val output: String, val width: Int, val height: Int) : ApiEvent
+    /** [codec] is the one it was written in, which may not be the one asked for. */
+    data class Done(override val job: String, val output: String, val width: Int, val height: Int, val codec: String = "") : ApiEvent
     data class Failed(override val job: String, val code: String, val message: String) : ApiEvent
 
     companion object {
@@ -356,7 +357,7 @@ sealed interface ApiEvent {
                 "cutout.progress" -> Analysing(job, "cutout", json.optDouble("fraction"))
                 "stabilize.progress" -> Analysing(job, "stabilize", json.optDouble("fraction"))
                 "voice.progress" -> Analysing(job, "voice", json.optDouble("fraction"))
-                "export.done" -> Done(job, json.optString("output"), json.optInt("width"), json.optInt("height"))
+                "export.done" -> Done(job, json.optString("output"), json.optInt("width"), json.optInt("height"), json.optString("codec"))
                 "export.failed" -> {
                     val error = json.optJSONObject("error") ?: JSONObject()
                     Failed(job, error.optString("code", "failed"), error.optString("message"))

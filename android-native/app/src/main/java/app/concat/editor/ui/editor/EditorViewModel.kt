@@ -1443,7 +1443,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     // -- export --
 
-    fun export(choice: ExportChoice) {
+    /** [span] is the stretch to write, in seconds, or all of it; a frame is the one at [at]. */
+    fun export(choice: ExportChoice, span: ClosedFloatingPointRange<Double>?, at: Double) {
         val view = _ui.value.view ?: return
         pause()
         viewModelScope.launch {
@@ -1453,7 +1454,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } catch (error: Exception) {
                 Log.w(TAG, "save before export failed", error)
             }
-            exports.start(path, view.name.ifBlank { "OverFlow" }, view.width, view.height, choice)
+            exports.start(path, view.name.ifBlank { "OverFlow" }, view.width, view.height, choice, span, at)
                 .onFailure { say(it.message ?: t(R.string.phoneEditor_exportNotStarted)) }
         }
     }

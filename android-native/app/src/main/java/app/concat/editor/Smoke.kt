@@ -10,6 +10,8 @@ import app.concat.editor.api.Commands
 import app.concat.editor.api.KeyEase
 import app.concat.editor.api.Reframe
 import app.concat.editor.export.ExportChoice
+import app.concat.editor.export.ExportCodec
+import app.concat.editor.export.ExportKind
 import app.concat.editor.export.ExportQuality
 import app.concat.editor.export.ExportState
 import app.concat.editor.ui.editor.Ramps
@@ -73,6 +75,7 @@ object Smoke {
                 app.exports.start(path, "smoke", 1080, 1920, ExportChoice(720, null, ExportQuality.Smaller)).getOrThrow()
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
                     is ExportState.Done -> {
+                        formats(app, path)
                         nod(app, path, clipId)
                         panels(path)
                         light(app, end)
@@ -84,6 +87,38 @@ object Smoke {
             } catch (error: Exception) {
                 Log.e(TAG, "smoke: the export run failed: ${error.message}", error)
             }
+        }
+    }
+
+    /**
+     * What this device's encoders say they write, and the other files an
+     * export makes: a frame, a GIF, and a video in HEVC with leave to fall
+     * back, asked for all at once so that they wait for each other. A tenth
+     * of a second each, since an emulator draws two frames in five seconds.
+     * Said, never a failure of the run.
+     */
+    private suspend fun formats(app: ConcatApplication, path: String) {
+        try {
+            var codecs = app.exports.codecs(720, 1280, 30)
+            withTimeoutOrNull(20_000) {
+                while (!codecs.ready) {
+                    delay(500)
+                    codecs = app.exports.codecs(720, 1280, 30)
+                }
+            }
+            Log.i(TAG, "smoke: note: codecs: $codecs")
+            app.exports.dismiss()
+            val small = ExportChoice(480, null, ExportQuality.Smaller)
+            for (choice in listOf(small.copy(kind = ExportKind.Frame), small.copy(kind = ExportKind.Gif, gifSide = 320), small.copy(codec = ExportCodec.Hevc))) {
+                app.exports.start(path, "smoke", 1080, 1920, choice, span = 0.2..0.3, at = 0.2).getOrThrow()
+            }
+            val ended = withTimeoutOrNull(90_000) { app.exports.items.first { items -> items.size == 3 && items.all { it.phase.ended } } }
+            for (item in ended ?: app.exports.items.value) Log.i(TAG, "smoke: note: ${item.kind} ended in ${item.phase}, h264 instead: ${item.fellBack}")
+            if (ended == null) app.exports.items.value.filter { !it.phase.ended }.forEach { app.exports.cancel(it.job) }
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the other formats did not work: ${error.message}")
+        } finally {
+            app.exports.lastChoice = ExportChoice(1080, null, ExportQuality.Recommended)
         }
     }
 
@@ -127,7 +162,7 @@ object Smoke {
      * takes the app down with it. The script takes a picture at each line.
      */
     private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "export", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")
