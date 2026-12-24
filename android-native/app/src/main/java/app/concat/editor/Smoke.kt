@@ -74,6 +74,8 @@ object Smoke {
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
                     is ExportState.Done -> {
                         nod(app, path, clipId)
+                        // The clip is black all through: a title says in the pictures that the preview draws.
+                        app.api.apply(path, Commands.addTextClip(0.0, Commands.textStyle("OverFlow", 0.12, "#ffb020")))
                         panels(path)
                         light(app, end)
                         Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
@@ -127,7 +129,7 @@ object Smoke {
      * takes the app down with it. The script takes a picture at each line.
      */
     private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "editor")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "before", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")

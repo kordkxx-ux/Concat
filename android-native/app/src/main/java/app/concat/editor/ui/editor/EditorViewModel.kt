@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
 import androidx.annotation.StringRes
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
@@ -61,7 +62,6 @@ import org.json.JSONObject
 data class EditorUi(
     val view: ProjectView? = null,
     val selected: String? = null,
-    val position: Double = 0.0,
     val playing: Boolean = false,
     /** The preview draws the slower way: the phone's graphics failed under it. */
     val previewSlower: Boolean = false,
@@ -75,6 +75,10 @@ data class EditorUi(
     val cutting: Pair<Boolean, Float>? = null,
     /** What the preview's size is divided by: 1 full, 2 half, 3 a third, 4 a quarter. */
     val quality: Int = 1,
+    /** What of the edit the preview draws, until the project is closed. */
+    val showing: Showing = Showing.Everything,
+    /** A finger holds "before": the preview is without effects for as long. */
+    val before: Boolean = false,
     /** Each title's and shape's block as the engine painted it, for the transform box. */
     val bounds: Map<String, ClipBounds> = emptyMap(),
     /** The Stickers page's cards, once the engine has said them. */
@@ -94,6 +98,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private val api = app.api
     private val _ui = MutableStateFlow(EditorUi())
     val ui: StateFlow<EditorUi> = _ui
+    private val playhead = mutableDoubleStateOf(0.0)
+    /**
+     * The playhead, in seconds. Apart from [ui], since it moves with every
+     * frame that plays: what reads it is drawn again then, and nothing else.
+     * On a screen it is read as close as can be to where it shows; see
+     * [AtPlayhead].
+     */
+    val position: Double get() = playhead.doubleValue
     val exports get() = app.exports
     val models get() = app.models
 
@@ -102,6 +114,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private var pending: Triple<Surface, Int, Int>? = null
     private val edits = Mutex()
     private val seeks = Channel<Double>(Channel.CONFLATED)
+    private val showings = Channel<Showing>(Channel.CONFLATED)
     @Volatile private var scrubbedAt = 0L
     private var closed = false
     /**
@@ -196,6 +209,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         viewModelScope.launch(Dispatchers.IO) {
             for (seconds in seeks) preview?.seek(seconds)
         }
+        // In turn, so a short press never leaves "before" up.
+        viewModelScope.launch(Dispatchers.IO) {
+            for (showing in showings) preview?.setShowing(showing)
+        }
         // The playhead, from the engine's clock while it plays.
         viewModelScope.launch {
             while (true) {
@@ -204,7 +221,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     val (at, playing, slower) = withContext(Dispatchers.IO) {
                         Triple(shown.position(), shown.isPlaying(), shown.slower())
                     }
-                    _ui.update { it.copy(position = at, playing = playing, previewSlower = slower) }
+                    playhead.doubleValue = at
+                    _ui.update { it.copy(playing = playing, previewSlower = slower) }
                 }
                 delay(if (_ui.value.playing) 33 else 250)
             }
@@ -235,7 +253,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** Leaves the blur or the effects out of the preview, until the project is closed. */
     fun show(showing: Showing) {
-        viewModelScope.launch(Dispatchers.IO) { preview?.setShowing(showing) }
+        _ui.update { it.copy(showing = showing) }
+        showings.trySend(showing)
+    }
+
+    /** The picture without its effects while [held], then as it was. */
+    fun showBefore(held: Boolean) {
+        _ui.update { it.copy(before = held) }
+        showings.trySend(if (held) Showing.NoEffects else _ui.value.showing)
     }
 
     fun togglePlay() {
@@ -260,7 +285,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val at = seconds.coerceIn(0.0, duration)
         scrubbedAt = SystemClock.uptimeMillis()
         if (_ui.value.playing) pause()
-        _ui.update { it.copy(position = at) }
+        playhead.doubleValue = at
         seeks.trySend(at)
     }
 
@@ -276,13 +301,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     val view = body()
                     if (view != null) {
                         withContext(Dispatchers.IO) { preview?.refresh() }
-                        _ui.update { ui ->
-                            ui.copy(
-                                view = view,
-                                selected = ui.selected?.takeIf { view.clip(it) != null },
-                                position = ui.position.coerceAtMost(view.duration),
-                            )
-                        }
+                        _ui.update { ui -> ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null }) }
+                        playhead.doubleValue = position.coerceAtMost(view.duration)
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -313,8 +333,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 val view = api.get(path)
                 withContext(Dispatchers.IO) { preview?.refresh() }
                 _ui.update { ui ->
-                    ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null }, position = ui.position.coerceAtMost(view.duration))
+                    ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null })
                 }
+                playhead.doubleValue = position.coerceAtMost(view.duration)
             }
             // A character cut out is seen cut out once its masks are found.
             if (report.optBoolean("changed") && actions.toString().let { "\"cutout\":true" in it || "cutout_in" in it || "\"cutouts\":true" in it }) prepareCutouts()
@@ -394,7 +415,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 }
                 return
             }
-            val at = clip?.start ?: _ui.value.position
+            val at = clip?.start ?: position
             val start = (at - 0.5).coerceAtLeast(0.0)
             change(t(R.string.clipInspector_transition)) {
                 val view = apply(Commands.addTransitionClip(packageId, name, start, duration = 1.0))
@@ -572,7 +593,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val view = _ui.value.view ?: return
         val first = links.firstOrNull()?.optString("id") ?: return
         val clip = selectedClip()
-        val start = clip?.start ?: _ui.value.position.coerceAtMost((view.duration - 0.5).coerceAtLeast(0.0))
+        val start = clip?.start ?: position.coerceAtMost((view.duration - 0.5).coerceAtLeast(0.0))
         val length = clip?.duration ?: (view.duration - start).coerceIn(0.5, 3.0)
         change(name) {
             val made = apply(Commands.addLayerClip(first, name, start, length))
@@ -684,7 +705,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             if (rest.size != clip.videoEffects.size) apply(Commands.setChain(clip.id, "videoEffects", rest))
             val view = _ui.value.view
             val file = File(getApplication<Application>().cacheDir, "match.png")
-            val at = _ui.value.position.takeIf { it >= clip.start && it < clip.end } ?: (clip.start + clip.duration / 2)
+            val at = position.takeIf { it >= clip.start && it < clip.end } ?: (clip.start + clip.duration / 2)
             val high = 240
             val wide = (high * (view?.width ?: 9) / (view?.height ?: 16).coerceAtLeast(1)).coerceAtLeast(16)
             api.previewFrameTo(path, at, file.absolutePath, wide, high)
@@ -753,7 +774,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val lanes = view.clips.filter(isPicture).groupBy { it.trackId }
         val lane = chosen?.trackId ?: lanes.maxByOrNull { (_, clips) -> clips.sumOf { it.duration } }?.key ?: return emptyList()
         if (everywhere) return lanes[lane].orEmpty()
-        val at = _ui.value.position
+        val at = position
         return lanes[lane].orEmpty().filter { at >= it.start && at < it.end }.take(1)
     }
 
@@ -809,7 +830,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun split() {
         val clip = selectedClip() ?: return
-        change(t(R.string.phoneEditor_split)) { apply(Commands.splitClips(listOf(clip.id), _ui.value.position)) }
+        change(t(R.string.phoneEditor_split)) { apply(Commands.splitClips(listOf(clip.id), position)) }
     }
 
     fun delete() {
@@ -861,7 +882,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun freeze() {
         val clip = selectedClip() ?: return
-        val at = _ui.value.position
+        val at = position
         val edge = 1.0 / (_ui.value.view?.fps ?: 30.0)
         if (at <= clip.start + edge || at >= clip.end - edge) return say(t(R.string.phoneEditor_moveInsideToFreeze))
         change(t(R.string.timelinePane_freeze)) {
@@ -1130,7 +1151,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * rest are the clip's own numbers, for all of its length.
      */
     private fun placing(clip: Clip, values: Map<Placed, Double>): List<JSONObject> {
-        val at = clip.shareAt(_ui.value.position)
+        val at = clip.shareAt(position)
         val near = reach(clip)
         val commands = mutableListOf<JSONObject>()
         val still = linkedMapOf<String, Double>()
@@ -1171,7 +1192,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun setAnchor(clipId: String, x: Double, y: Double) {
         val view = _ui.value.view ?: return
         val clip = view.clip(clipId) ?: return
-        val from = Placement.of(clip, _ui.value.position)
+        val from = Placement.of(clip, position)
         val fitted = fittedSize(view, clip, view.width.toFloat(), view.height.toFloat())
         val to = from.anchoredAt(x, y, fitted.width.toDouble(), fitted.height.toDouble(), view.width.toDouble(), view.height.toDouble())
         val commands = mutableListOf(Commands.setAnchor(clip.id, to.anchorX, to.anchorY))
@@ -1199,7 +1220,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun toggleKeyframe() {
         val clip = selectedClip() ?: return
         if (clip.duration <= 0) return
-        val at = clip.shareAt(_ui.value.position)
+        val at = clip.shareAt(position)
         if (clip.keyedAt(at, reach(clip))) {
             send(t(R.string.phoneEditor_keyframe), clip.tracks.flatMap { (property, keys) -> keys.filter { kotlin.math.abs(it.at - at) <= reach(clip) }.flatMap { off(clip, property, it, at) } })
         } else {
@@ -1212,7 +1233,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** One number's keyframe at the playhead put on or taken off. */
     fun toggleKey(what: Placed) {
         val clip = selectedClip() ?: return
-        val at = clip.shareAt(_ui.value.position)
+        val at = clip.shareAt(position)
         val held = clip.tracks[what.id].orEmpty().firstOrNull { kotlin.math.abs(it.at - at) <= reach(clip) }
         send(
             t(R.string.phoneEditor_keyframe),
@@ -1232,7 +1253,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** The playhead to the selected clip's next keyframe, or the one before. */
     fun seekKey(forward: Boolean) {
         val clip = selectedClip() ?: return
-        val at = clip.shareAt(_ui.value.position)
+        val at = clip.shareAt(position)
         val all = clip.tracks.values.flatten().map { it.at }.distinct().sorted()
         val next = if (forward) all.firstOrNull { it > at + reach(clip) } else all.lastOrNull { it < at - reach(clip) }
         // The clip's last instant belongs to the next clip: a hair inside it.
@@ -1276,7 +1297,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 shown.seek(start)
                 shown.play()
             }
-            _ui.update { it.copy(position = start, playing = true) }
+            playhead.doubleValue = start
+            _ui.update { it.copy(playing = true) }
             while (true) {
                 delay(16)
                 val (at, playing) = withContext(Dispatchers.IO) { shown.position() to shown.isPlaying() }
@@ -1291,7 +1313,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** The keyframe [setEase] changes for one number: the one at the playhead or after it, never the first. */
     fun easedKey(clip: Clip, property: String): ClipKey? {
-        val at = clip.shareAt(_ui.value.position)
+        val at = clip.shareAt(position)
         return clip.tracks[property].orEmpty().drop(1).firstOrNull { it.at >= at - reach(clip) }
     }
 
@@ -1319,7 +1341,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** The clip under the playhead on [trackId], selected: the Edit tool. */
     fun selectAtPlayhead(trackId: String?) {
         val view = _ui.value.view ?: return
-        val at = _ui.value.position
+        val at = position
         val clip = view.clips.firstOrNull { (trackId == null || it.trackId == trackId) && at >= it.start && at < it.end }
             ?: view.clips.filter { trackId == null || it.trackId == trackId }.minByOrNull { kotlin.math.abs(it.start - at) }
         select(clip?.id)
@@ -1342,7 +1364,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } else if (existing != null) {
                 apply(Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight))))
             } else {
-                val view = apply(Commands.addTextClip(_ui.value.position, Commands.textStyle(content, fontSize, color, fontWeight = fontWeight)))
+                val view = apply(Commands.addTextClip(position, Commands.textStyle(content, fontSize, color, fontWeight = fontWeight)))
                 view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
                 view
             }
@@ -1353,7 +1375,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** The frame under the playhead as the cover. */
     fun setCoverFrame() {
-        val at = _ui.value.position
+        val at = position
         change(t(R.string.phoneCover_title)) { apply(Commands.setCover(time = at)) }
     }
 
@@ -1374,7 +1396,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** A sticker from the Stickers page at the playhead, over the picture, and selected. */
     fun addSticker(card: ShapeCard, name: String) {
         change(t(R.string.phoneEditor_sticker)) {
-            val view = apply(Commands.addShapeClip(_ui.value.position, card.style, name))
+            val view = apply(Commands.addShapeClip(position, card.style, name))
             view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
             view
         }
@@ -1398,7 +1420,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     if (id != null) ids += id
                 }
                 if (ids.isEmpty()) return@bring view
-                val start = if (audio) _ui.value.position else view?.pictureEnd ?: 0.0
+                val start = if (audio) position else view?.pictureEnd ?: 0.0
                 apply(Commands.addClipsInSequence(ids, start))
             }
         }
@@ -1419,7 +1441,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                         ?: continue
                     val lane = apply(Commands.addTrack(bottom = false))
                     val trackId = lane.createdId ?: lane.tracks.last().id
-                    view = apply(Commands.addClip(id, trackId, _ui.value.position, ripple = false))
+                    view = apply(Commands.addClip(id, trackId, position, ripple = false))
                     view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
                 }
                 view
