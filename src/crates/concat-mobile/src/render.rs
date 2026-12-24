@@ -633,9 +633,11 @@ mod target {
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
 struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> };
+// The corners are worked out rather than looked up: Android 11's emulator
+// (OpenGL ES) draws nothing from an array indexed by the vertex, and the
+// preview stayed black there. The compositor's own passes do the same.
 @vertex fn vs(@builtin(vertex_index) index: u32) -> Out {
-    var corners = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
-    let at = corners[index];
+    let at = vec2<f32>(f32(i32(index & 1u) * 4 - 1), f32(i32(index >> 1u) * 4 - 1));
     var out: Out;
     out.position = vec4(at, 0.0, 1.0);
     out.uv = vec2((at.x + 1.0) * 0.5, 1.0 - (at.y + 1.0) * 0.5);
