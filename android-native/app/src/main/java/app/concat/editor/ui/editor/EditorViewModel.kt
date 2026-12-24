@@ -117,6 +117,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private val showings = Channel<Showing>(Channel.CONFLATED)
     @Volatile private var scrubbedAt = 0L
     private var closed = false
+    var mode = MODE
     /**
      * The app out of sight, from ON_STOP to ON_START: an edit that lands
      * then - one already on its way when the app went - is written as it
@@ -144,7 +145,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 made.setQuality(share)
                 made.setCopies(AppSettings.copies)
                 _ui.update { it.copy(quality = share) }
-                pending?.let { (surface, width, height) -> made.attachSurface(surface, width, height, MODE) }
+                pending?.let { (surface, width, height) -> made.attachSurface(surface, width, height, mode) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -233,7 +234,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun surfaceChanged(surface: Surface, width: Int, height: Int) {
         pending = Triple(surface, width, height)
-        preview?.attachSurface(surface, width, height, MODE)
+        preview?.attachSurface(surface, width, height, mode)
     }
 
     fun surfaceDestroyed() {

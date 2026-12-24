@@ -216,6 +216,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "catalogue",
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
     )
+    if (startTool == "trycpu") model.mode = "cpu"
     val ui by model.ui.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(Menu.Root) }
@@ -418,7 +419,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     var settled by remember { mutableStateOf(pixels) }
                     if (!resizing) settled = pixels
                     Box(Modifier.size(w, h).background(Color.Black)) {
-                        PreviewSurface(model, settled, Modifier.fillMaxSize())
+                        PreviewSurface(model, if (startTool == "tryfree") IntSize.Zero else settled, Modifier.fillMaxSize())
                         if (ui.previewSlower) SlowerPreviewNote(Modifier.align(Alignment.BottomCenter))
                         AtPlayhead(model) { at ->
                             PreviewOverlay(
