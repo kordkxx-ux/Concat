@@ -41,6 +41,7 @@
 //! placed against the footage stays on its frames. Removing clips with
 //! ripple closes up only the lanes it took clips from.
 
+mod arrange;
 mod captions;
 mod clips;
 pub mod consolidation;
@@ -63,8 +64,9 @@ use crate::document::{ChangeSet, Commit, Document, Draft, Origin, Rejected};
 use crate::id::{AnyId, MintError, RawId, TypedId, Writer};
 use crate::model::{
     Background, BeatMarks, CaptionLook, Color, ColorRange, Cover, Crop, CutIn, Cutout, Ease,
-    Effect, Frame, Item, ItemId, LaneId, Mask, MaskId, Media, MediaId, Model, Motion, SequenceId,
-    ShapeStyle, Speed, SpeedPoint, Stabilize, Stroke, TimedWord, Title, Violation, VoiceMix,
+    Effect, Frame, Item, ItemId, LaneId, MarkerId, Mask, MaskId, Media, MediaId, Model, Motion,
+    SequenceId, ShapeStyle, Speed, SpeedPoint, Stabilize, Stroke, TimedWord, Title, Violation,
+    VoiceMix,
 };
 use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
@@ -702,6 +704,39 @@ pub enum Command {
         /// The clips.
         items: Vec<ItemId>,
     },
+    /// `slipClip`: a clip kept where it is and as long as it is, showing an
+    /// earlier or a later part of its file. Its keys and its speed curve
+    /// stay where they are on the timeline; captions heard in it go with
+    /// what is said. Stops at the ends of the file.
+    SlipClip {
+        /// The clip.
+        item: ItemId,
+        /// How far on in the file it begins; back is below zero.
+        by: TickDur,
+    },
+    /// `copyClips`: clips copied whole to `at`, the earliest there and the
+    /// rest as far from it as they are, each on its own lane or the first
+    /// above that is free. A copy has no transition in and no tie. Answers
+    /// with the earliest's copy.
+    CopyClips {
+        /// The clips.
+        items: Vec<ItemId>,
+        /// Where the earliest goes; below zero is zero.
+        at: Tick,
+    },
+    /// `copyLook`: a clip's look given to others, with its keys, each at
+    /// its share of the clip: effects, masks, colour, strength, blend and
+    /// animation, a title's style and a shape's, and between sounds the
+    /// filters, level and fades. What a clip is cut from, its words, its
+    /// pace, its cutout and its stabilizing stay its own.
+    CopyLook {
+        /// The clip it is taken from.
+        from: ItemId,
+        /// The clips given it.
+        items: Vec<ItemId>,
+        /// Where the picture sits, its size, turn and crop as well.
+        placement: bool,
+    },
     /// `replaceClipMedia`: a clip pointed at another file, added to the
     /// bin when it is not there. With `enhanced` the file is the clip's
     /// Enhance and the clip keeps its own as the original.
@@ -893,6 +928,35 @@ pub enum Command {
         value: bool,
     },
 
+    // ----- Markers -----
+    /// `addMarker`: a marked place on the timeline showing. One already
+    /// there, within [`HAIR`], is left. Answers with the marker.
+    AddMarker {
+        /// Where; below zero is zero.
+        at: Tick,
+        /// What it says.
+        name: String,
+        /// Its colour; none for the window's own.
+        color: Option<Color>,
+    },
+    /// `setMarker`: a marker moved, renamed or given another colour. A
+    /// field left `None` is left alone.
+    SetMarker {
+        /// The marker.
+        marker: MarkerId,
+        /// Where; below zero is zero.
+        at: Option<Tick>,
+        /// What it says.
+        name: Option<String>,
+        /// Its colour; an inner `None` is the window's own.
+        color: Option<Option<Color>>,
+    },
+    /// `removeMarkers`: markers taken off.
+    RemoveMarkers {
+        /// The markers.
+        markers: Vec<MarkerId>,
+    },
+
     // ----- Timelines -----
     /// `addTimeline`: a sequence of four lanes, "Timeline N" after the
     /// highest in use, in the frame of the one showing, shown in a tab
@@ -1036,6 +1100,12 @@ impl Command {
             Command::TrimClip { .. } => "Trim clip",
             Command::SplitClips { .. } => "Split clip",
             Command::DuplicateClips { .. } => "Duplicate",
+            Command::SlipClip { .. } => "Slip clip",
+            Command::CopyClips { .. } => "Paste clips",
+            Command::CopyLook { .. } => "Paste look",
+            Command::AddMarker { .. } => "Add marker",
+            Command::SetMarker { .. } => "Edit marker",
+            Command::RemoveMarkers { .. } => "Remove markers",
             Command::ReplaceClipMedia { .. } => "Replace file",
             Command::SetClipEnhanced { .. } => "Enhance",
             Command::FreezeFrame { .. } => "Freeze frame",
@@ -1408,6 +1478,21 @@ impl Ed<'_> {
             } => self.trim(*item, *edge, *delta, *ripple),
             C::SplitClips { items, at } => self.split_clips(items, *at),
             C::DuplicateClips { items } => self.duplicate(items),
+            C::SlipClip { item, by } => self.slip(*item, *by),
+            C::CopyClips { items, at } => self.copy_clips(items, *at),
+            C::CopyLook {
+                from,
+                items,
+                placement,
+            } => self.copy_look(*from, items, *placement),
+            C::AddMarker { at, name, color } => self.add_marker(*at, name, *color),
+            C::SetMarker {
+                marker,
+                at,
+                name,
+                color,
+            } => self.set_marker(*marker, *at, name.as_deref(), *color),
+            C::RemoveMarkers { markers } => self.remove_markers(markers),
             C::ReplaceClipMedia {
                 item,
                 file,

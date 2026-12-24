@@ -2081,6 +2081,40 @@ pub enum Command {
     DuplicateClips {
         clip_ids: Vec<String>,
     },
+    SlipClip {
+        clip_id: String,
+        /// Seconds of the file.
+        by: f64,
+    },
+    CopyClips {
+        clip_ids: Vec<String>,
+        time: f64,
+    },
+    CopyLook {
+        from_id: String,
+        clip_ids: Vec<String>,
+        #[serde(default)]
+        placement: bool,
+    },
+    AddMarker {
+        time: f64,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        color: String,
+    },
+    SetMarker {
+        marker_id: String,
+        #[serde(default)]
+        time: Option<f64>,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    RemoveMarkers {
+        marker_ids: Vec<String>,
+    },
     ReplaceClipMedia {
         clip_id: String,
         item: NewMedia,
@@ -3019,6 +3053,42 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
         W::SplitClips { clip_ids, time } => D::SplitClips {
             items: ids(clip_ids)?,
             at: place(*time, "time")?,
+        },
+        W::SlipClip { clip_id, by } => D::SlipClip {
+            item: id(clip_id)?,
+            by: distance(*by, "by")?,
+        },
+        W::CopyClips { clip_ids, time } => D::CopyClips {
+            items: ids(clip_ids)?,
+            at: floored(time, "time")?,
+        },
+        W::CopyLook {
+            from_id,
+            clip_ids,
+            placement,
+        } => D::CopyLook {
+            from: id(from_id)?,
+            items: ids(clip_ids)?,
+            placement: *placement,
+        },
+        W::AddMarker { time, name, color } => D::AddMarker {
+            at: floored(time, "time")?,
+            name: name.clone(),
+            color: colour_or_none(color)?,
+        },
+        W::SetMarker {
+            marker_id,
+            time,
+            name,
+            color,
+        } => D::SetMarker {
+            marker: id(marker_id)?,
+            at: time.map(|time| floored(time, "time")).transpose()?,
+            name: name.clone(),
+            color: color.as_deref().map(colour_or_none).transpose()?,
+        },
+        W::RemoveMarkers { marker_ids } => D::RemoveMarkers {
+            markers: ids(marker_ids)?,
         },
         W::DuplicateClips { clip_ids } => D::DuplicateClips {
             items: ids(clip_ids)?,
