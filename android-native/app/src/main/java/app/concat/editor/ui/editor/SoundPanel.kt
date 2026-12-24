@@ -270,6 +270,14 @@ private fun VolumePage(editor: EditorViewModel, ui: EditorUi, clip: Clip) {
     val onKey = editor.onVolumeKey(clip)
     // What the finger has the slider at, until the edit says it back or the playhead goes elsewhere.
     var held by remember(clip, if (ui.playing) -1.0 else editor.position) { mutableStateOf<Float?>(null) }
+    // The number first: on a small screen the rest is a scroll away.
+    ValueSlider(
+        stringResource(R.string.phoneCommon_volume), (held ?: heard).coerceIn(0f, 2f), 0f..2f, ::percent,
+        onChange = { held = it }, onDone = { held?.let { editor.setVolume(it.toDouble()) } },
+    )
+    Chips {
+        for (preset in listOf(0f, 0.5f, 1f, 1.5f, 2f)) ChoiceChip(percent(preset), selected = abs(heard - preset) < 1e-3, onClick = { editor.setVolume(preset.toDouble()) })
+    }
     VolumeLine(clip, at) { share -> editor.scrubTo((clip.start + share * clip.duration).coerceAtMost(clip.end - 1e-3)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconAction(ConcatIcons.StepBack, stringResource(R.string.phoneSound_keyBefore), { editor.seekVolumeKey(false) }, enabled = keys.isNotEmpty(), size = 20.dp)
@@ -280,13 +288,6 @@ private fun VolumePage(editor: EditorViewModel, ui: EditorUi, clip: Clip) {
         IconAction(ConcatIcons.StepForward, stringResource(R.string.phoneSound_keyAfter), { editor.seekVolumeKey(true) }, enabled = keys.isNotEmpty(), size = 20.dp)
         Spacer(Modifier.weight(1f))
         if (keys.isNotEmpty()) GhostButton(stringResource(R.string.phoneSound_clearKeys), { editor.clearVolumeKeys(listOf(clip.id)) }, height = 34.dp)
-    }
-    ValueSlider(
-        stringResource(R.string.phoneCommon_volume), (held ?: heard).coerceIn(0f, 2f), 0f..2f, ::percent,
-        onChange = { held = it }, onDone = { held?.let { editor.setVolume(it.toDouble()) } },
-    )
-    Chips {
-        for (preset in listOf(0f, 0.5f, 1f, 1.5f, 2f)) ChoiceChip(percent(preset), selected = abs(heard - preset) < 1e-3, onClick = { editor.setVolume(preset.toDouble()) })
     }
     if (keys.isEmpty()) PanelLabel(stringResource(R.string.phoneSound_keysNote))
     Chips {
@@ -306,9 +307,9 @@ private fun VolumeLine(clip: Clip, at: Double, onSeek: (Double) -> Unit) {
     val seek by rememberUpdatedState(onSeek)
     val keys = clip.volumeKeys
     val top = maxOf(2.0, keys.maxOfOrNull { it.value } ?: 0.0, clip.volume)
-    Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(Radii.md)).background(ConcatColors.well)) {
+    Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(Radii.md)).background(ConcatColors.well)) {
         Canvas(
-            Modifier.fillMaxWidth().height(72.dp)
+            Modifier.fillMaxWidth().height(56.dp)
                 .pointerInput(clip.id) { detectTapGestures { seek((it.x / size.width).toDouble().coerceIn(0.0, 1.0)) } },
         ) {
             val pad = 8.dp.toPx()
