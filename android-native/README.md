@@ -63,9 +63,16 @@ instead of running on the in-memory stand-in.
 
 ## Design
 
-The look follows the design notes (MOBILE_DESIGN.md): the desktop's dark theme with
-the lime accent, and a phone editor's layout: preview on top, timeline
-below, tools along the bottom.
+The look is liquid glass, described in [LIQUID_GLASS.md](../docs/LIQUID_GLASS.md):
+night with three soft lights, controls of glass floating over solid content,
+and a phone editor's layout: preview on top, timeline below and under the
+tools along the bottom.
+
+- `ui/glass/Glass.kt`: the material and its three looks by what the phone can
+  draw. Mark what slides under with `backdropSource`, never put glass inside
+  its own source, and never the video's surface, which cannot be recorded.
+- `ui/glass/Controls.kt`: buttons, sliders, switches, fields, dialogs, sheets
+  and menus under Material's names: import them from here, not from material3.
 
 - `ui/theme/Theme.kt`: the tokens from `src/crates/concat/ui/theme/dark.slint`
   (surfaces, text, accent, status and clip-kind colours), Inter (bundled in

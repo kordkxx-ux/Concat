@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +26,7 @@ import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.LinearProgressIndicator
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -61,7 +61,7 @@ fun ReframePanel(bridge: BridgeViewModel, editor: EditorViewModel, onClose: () -
         if (stage != null) {
             val part = now.part
             PanelLabel(if (part == null) stringResource(stage) else stringResource(stage, (part.first + 1).toString(), part.second.toString()))
-            LinearProgressIndicator(progress = { now.fraction }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            LinearProgressIndicator(progress = { now.fraction }, modifier = Modifier.fillMaxWidth())
             GhostButton(stringResource(R.string.common_cancel), bridge::stop, height = 34.dp)
             return@ToolPanel
         }

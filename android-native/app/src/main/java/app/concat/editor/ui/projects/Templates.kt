@@ -19,15 +19,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,8 +45,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.concat.editor.R
 import app.concat.editor.api.TemplateCard
 import app.concat.editor.concat
+import app.concat.editor.ui.glass.LinearProgressIndicator
+import app.concat.editor.ui.glass.ModalBottomSheet
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
+import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -116,7 +115,6 @@ class TemplatesViewModel(application: Application) : AndroidViewModel(applicatio
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TemplatesSheet(onDismiss: () -> Unit, onOpen: (String) -> Unit, model: TemplatesViewModel = viewModel()) {
     val ui by model.ui.collectAsStateWithLifecycle()
@@ -133,10 +131,10 @@ fun TemplatesSheet(onDismiss: () -> Unit, onOpen: (String) -> Unit, model: Templ
         using?.let { model.use(it, uris, onOpen) }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ConcatColors.launchPanel) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.lg)) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(start = Spacing.lg, end = Spacing.lg, top = Spacing.sm)) {
             Text(stringResource(R.string.mediaPane_templates), style = ConcatType.title, color = ConcatColors.fg)
-            if (ui.making != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Spacing.sm), color = ConcatColors.accent)
+            if (ui.making != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = Spacing.sm))
             ui.message?.let {
                 Text(it, style = ConcatType.body, color = ConcatColors.fgMuted, modifier = Modifier.padding(vertical = Spacing.sm).clickable { model.dismissMessage() })
             }
@@ -176,10 +174,10 @@ fun TemplatesSheet(onDismiss: () -> Unit, onOpen: (String) -> Unit, model: Templ
 @Composable
 private fun TemplateTile(template: TemplateCard, enabled: Boolean, onUse: () -> Unit) {
     val poster = remember(template.poster) { template.poster?.let { BitmapFactory.decodeFile(it)?.asImageBitmap() } }
-    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = enabled, onClick = onUse)) {
+    Column(Modifier.clip(RoundedCornerShape(Radii.lg)).clickable(enabled = enabled, onClick = onUse)) {
         val ratio = if (template.width > 0 && template.height > 0) template.width.toFloat() / template.height else 9f / 16f
-        val frame = Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.5f, 1.8f)).clip(RoundedCornerShape(12.dp))
-            .border(1.dp, ConcatColors.line, RoundedCornerShape(12.dp))
+        val frame = Modifier.fillMaxWidth().aspectRatio(ratio.coerceIn(0.5f, 1.8f)).clip(RoundedCornerShape(Radii.lg))
+            .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.lg))
         if (poster != null) {
             Image(poster, contentDescription = null, modifier = frame, contentScale = ContentScale.Crop)
         } else {

@@ -4,21 +4,21 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
-import androidx.compose.ui.res.stringResource
-import app.concat.editor.R
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,22 +40,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,11 +71,15 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +97,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.ProjectView
@@ -97,8 +105,22 @@ import app.concat.editor.concat
 import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.ConcatIcon
+import app.concat.editor.ui.components.DoneButton
+import app.concat.editor.ui.components.GlassIconButton
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.ToolButton
+import app.concat.editor.ui.glass.AlertDialog
+import app.concat.editor.ui.glass.Backdrop
+import app.concat.editor.ui.glass.DropdownMenu
+import app.concat.editor.ui.glass.GlassTabs
+import app.concat.editor.ui.glass.Glasses
+import app.concat.editor.ui.glass.LocalBackdrop
+import app.concat.editor.ui.glass.OutlinedTextField
+import app.concat.editor.ui.glass.TextButton
+import app.concat.editor.ui.glass.backdropSource
+import app.concat.editor.ui.glass.givesWay
+import app.concat.editor.ui.glass.glass
+import app.concat.editor.ui.glass.rememberBackdrop
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.shortTimecode
 import app.concat.editor.ui.theme.ConcatColors
@@ -327,8 +349,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         if (selected != null && panel == Panel.TextNew) panel = null
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().nightLights().safeDrawingPadding()) {
-        val total = maxHeight
+    // The timeline runs to the screen's very foot, under the glass that floats over it.
+    val backdrop = rememberBackdrop()
+    val foot = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+    BoxWithConstraints(Modifier.fillMaxSize().nightLights().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))) {
+        val total = maxHeight - foot
         val imeVisible = WindowInsets.isImeVisible
         val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * Dimens.PREVIEW_SHARE
         Column(Modifier.fillMaxSize()) {
@@ -416,9 +441,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             )
 
             if (!fullscreen) {
-                // Clipped, so a panel sliding up never draws over the toolbar.
+                // Clipped, so a panel sliding up never draws over the transport.
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                    val room = maxHeight
+                    // A picture's tools come in pages; an open panel takes their row's place.
+                    val paged = selected?.isPicture() == true && panel == null
+                    val dock by animateDpAsState(if (paged) Dimens.toolbar + Dimens.groups else Dimens.toolbar, Motion.sheet(), label = "dock")
+                    val under = foot + if (imeVisible) Dimens.float else Dimens.float * 2 + dock
+                    val room = maxHeight - under
                     if (view != null) {
                         Timeline(
                             view = view,
@@ -445,9 +474,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 panel = Panel.Cover
                             },
                             cover = coverImage,
+                            modifier = Modifier.backdropSource(backdrop),
+                            foot = under,
                         )
                     }
-                    PanelSlot(visible = panel != null, modifier = Modifier.align(Alignment.BottomCenter)) {
+                    PanelSlot(visible = panel != null, backdrop = backdrop, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = Dimens.float).padding(bottom = under).consumeWindowInsets(WindowInsets.safeDrawing)) {
                         Box(Modifier.fillMaxWidth().heightIn(max = room)) {
                             val close = { panel = null }
                             when (shownPanel) {
@@ -511,49 +542,54 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             }
                         }
                     }
-                }
 
-                if (!imeVisible) {
-                    val tools = toolsFor(
-                        selected = selected,
-                        menu = menu,
-                        mainTrackId = mainTrackId,
-                        panel = panel,
-                        group = group,
-                        actions = ToolActions(
-                            openPanel = { panel = if (panel == it) null else it },
-                            setMenu = { menu = it },
-                            deselect = {
+                    if (!imeVisible) {
+                        val tools = toolsFor(
+                            selected = selected,
+                            menu = menu,
+                            mainTrackId = mainTrackId,
+                            panel = panel,
+                            group = group,
+                            actions = ToolActions(
+                                openPanel = { panel = if (panel == it) null else it },
+                                setMenu = { menu = it },
+                                deselect = {
+                                    model.select(null)
+                                    panel = null
+                                },
+                                addMedia = ::addMedia,
+                                addOverlay = { pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                                addAudio = { pickAudio.launch(arrayOf("audio/*")) },
+                                replace = { sound ->
+                                    if (sound) pickReplacementSound.launch(arrayOf("audio/*"))
+                                    else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                },
+                                reversing = ui.reversing,
+                                view = view,
+                                selectMain = { model.selectAtPlayhead(mainTrackId) },
+                                split = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    model.split()
+                                },
+                                library = {
+                                    panel = null
+                                    library = it
+                                },
+                                model = model,
+                            ),
+                        )
+                        Dock(
+                            tools, key = "${selected?.kind}-${selected != null}-$menu-${if (selected?.isPicture() == true) group else null}",
+                            group = group.takeIf { paged },
+                            onBack = {
                                 model.select(null)
                                 panel = null
                             },
-                            addMedia = ::addMedia,
-                            addOverlay = { pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                            addAudio = { pickAudio.launch(arrayOf("audio/*")) },
-                            replace = { sound ->
-                                if (sound) pickReplacementSound.launch(arrayOf("audio/*"))
-                                else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                            },
-                            reversing = ui.reversing,
-                            view = view,
-                            selectMain = { model.selectAtPlayhead(mainTrackId) },
-                            split = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                model.split()
-                            },
-                            library = {
-                                panel = null
-                                library = it
-                            },
-                            model = model,
-                        ),
-                    )
-                    val grouped = selected?.isPicture() == true
-                    if (grouped) GroupRow(group, onBack = {
-                        model.select(null)
-                        panel = null
-                    }) { group = it }
-                    Toolbar(tools, key = "${selected?.kind}-${selected != null}-$menu-${if (grouped) group else null}")
+                            onGroup = { group = it },
+                            backdrop = backdrop,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = Dimens.float).padding(bottom = foot + Dimens.float).height(dock),
+                        )
+                    }
                 }
             }
         }
@@ -561,11 +597,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         // The library lies over everything under the preview, which stays in sight.
         AnimatedVisibility(
             visible = library != null && !fullscreen,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((total - Dimens.topBar - previewHeight).coerceAtLeast(240.dp)),
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((total - Dimens.topBar - previewHeight).coerceAtLeast(240.dp) + foot),
             enter = slideInVertically(Motion.tweenMedium()) { it } + fadeIn(Motion.tweenShort()),
             exit = slideOutVertically(Motion.tweenShort()) { it } + fadeOut(Motion.tweenShort()),
         ) {
-            LibraryScreen(shownLibrary, catalogue, model, beats, onClose = { library = null }, modifier = Modifier.fillMaxSize())
+            LibraryScreen(shownLibrary, catalogue, model, beats, onClose = { library = null }, modifier = Modifier.fillMaxSize(), foot = foot)
         }
 
         // What the editor has to say, for a moment, over the bottom of the preview.
@@ -576,9 +612,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             }
             Box(
                 Modifier.align(Alignment.TopCenter).padding(top = Dimens.topBar + previewHeight - 52.dp).padding(horizontal = Spacing.xl)
-                    .clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.raised).clickable { model.dismissMessage() }
-                    .padding(horizontal = Spacing.lg, vertical = 10.dp),
-            ) { Text(message, style = ConcatType.label, color = ConcatColors.fg, textAlign = TextAlign.Center) }
+                    // Over the video, which no recording holds: the page's lights are painted behind it.
+                    .glass(RoundedCornerShape(Radii.lg), Glasses.thick).clickable { model.dismissMessage() }
+                    .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+            ) { Text(message, style = ConcatType.label.copy(fontSize = 13.sp), color = ConcatColors.fg, textAlign = TextAlign.Center) }
         }
     }
 
@@ -591,15 +628,15 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
 }
 
-/** Where a tool's panel slides up from the toolbar, and back down. */
+/** Where a tool's panel rises from behind the toolbar, and sinks back. */
 @Composable
-private fun PanelSlot(visible: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+private fun PanelSlot(visible: Boolean, backdrop: Backdrop, modifier: Modifier, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = slideInVertically(Motion.tweenMedium()) { it } + fadeIn(Motion.tweenShort()),
-        exit = slideOutVertically(Motion.tweenShort()) { it } + fadeOut(Motion.tweenShort()),
-    ) { content() }
+        enter = slideInVertically(Motion.sheet()) { it / 2 } + scaleIn(Motion.sheet(), 0.92f, TransformOrigin(0.5f, 1f)) + fadeIn(Motion.tweenShort()),
+        exit = slideOutVertically(Motion.tweenShort()) { it / 2 } + scaleOut(Motion.tweenShort(), 0.94f, TransformOrigin(0.5f, 1f)) + fadeOut(Motion.tweenShort()),
+    ) { CompositionLocalProvider(LocalBackdrop provides backdrop) { content() } }
 }
 
 private fun resolutionLabel(view: ProjectView): String = when (minOf(view.width, view.height)) {
@@ -620,27 +657,27 @@ private fun TopBar(
     onExport: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().height(Dimens.topBar).padding(horizontal = Spacing.xs),
+        Modifier.fillMaxWidth().height(Dimens.topBar).padding(horizontal = Dimens.float),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
-        IconAction(ConcatIcons.Close, stringResource(R.string.phoneEditor_saveAndClose), onClose)
-        Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = stringResource(R.string.phoneCommon_rename), onClick = onRename), contentAlignment = Alignment.Center) {
-            Text(name, style = ConcatType.heading, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = Spacing.sm))
-        }
-        if (resolution.isNotEmpty()) {
-            Box(
-                Modifier.height(28.dp).clip(RoundedCornerShape(Radii.sm)).border(1.dp, ConcatColors.lineStrong, RoundedCornerShape(Radii.sm))
-                    .clickable(onClickLabel = stringResource(R.string.phoneEditor_exportSettings), onClick = onExport).padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(resolution, style = ConcatType.badge.copy(fontSize = 11.sp), color = ConcatColors.fg)
+        GlassIconButton(ConcatIcons.Close, stringResource(R.string.phoneEditor_saveAndClose), onClose)
+        // The name and the frame's size share one piece of glass, each with its own tap.
+        Row(Modifier.weight(1f).height(44.dp).glass(CircleShape), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = stringResource(R.string.phoneCommon_rename), onClick = onRename), contentAlignment = Alignment.CenterStart) {
+                Text(name, style = ConcatType.heading, color = ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = Spacing.lg, end = Spacing.sm))
+            }
+            if (resolution.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxHeight().clickable(onClickLabel = stringResource(R.string.phoneEditor_exportSettings), onClick = onExport).padding(start = Spacing.sm, end = Spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(resolution, style = ConcatType.badge.copy(fontSize = 11.sp), color = ConcatColors.fgMuted)
                     ConcatIcon(ConcatIcons.ChevronDown, tint = ConcatColors.fgMuted, size = 14.dp)
                 }
             }
         }
-        Spacer(Modifier.width(Spacing.sm))
-        AccentButton(stringResource(R.string.common_export), onExport, enabled = canExport, height = 32.dp, modifier = Modifier.padding(end = Spacing.xs))
+        AccentButton(stringResource(R.string.common_export), onExport, enabled = canExport, height = 44.dp)
     }
 }
 
@@ -663,21 +700,24 @@ private fun Transport(
     /** Takes the chosen clip away; none while nothing is chosen. */
     onDelete: (() -> Unit)?,
 ) {
+    // A narrow phone has no room for the length beside four buttons.
+    val tight = keyframe != null && LocalConfiguration.current.screenWidthDp < 390
     Row(
-        Modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Spacing.md),
+        Modifier.fillMaxWidth().height(Dimens.transport).padding(horizontal = Dimens.float, vertical = Spacing.xs).glass(CircleShape).padding(start = Spacing.lg, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(color = ConcatColors.fg)) { append(shortTimecode(position)) }
-                withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
+                if (!tight) withStyle(SpanStyle(color = ConcatColors.fgDim)) { append(" / " + shortTimecode(duration)) }
             },
             style = ConcatType.timecode,
             maxLines = 1,
         )
         Box(Modifier.weight(1f).padding(horizontal = 6.dp)) { QualityPicker(quality, onQuality, fullscreen, onFullscreen) }
-        IconAction(if (playing) ConcatIcons.Pause else ConcatIcons.Play, stringResource(if (playing) R.string.previewPane_pause else R.string.previewPane_play), onPlay, enabled = duration > 0, size = 24.dp, box = 44.dp)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        PlayButton(playing, enabled = duration > 0, onPlay)
+        // As wide as its buttons: with the key's there are four, more than half the row would hold.
+        Row(Modifier.padding(start = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             if (keyframe != null) {
                 IconAction(
                     if (keyframe) ConcatIcons.KeyframeFilled else ConcatIcons.Keyframe,
@@ -695,15 +735,27 @@ private fun Transport(
     }
 }
 
+/** The one white thing in the glass: where the thumb goes most. */
+@Composable
+private fun PlayButton(playing: Boolean, enabled: Boolean, onPlay: () -> Unit) {
+    val touches = remember { MutableInteractionSource() }
+    val label = stringResource(if (playing) R.string.previewPane_pause else R.string.previewPane_play)
+    Box(
+        Modifier.size(54.dp, 38.dp).givesWay(touches, 0.9f).clip(CircleShape).background(ConcatColors.fgHot.copy(alpha = if (enabled) 1f else 0.3f))
+            .clickable(touches, ripple(), enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onPlay),
+        contentAlignment = Alignment.Center,
+    ) { ConcatIcon(if (playing) ConcatIcons.Pause else ConcatIcons.Play, tint = ConcatColors.page, size = 20.dp, label = label) }
+}
+
 /** The preview's size, as After Effects names it: a smaller one plays heavy effects smoothly. */
 @Composable
 private fun QualityPicker(quality: Int, onPick: (Int) -> Unit, fullscreen: Boolean, onFullscreen: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(Radii.sm)
+    val shape = CircleShape
     Box {
         Box(
-            Modifier.height(24.dp).clip(shape).border(1.dp, if (quality == 1) ConcatColors.lineStrong else ConcatColors.accent, shape)
-                .clickable(onClickLabel = stringResource(R.string.phonePreview_quality)) { open = true }.padding(horizontal = 7.dp),
+            Modifier.height(26.dp).clip(shape).background(if (quality == 1) ConcatColors.launchField else ConcatColors.accentSoft)
+                .clickable(onClickLabel = stringResource(R.string.phonePreview_quality)) { open = true }.padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -713,7 +765,7 @@ private fun QualityPicker(quality: Int, onPick: (Int) -> Unit, fullscreen: Boole
                 maxLines = 1,
             )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = ConcatColors.raised) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             listOf("Full", "Half", "Third", "Quarter").forEachIndexed { index, name ->
                 DropdownMenuItem(
                     text = { Text(name, style = ConcatType.body, color = if (quality == index + 1) ConcatColors.accent else ConcatColors.fg) },
@@ -734,46 +786,47 @@ private fun QualityPicker(quality: Int, onPick: (Int) -> Unit, fullscreen: Boole
     }
 }
 
-/** The pages of a picture's tools, and the way back to the main menu. */
+/**
+ * The tools, floating over the timeline's foot. A picture's come in pages:
+ * their names are a row of their own in the same glass, with the way back
+ * to the main menu, for as long as [group] is told.
+ */
 @Composable
-private fun GroupRow(group: Group, onBack: () -> Unit, onPick: (Group) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().height(38.dp).background(ConcatColors.launchRaised).padding(horizontal = Spacing.xs),
-        verticalAlignment = Alignment.CenterVertically,
+private fun Dock(tools: List<Tool>, key: String, group: Group?, onBack: () -> Unit, onGroup: (Group) -> Unit, backdrop: Backdrop, modifier: Modifier) {
+    var last by remember { mutableStateOf(Group.Main) }
+    if (group != null) last = group
+    Column(
+        modifier.fillMaxWidth().glass(RoundedCornerShape(Radii.glass), over = backdrop)
+            // Taps between the tools stay in the glass, never reaching the timeline below.
+            .clickable(remember { MutableInteractionSource() }, indication = null) {},
+        verticalArrangement = Arrangement.Bottom,
     ) {
-        IconAction(ConcatIcons.ChevronLeft, stringResource(R.string.phoneCommon_back), onBack, size = 20.dp, box = 36.dp)
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (one in Group.entries) {
-                val on = one == group
-                Box(
-                    Modifier.height(28.dp).clip(CircleShape).background(if (on) ConcatColors.accentSoft else Color.Transparent)
-                        .clickable { onPick(one) }.padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text(stringResource(one.label), style = ConcatType.label, color = if (on) ConcatColors.accent else ConcatColors.fgDim, maxLines = 1) }
+        AnimatedVisibility(group != null, Modifier.weight(1f), enter = fadeIn(Motion.tweenShort()), exit = fadeOut(Motion.tweenShort())) {
+            Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconAction(ConcatIcons.ChevronLeft, stringResource(R.string.phoneCommon_back), onBack, size = 20.dp, box = 36.dp)
+                GlassTabs(Group.entries.map { stringResource(it.label) }, last.ordinal, { onGroup(Group.entries[it]) }, Modifier.weight(1f).clip(CircleShape))
             }
         }
+        Toolbar(tools, key)
     }
 }
 
 @Composable
 private fun Toolbar(tools: List<Tool>, key: String) {
-    Box(Modifier.fillMaxWidth().height(Dimens.toolbar).background(Brush.verticalGradient(listOf(ConcatColors.launchRaised, ConcatColors.launchPanel)))) {
+    Box(Modifier.fillMaxWidth().height(Dimens.toolbar)) {
         // Keyed by what is selected, not by the tools' states, so a tool
         // lighting up does not swap the row (and lose its scroll).
         Crossfade(targetState = key, animationSpec = Motion.tweenShort(), label = "toolbar") { _ ->
             val shown = tools
             Row(
-                Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.sm, vertical = 6.dp),
+                Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(horizontal = Spacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for ((i, tool) in shown.withIndex()) {
                     if (i == 0 && tool.label.isEmpty()) {
                         // The way back: a narrow chevron and a rule after it.
-                        Box(
-                            Modifier.width(40.dp).fillMaxHeight().clip(RoundedCornerShape(Radii.md)).clickable(onClickLabel = stringResource(R.string.phoneCommon_back), onClick = tool.onClick),
-                            contentAlignment = Alignment.Center,
-                        ) { ConcatIcon(tool.icon, size = 22.dp, label = stringResource(R.string.phoneCommon_back)) }
+                        IconAction(tool.icon, stringResource(R.string.phoneCommon_back), tool.onClick, size = 20.dp, box = 36.dp)
                         Box(Modifier.width(1.dp).height(32.dp).background(ConcatColors.lineStrong))
                         Spacer(Modifier.width(Spacing.xs))
                     } else {
@@ -976,11 +1029,7 @@ private fun InlineTextEditor(clip: Clip, frameWidth: Dp, frameHeight: Dp, onDone
                 .offset(x = frameWidth * clip.offsetX.toFloat(), y = frameHeight * clip.offsetY.toFloat())
                 .fillMaxWidth().padding(horizontal = Spacing.lg).focusRequester(focus),
         )
-        Box(
-            Modifier.align(Alignment.TopEnd).padding(Spacing.sm).size(34.dp).clip(CircleShape).background(ConcatColors.accent)
-                .clickable(onClickLabel = stringResource(R.string.phoneCommon_done)) { onDone(content) },
-            contentAlignment = Alignment.Center,
-        ) { ConcatIcon(ConcatIcons.Check, tint = ConcatColors.onAccent, size = 20.dp, label = stringResource(R.string.phoneCommon_done)) }
+        DoneButton({ onDone(content) }, Modifier.align(Alignment.TopEnd).padding(Spacing.sm))
     }
 }
 
@@ -989,7 +1038,6 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onRename: (Stri
     var name by remember { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = ConcatColors.launchRaised,
         title = { Text(stringResource(R.string.phoneProjects_renameProject), style = ConcatType.title) },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
         confirmButton = { TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text(stringResource(R.string.phoneCommon_rename)) } },

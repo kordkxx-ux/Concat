@@ -35,13 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +66,9 @@ import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.ui.Palette
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.Button
+import app.concat.editor.ui.glass.OutlinedButton
+import app.concat.editor.ui.glass.OutlinedTextField
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.timecode
 import kotlinx.coroutines.CancellationException
@@ -236,7 +233,6 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferClip: String?, onDismiss: () -> Unit) {
     val ui by captions.ui.collectAsStateWithLifecycle()

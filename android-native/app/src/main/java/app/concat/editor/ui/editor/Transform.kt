@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +37,7 @@ import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.Slider
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -155,7 +154,6 @@ private fun DialRow(dial: PlaceDial, clip: Clip, at: Double, editor: EditorViewM
                 editor.place(clip.id, mapOf(dial.what to (value / dial.per).toDouble()))
             },
             valueRange = dial.low..dial.high,
-            colors = SliderDefaults.colors(thumbColor = ConcatColors.fgHot, activeTrackColor = ConcatColors.accent, inactiveTrackColor = ConcatColors.fieldActive),
             modifier = Modifier.weight(1f).height(34.dp),
         )
         Text("${value.roundToInt()}${dial.unit}", style = ConcatType.timecode, color = ConcatColors.accent, modifier = Modifier.width(48.dp).padding(start = Spacing.xs), maxLines = 1)
