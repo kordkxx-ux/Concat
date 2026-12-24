@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
+import app.concat.editor.api.Marker
 import app.concat.editor.api.ProjectView
 import app.concat.editor.api.shareAt
 import app.concat.editor.media.MediaCache
@@ -95,7 +96,12 @@ private data class DragPreview(
     /** Display row: -1 above the lanes (a new top lane), `rows` below them. */
     val row: Int,
     val snappedAt: Double?,
+    /** How far the footage has slid under it, in seconds of its file. */
+    val slipped: Double = 0.0,
 )
+
+/** The chosen clips under a finger, moved together. */
+private data class GroupDrag(val shift: GroupShift, val snappedAt: Double?)
 
 /** One lane on screen: which track, where, how tall, and whether it is the main one. */
 private class LaneRow(val trackIndex: Int, val trackId: String, val top: Float, val height: Float, val main: Boolean) {
@@ -125,8 +131,6 @@ private class LaneLayout(val rows: List<LaneRow>, val gap: Float) {
     fun rowOfTrack(trackId: String) = rows.indexOfFirst { it.trackId == trackId }
 }
 
-private const val MIN_LENGTH = 1.0 / 60
-
 /** The main track: the lowest lane with a picture on it, else the lowest lane. */
 fun mainTrackIndex(view: ProjectView): Int {
     val pictures = view.clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image }.map { it.trackId }.toSet()
@@ -146,6 +150,11 @@ private class TimelineGlyphs(
     val volumeOff: VectorPainter,
     val filter: VectorPainter,
     val shapes: VectorPainter,
+    val eye: VectorPainter,
+    val eyeOff: VectorPainter,
+    val fold: VectorPainter,
+    val unfold: VectorPainter,
+    val check: VectorPainter,
 )
 
 /**
@@ -154,7 +163,16 @@ private class TimelineGlyphs(
  * the finger (or nothing). A long press on a clip picks it up to move it,
  * onto another lane or past the top or bottom one for a new lane; the
  * selected clip's handles trim its ends. Moves and trims snap to the
- * playhead and to the other clips' edges, with a tick of haptics.
+ * playhead, to the other clips' edges, to the beats drawn on the songs and
+ * to the person's own marks, with a tick of haptics.
+ *
+ * While several clips are being chosen ([picking]) a tap adds one or lets
+ * it go, and a long press moves them all. While [slipping], a drag on the
+ * selected clip slides its footage under it.
+ *
+ * The lanes' switches (hidden, silent) stand at the left, over the lanes,
+ * until they are folded away; the marks stand in the ruler, where a tap
+ * opens one and a long press moves it.
  *
  * The main track is tiled with filmstrips (`media.filmstrip`), sound with
  * its waveform (`media.peaks`); a cover square and the track's sound switch
@@ -165,7 +183,8 @@ fun Timeline(
     view: ProjectView,
     projectPath: String,
     media: MediaCache,
-    position: Double,
+    /** Read only while drawing and under a finger, so playing redraws the canvas and nothing else. */
+    position: () -> Double,
     selected: String?,
     onScrub: (Double) -> Unit,
     onSelect: (String?) -> Unit,
@@ -179,9 +198,27 @@ fun Timeline(
     cover: ImageBitmap? = null,
     /** How much of the foot floating glass lies over: the lanes keep above it, and scroll under it. */
     foot: Dp = 0.dp,
+    picking: Boolean = false,
+    picked: Set<String> = emptySet(),
+    onPick: (clipId: String) -> Unit = {},
+    onMovePicked: (GroupShift) -> Unit = {},
+    /** The beats heard in each file, by its id. */
+    beats: Map<String, List<Beat>> = emptyMap(),
+    /** A trimmed edge takes the rest of its lane along. */
+    ripple: Boolean = false,
+    slipping: Boolean = false,
+    onSlip: (clipId: String, by: Double) -> Unit = { _, _ -> },
+    heads: Boolean = true,
+    onHeads: (Boolean) -> Unit = {},
+    onShowTrack: (trackId: String, visible: Boolean) -> Unit = { _, _ -> },
+    onMarker: (Marker) -> Unit = {},
+    onMoveMarker: (markerId: String, time: Double) -> Unit = { _, _ -> },
 ) {
     var pxPerSecond by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableStateOf<DragPreview?>(null) }
+    var group by remember { mutableStateOf<GroupDrag?>(null) }
+    /** A mark under a finger: which, and where it would go. */
+    var markerDrag by remember { mutableStateOf<Pair<String, Double>?>(null) }
     var fling by remember { mutableStateOf<Job?>(null) }
     /** Vertical scroll when the lanes overflow; null follows the main track. */
     var scrollY by remember { mutableStateOf<Float?>(null) }
@@ -206,6 +243,20 @@ fun Timeline(
     val transition by rememberUpdatedState(onTransition)
     val muteTrack by rememberUpdatedState(onMuteTrack)
     val openCover by rememberUpdatedState(onCover)
+    val currentPicking by rememberUpdatedState(picking)
+    val currentPicked by rememberUpdatedState(picked)
+    val pick by rememberUpdatedState(onPick)
+    val movePicked by rememberUpdatedState(onMovePicked)
+    val currentRipple by rememberUpdatedState(ripple)
+    val currentSlipping by rememberUpdatedState(slipping)
+    val slip by rememberUpdatedState(onSlip)
+    val currentHeads by rememberUpdatedState(heads)
+    val foldHeads by rememberUpdatedState(onHeads)
+    val showTrack by rememberUpdatedState(onShowTrack)
+    val openMarker by rememberUpdatedState(onMarker)
+    val moveMarker by rememberUpdatedState(onMoveMarker)
+    val lines = remember(view, beats) { BeatLines(view, beats) }
+    val currentLines by rememberUpdatedState(lines)
 
     // The selection fades in; the playhead's knob springs while a finger is down.
     val selection = remember { Animatable(1f) }
@@ -229,6 +280,11 @@ fun Timeline(
         volumeOff = rememberVectorPainter(ConcatIcons.VolumeOff),
         filter = rememberVectorPainter(ConcatIcons.Filter),
         shapes = rememberVectorPainter(ConcatIcons.Shapes),
+        eye = rememberVectorPainter(ConcatIcons.Eye),
+        eyeOff = rememberVectorPainter(ConcatIcons.EyeOff),
+        fold = rememberVectorPainter(ConcatIcons.ChevronLeft),
+        unfold = rememberVectorPainter(ConcatIcons.ChevronRight),
+        check = rememberVectorPainter(ConcatIcons.Check),
     )
 
     Canvas(
@@ -241,28 +297,13 @@ fun Timeline(
                 val handlePx = 16.dp.toPx()
                 val handleWidth = HANDLE.toPx()
 
-                /** The nearest snap point to any of [times] within reach, as (point, which time). */
-                fun snap(times: List<Double>, exclude: String, scale: Float, playhead: Double): Pair<Double, Int>? {
-                    val points = ArrayList<Double>()
-                    points += playhead
-                    points += 0.0
-                    for (clip in currentView.clips) {
-                        if (clip.id == exclude) continue
-                        points += clip.start
-                        points += clip.end
-                    }
-                    var best: Pair<Double, Int>? = null
-                    var bestDistance = snapPx / scale.toDouble()
-                    times.forEachIndexed { which, time ->
-                        for (point in points) {
-                            val distance = abs(point - time)
-                            if (distance < bestDistance) {
-                                bestDistance = distance
-                                best = point to which
-                            }
-                        }
-                    }
-                    return best
+                val apart = LEAST_GAP.toPx().toDouble()
+
+                /** What a drag that starts now can hold on to, but for the clips in [moving]. */
+                fun holds(moving: Set<String>, scale: Float, playhead: Double, own: Boolean = false): List<Double> {
+                    val view = currentView
+                    val drawn = currentLines.at(scale.toDouble(), apart).filterKeys { own || it !in moving }.values.flatten().map { it.time }
+                    return snapPoints(view, playhead, moving, drawn + view.markers.map { it.time })
                 }
 
                 awaitEachGesture {
@@ -272,7 +313,7 @@ fun Timeline(
                     try {
                         val view = currentView
                         val scale = scaleNow()
-                        val playhead = currentPosition
+                        val playhead = currentPosition()
                         val layout = layoutLanes(view, roomNow(), scrollY, this)
                         val centre = size.width / 2f
                         fun timeAt(x: Float) = playhead + (x - centre) / scale
@@ -280,14 +321,16 @@ fun Timeline(
                         val downRowIndex = layout.rowAt(down.position.y)
                         val downRow = layout.rows.getOrNull(downRowIndex)
                         val downTime = timeAt(down.position.x)
-                        val hit = view.clips.firstOrNull {
+                        val head = headAt(view, layout, down.position, currentHeads, this)
+                        val marker = markerAt(view, down.position, ::xOf, this)
+                        val hit = if (head != null || down.position.y < RULER.toPx()) null else view.clips.firstOrNull {
                             it.trackId == downRow?.trackId && downTime >= it.start && downTime < it.end &&
                                 down.position.y >= downRow.top && down.position.y <= downRow.bottom
                         }
 
                         // A handle of the selected clip: trim that end.
                         val chosen = view.clip(currentSelected)
-                        val edge = chosen?.let { clip ->
+                        val edge = chosen?.takeIf { head == null && !currentSlipping }?.let { clip ->
                             val row = layout.rows.getOrNull(layout.rowOfTrack(clip.trackId)) ?: return@let null
                             val inLane = down.position.y >= row.top - 6f && down.position.y <= row.bottom + 6f
                             val left = xOf(clip.start)
@@ -303,7 +346,9 @@ fun Timeline(
                         if (chosen != null && edge != null) {
                             down.consume()
                             val row = layout.rowOfTrack(chosen.trackId)
-                            val (low, high) = trimRange(view, chosen, edge)
+                            val (low, high) = trimRange(view, chosen, edge, currentRipple)
+                            // Its own beats stay where they are while an edge moves over them.
+                            val points = holds(setOf(chosen.id), scale, playhead, own = true)
                             var delta = 0.0
                             var lastSnap: Double? = null
                             var atLimit = false
@@ -318,7 +363,7 @@ fun Timeline(
                                 if (limited && !atLimit) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 atLimit = limited
                                 val moving = if (edge == "start") chosen.start + raw else chosen.end + raw
-                                val snapped = snap(listOf(moving), chosen.id, scale, playhead)
+                                val snapped = snapTo(listOf(moving), points, snapPx / scale.toDouble())
                                 if (snapped != null && snapped.first != lastSnap) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 lastSnap = snapped?.first
                                 delta = snapped?.let { (point, _) -> (point - if (edge == "start") chosen.start else chosen.end).coerceIn(low, high) } ?: raw
@@ -331,6 +376,33 @@ fun Timeline(
                             drag = null
                             if (abs(delta) > 1e-4) trim(chosen.id, edge, delta)
                             return@awaitEachGesture
+                        }
+
+                        // The chosen clip's footage under the finger, the clip itself held still.
+                        if (currentSlipping && chosen != null && hit?.id == chosen.id) {
+                            val range = slipRange(view, chosen)
+                            if (range != null) {
+                                down.consume()
+                                val row = layout.rowOfTrack(chosen.trackId)
+                                var by = 0.0
+                                var atLimit = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    change.consume()
+                                    // Pulled to the right, what came before comes into sight.
+                                    val wanted = -((change.position.x - down.position.x) / scale).toDouble() * chosen.speed
+                                    by = wanted.coerceIn(range.first, range.second)
+                                    val limited = wanted != by
+                                    if (limited && !atLimit) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    atLimit = limited
+                                    drag = DragPreview(chosen.id, chosen.start, chosen.duration, row, null, by)
+                                }
+                                drag = null
+                                if (abs(by) > 1e-3) slip(chosen.id, by)
+                                return@awaitEachGesture
+                            }
                         }
 
                         // Wait to see what this touch is: a tap, a drag, or a press held still.
@@ -359,7 +431,22 @@ fun Timeline(
                         }
 
                         if (outcome == Outcome.Tap) {
-                            val tapped = buttonAt(view, layout, down.position, ::xOf, this)
+                            when (head) {
+                                HeadButton.Fold -> foldHeads(!currentHeads)
+                                is HeadButton.Eye -> showTrack(head.trackId, head.show)
+                                is HeadButton.Sound -> muteTrack(head.trackId, head.mute)
+                                null -> Unit
+                            }
+                            if (head != null) return@awaitEachGesture
+                            if (marker != null) {
+                                openMarker(marker)
+                                return@awaitEachGesture
+                            }
+                            if (currentPicking) {
+                                if (hit != null) pick(hit.id)
+                                return@awaitEachGesture
+                            }
+                            val tapped = buttonAt(view, layout, down.position, ::xOf, currentHeads, this)
                             when (tapped) {
                                 is TimelineButton.Add -> addMedia()
                                 is TimelineButton.Cut -> transition(tapped.nextClipId)
@@ -370,11 +457,68 @@ fun Timeline(
                             return@awaitEachGesture
                         }
 
+                        if (outcome == Outcome.LongPress && marker != null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val points = snapPoints(view, playhead, emptySet(), currentLines.at(scale.toDouble(), apart).values.flatten().map { it.time })
+                            var at = marker.time
+                            var lastSnap: Double? = null
+                            markerDrag = marker.id to at
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                change.consume()
+                                val wanted = max(0.0, marker.time + (change.position.x - down.position.x) / scale)
+                                val snapped = snapTo(listOf(wanted), points, snapPx / scale.toDouble())?.first
+                                if (snapped != null && snapped != lastSnap) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastSnap = snapped
+                                at = snapped ?: wanted
+                                markerDrag = marker.id to at
+                            }
+                            markerDrag = null
+                            if (abs(at - marker.time) > 1e-4) moveMarker(marker.id, at)
+                            return@awaitEachGesture
+                        }
+
+                        if (outcome == Outcome.LongPress && hit != null && currentPicking) {
+                            // Everything chosen, and what is held with it, follows the finger.
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (hit.id !in currentPicked) pick(hit.id)
+                            val ids = currentPicked + hit.id
+                            val points = holds(ids, scale, playhead)
+                            val moved = view.clips.filter { it.id in ids }
+                            val first = moved.minOf { it.start }
+                            val last = moved.maxOf { it.end }
+                            val from = layout.rowOfTrack(hit.trackId)
+                            var shift = GroupShift(0.0, 0)
+                            var lastSnap: Double? = null
+                            group = GroupDrag(shift, null)
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                change.consume()
+                                // Rows go down as lanes go up.
+                                val lanes = from - layout.rowAt(change.position.y).coerceIn(0, layout.rows.lastIndex)
+                                val wanted = groupShift(view, ids, GroupShift(((change.position.x - down.position.x) / scale).toDouble(), lanes))
+                                val edges = listOf(hit.start, hit.end, first, last)
+                                val snapped = snapTo(edges.map { it + wanted.seconds }, points, snapPx / scale.toDouble())
+                                if (snapped != null && snapped.first != lastSnap) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                lastSnap = snapped?.first
+                                shift = if (snapped == null) wanted else groupShift(view, ids, wanted.copy(seconds = snapped.first - edges[snapped.second]))
+                                group = GroupDrag(shift, snapped?.first)
+                            }
+                            group = null
+                            if (shift.lanes != 0 || abs(shift.seconds) > 1e-4) movePicked(shift)
+                            return@awaitEachGesture
+                        }
+
                         if (outcome == Outcome.LongPress && hit != null) {
                             // Picked up: follow the finger, then drop.
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             choose(hit.id)
                             val grab = downTime - hit.start
+                            val points = holds(setOf(hit.id), scale, playhead)
                             var start = hit.start
                             var row = layout.rowOfTrack(hit.trackId)
                             var lastSnap: Double? = null
@@ -385,7 +529,7 @@ fun Timeline(
                                 if (!change.pressed) break
                                 change.consume()
                                 val wanted = max(0.0, timeAt(change.position.x) - grab)
-                                val snapped = snap(listOf(wanted, wanted + hit.duration), hit.id, scale, playhead)
+                                val snapped = snapTo(listOf(wanted, wanted + hit.duration), points, snapPx / scale.toDouble())
                                 if (snapped != null && snapped.first != lastSnap) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 lastSnap = snapped?.first
                                 start = when {
@@ -460,16 +604,19 @@ fun Timeline(
                 }
             },
     ) {
+        val now = position()
         val scale = if (pxPerSecond <= 0f) 64.dp.toPx() else pxPerSecond
         val centre = size.width / 2f
         val layout = layoutLanes(view, (size.height - foot.toPx()).coerceAtLeast(1f), scrollY, this)
-        fun x(seconds: Double) = centre + ((seconds - position) * scale).toFloat()
+        fun x(seconds: Double) = centre + ((seconds - now) * scale).toFloat()
         // Read so a strip or an outline landing draws the timeline again.
         media.version
 
         // The page's lights come through: only the lanes are laid darker.
         val main = layout.main
         val moving = drag
+        val together = group
+        val drawn = lines.at(scale.toDouble(), LEAST_GAP.toPx().toDouble())
 
         clipRect(top = RULER.toPx()) {
             // Lanes, then their clips.
@@ -482,19 +629,47 @@ fun Timeline(
                 )
             }
             for (row in layout.rows) {
+                val track = view.tracks[row.trackIndex]
                 for (clip in view.clips) {
                     if (clip.trackId != row.trackId) continue
-                    val beingMoved = moving?.clipId == clip.id
+                    val beingMoved = moving?.clipId == clip.id || (together != null && clip.id in picked)
                     drawClip(
                         measurer, glyphs, media, projectPath, view, clip, x(clip.start), x(clip.end), row,
-                        alpha = if (beingMoved) 0.3f else 1f,
+                        // What is hidden, or a sound switched off, is still there to work on.
+                        alpha = if (beingMoved || !track.visible || (track.muted && clip.kind == ClipKind.Audio)) 0.3f else 1f,
                     )
+                    if (!beingMoved) drawn[clip.id]?.let { drawBeats(it, row, ::x) }
                     if (!beingMoved && clip.tracks.isNotEmpty()) {
-                        drawKeys(clip, Rect(x(clip.start), row.top, x(clip.end), row.bottom), position, if (clip.id == selected) 1f else 0.55f)
+                        drawKeys(clip, Rect(x(clip.start), row.top, x(clip.end), row.bottom), now, if (clip.id == selected) 1f else 0.55f)
                     }
                 }
             }
-            if (main != null) drawMainExtras(measurer, words, glyphs, media, view, main, selected, cover, ::x)
+            // The bars run faintly through every lane, for the cuts to be laid on.
+            for (beat in drawn.values.flatten()) {
+                val at = x(beat.time)
+                if (beat.bar && at in 0f..size.width) drawLine(ConcatColors.fgHot.copy(alpha = 0.10f), Offset(at, layout.top), Offset(at, layout.bottom), strokeWidth = 1.dp.toPx())
+            }
+            for (marker in view.markers) {
+                val at = x(markerDrag?.takeIf { it.first == marker.id }?.second ?: marker.time)
+                if (at in 0f..size.width) drawLine(markerColour(marker).copy(alpha = 0.45f), Offset(at, RULER.toPx()), Offset(at, size.height), strokeWidth = 1.dp.toPx())
+            }
+            if (main != null) drawMainExtras(measurer, words, glyphs, media, view, main, selected, cover, switch = !heads, cuts = !picking, x = ::x)
+
+            // Those chosen, framed and ticked; under a finger, where they would land.
+            if (picking) {
+                for (clip in view.clips) {
+                    if (clip.id !in picked) continue
+                    val own = layout.rowOfTrack(clip.trackId)
+                    val row = layout.rows.getOrNull(own - (together?.shift?.lanes ?: 0)) ?: continue
+                    val left = x(clip.start + (together?.shift?.seconds ?: 0.0))
+                    val right = left + (clip.duration * scale).toFloat()
+                    if (together != null) drawClip(measurer, glyphs, media, projectPath, view, clip, left, right, row, alpha = 0.92f)
+                    drawPicked(glyphs, left, right, row)
+                }
+                together?.snappedAt?.let { at ->
+                    drawLine(ConcatColors.accent, Offset(x(at), RULER.toPx()), Offset(x(at), size.height), strokeWidth = 1.dp.toPx())
+                }
+            }
 
             // The selection: a thick lime frame and chunky white handles.
             val chosen = view.clip(selected)
@@ -505,7 +680,7 @@ fun Timeline(
             }
 
             if (moving != null) {
-                val clip = view.clip(moving.clipId)
+                val clip = view.clip(moving.clipId)?.let { it.copy(sourceStart = max(0.0, it.sourceStart + moving.slipped)) }
                 if (clip != null) {
                     val gap = layout.gap
                     val row = when {
@@ -532,7 +707,8 @@ fun Timeline(
             }
         }
 
-        drawRuler(measurer, position, scale, centre)
+        drawRuler(measurer, now, scale, centre)
+        drawMarkers(measurer, view, markerDrag, ::x)
 
         // The playhead: white, falling into the app's colour, with a knob that springs under a finger.
         val head = ConcatColors.fgHot
@@ -541,6 +717,27 @@ fun Timeline(
         val radius = (5 + 2.5f * knob.value).dp.toPx()
         drawCircle(ConcatColors.accent.copy(alpha = 0.35f), radius * 1.8f, Offset(centre, knobY))
         drawCircle(head, radius, Offset(centre, knobY))
+
+        drawHeads(glyphs, view, layout, heads)
+    }
+}
+
+/** The beats drawn on each song, by the clip's id: worked out once for a project and a zoom. */
+private class BeatLines(view: ProjectView, heard: Map<String, List<Beat>>) {
+    private val placed: Map<String, List<Beat>> = view.clips.mapNotNull { clip ->
+        val marks = BeatMarks.of(view.mediaOf(clip)?.beats) ?: return@mapNotNull null
+        val beats = heard[clip.mediaId] ?: return@mapNotNull null
+        clip.id to beatsOn(clip, beats, marks)
+    }.toMap()
+    private var scale = 0.0
+    private var shown: Map<String, List<Beat>> = emptyMap()
+
+    fun at(scale: Double, apart: Double): Map<String, List<Beat>> {
+        if (scale != this.scale) {
+            shown = placed.mapValues { (_, beats) -> thinned(beats, scale, apart) }
+            this.scale = scale
+        }
+        return shown
     }
 }
 
@@ -548,6 +745,10 @@ private val RULER = Dimens.ruler
 private val SOUND_LANE = 40.dp
 private val HANDLE = 14.dp
 private val LANE_GAP = 6.dp
+/** The lanes' switches, over the lanes at the left. */
+private val HEADS = 60.dp
+/** The fewest pixels between two beats that still read as two. */
+private val LEAST_GAP = 6.dp
 
 private enum class Outcome { Tap, Pan, LongPress }
 
@@ -607,6 +808,8 @@ private fun buttonAt(
     layout: LaneLayout,
     at: Offset,
     x: (Double) -> Float,
+    /** The lanes' switches are out, the main lane's sound among them. */
+    heads: Boolean,
     density: androidx.compose.ui.unit.Density,
 ): TimelineButton? = with(density) {
     val main = layout.main ?: return null
@@ -629,39 +832,44 @@ private fun buttonAt(
     val coverLeft = coverRight - main.height
     if (at.x in coverLeft..coverRight) return TimelineButton.Cover
     val muteRight = coverLeft - 10.dp.toPx()
-    if (at.x in (muteRight - 40.dp.toPx())..muteRight) {
-        val videos = clips.filter { it.kind == ClipKind.Video }
-        if (videos.isNotEmpty()) return TimelineButton.Mute(main.trackId, mute = videos.any { !it.muted })
+    if (!heads && at.x in (muteRight - 40.dp.toPx())..muteRight) {
+        val sound = laneSound(view, main.trackId)
+        if (sound != LaneSound.None) return TimelineButton.Mute(main.trackId, mute = sound == LaneSound.On)
     }
     null
 }
 
-private val CUT_BUTTON = 22.dp
-private val PLUS = 40.dp
+/** One of a lane's switches, or the one that folds them all away. */
+private sealed interface HeadButton {
+    data object Fold : HeadButton
+    data class Eye(val trackId: String, val show: Boolean) : HeadButton
+    data class Sound(val trackId: String, val mute: Boolean) : HeadButton
+}
 
-/**
- * How far an edge may go, in signed seconds: never shorter than a frame
- * at 60, never onto the neighbour on the lane, and for footage never past
- * what the file holds.
- */
-private fun trimRange(view: ProjectView, clip: Clip, edge: String): Pair<Double, Double> {
-    val lane = view.clips.filter { it.trackId == clip.trackId && it.id != clip.id }
-    val footage = clip.kind == ClipKind.Video || clip.kind == ClipKind.Audio
-    val mediaLength = view.mediaOf(clip)?.duration
-    return if (edge == "start") {
-        val previousEnd = lane.filter { it.end <= clip.start + 1e-6 }.maxOfOrNull { it.end } ?: 0.0
-        var low = previousEnd - clip.start
-        if (footage) low = max(low, -clip.sourceStart / clip.speed.coerceAtLeast(1e-6))
-        low to (clip.duration - MIN_LENGTH)
-    } else {
-        val nextStart = lane.filter { it.start >= clip.end - 1e-6 }.minOfOrNull { it.start }
-        var high = (nextStart ?: Double.MAX_VALUE) - clip.end
-        if (footage && mediaLength != null) {
-            high = min(high, (mediaLength - clip.sourceStart) / clip.speed.coerceAtLeast(1e-6) - clip.duration)
-        }
-        -(clip.duration - MIN_LENGTH) to max(0.0, high)
+private fun headAt(view: ProjectView, layout: LaneLayout, at: Offset, heads: Boolean, density: androidx.compose.ui.unit.Density): HeadButton? = with(density) {
+    if (at.y < RULER.toPx()) return if (at.x < 34.dp.toPx()) HeadButton.Fold else null
+    if (!heads || at.x >= HEADS.toPx()) return null
+    val row = layout.rows.firstOrNull { at.y >= it.top - layout.gap / 2 && at.y <= it.bottom + layout.gap / 2 } ?: return null
+    val sound = laneSound(view, row.trackId)
+    val hides = laneHides(view, row.trackId)
+    val track = view.tracks[row.trackIndex]
+    // A lane with one switch gives it the whole width.
+    val onSound = sound != LaneSound.None && (!hides || at.x >= HEADS.toPx() / 2)
+    when {
+        onSound -> HeadButton.Sound(row.trackId, mute = sound == LaneSound.On)
+        hides -> HeadButton.Eye(row.trackId, show = !track.visible)
+        else -> null
     }
 }
+
+/** The mark whose flag in the ruler is under a finger, the nearest of them. */
+private fun markerAt(view: ProjectView, at: Offset, x: (Double) -> Float, density: androidx.compose.ui.unit.Density): Marker? = with(density) {
+    if (at.y > RULER.toPx() + 4.dp.toPx()) return null
+    view.markers.minByOrNull { abs(x(it.time) - at.x) }?.takeIf { abs(x(it.time) - at.x) < 16.dp.toPx() }
+}
+
+private val CUT_BUTTON = 22.dp
+private val PLUS = 40.dp
 
 private fun ruleStyle() = TextStyle(color = ConcatColors.fgDim, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum")
 
@@ -691,6 +899,101 @@ private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale:
         val half = centre + ((tick + step / 2 - position) * scale).toFloat()
         if (half in 0f..size.width) drawCircle(ConcatColors.fgDim, 1.2.dp.toPx(), Offset(half, mid))
         tick += step
+    }
+}
+
+/** `#rrggbbaa` as the document holds it, or the app's own colour. */
+private fun markerColour(marker: Marker): Color = marker.color?.let { colourOf(it.take(7)) } ?: ConcatColors.accent
+
+/** The person's own marks: a flag each at the ruler's foot, with its name where there is room before the next. */
+private fun DrawScope.drawMarkers(measurer: TextMeasurer, view: ProjectView, moving: Pair<String, Double>?, x: (Double) -> Float) {
+    val foot = RULER.toPx()
+    val half = 5.dp.toPx()
+    view.markers.forEachIndexed { i, marker ->
+        val at = x(moving?.takeIf { it.first == marker.id }?.second ?: marker.time)
+        if (at < -120.dp.toPx() || at > size.width + half) return@forEachIndexed
+        val flag = Path().apply {
+            moveTo(at - half, foot - 12.dp.toPx())
+            lineTo(at + half, foot - 12.dp.toPx())
+            lineTo(at + half, foot - 5.dp.toPx())
+            lineTo(at, foot)
+            lineTo(at - half, foot - 5.dp.toPx())
+            close()
+        }
+        drawPath(flag, markerColour(marker))
+        drawPath(flag, ConcatColors.page.copy(alpha = 0.6f), style = Stroke(1.dp.toPx()))
+        if (marker.name.isBlank()) return@forEachIndexed
+        val left = at + half + 3.dp.toPx()
+        val until = view.markers.getOrNull(i + 1)?.let { x(it.time) - half } ?: size.width
+        val room = min(min(until, size.width) - left - 2.dp.toPx(), 90.dp.toPx()).toInt()
+        if (room < 14.dp.toPx() || left < 0f) return@forEachIndexed
+        val name = measurer.measure(
+            marker.name, TextStyle(color = markerColour(marker), fontSize = 8.sp, fontFamily = Inter),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = Constraints(maxWidth = room),
+        )
+        drawText(name, topLeft = Offset(left, foot - 1.dp.toPx() - name.size.height))
+    }
+}
+
+/** A song's beats along its floor, the first of each bar taller. */
+private fun DrawScope.drawBeats(beats: List<Beat>, row: LaneRow, x: (Double) -> Float) {
+    val floor = row.bottom - 1.dp.toPx()
+    for (beat in beats) {
+        val at = x(beat.time)
+        if (at < 0f || at > size.width) continue
+        val tall = (if (beat.bar) 14 else 7).dp.toPx()
+        drawLine(
+            if (beat.bar) ConcatColors.accentHover else Color.White.copy(alpha = 0.85f),
+            Offset(at, floor - tall), Offset(at, floor), strokeWidth = (if (beat.bar) 2f else 1.5f).dp.toPx(), cap = StrokeCap.Round,
+        )
+    }
+}
+
+/** A clip chosen among several: framed, with a tick at its start. */
+private fun DrawScope.drawPicked(glyphs: TimelineGlyphs, left: Float, right: Float, row: LaneRow) {
+    if (right < 0f || left > size.width) return
+    val stroke = 2.5.dp.toPx()
+    drawRoundRect(
+        ConcatColors.accentHover, Offset(left + stroke / 2, row.top + stroke / 2),
+        Size(max(2f, right - left - stroke), row.height - stroke), CornerRadius((if (row.main) 12 else 10).dp.toPx()), style = Stroke(stroke),
+    )
+    val r = 8.dp.toPx()
+    if (right - left < r * 3) return
+    val at = Offset(max(left, 0f) + r + 4.dp.toPx(), row.centre)
+    drawCircle(ConcatColors.accent, r, at)
+    val g = 11.dp.toPx()
+    glyph(glyphs.check, Offset(at.x - g / 2, at.y - g / 2), g, ConcatColors.onAccent)
+}
+
+/** Each lane's switches at the left - its picture shown, its sound on - and the one that folds them away. */
+private fun DrawScope.drawHeads(glyphs: TimelineGlyphs, view: ProjectView, layout: LaneLayout, open: Boolean) {
+    val top = RULER.toPx()
+    val wide = HEADS.toPx()
+    val arrow = 14.dp.toPx()
+    // Behind the arrow the ruler's numbers would run through it.
+    drawRoundRect(ConcatColors.page.copy(alpha = 0.85f), Offset(4.dp.toPx(), 3.dp.toPx()), Size(24.dp.toPx(), top - 8.dp.toPx()), CornerRadius(7.dp.toPx()))
+    glyph(if (open) glyphs.fold else glyphs.unfold, Offset(9.dp.toPx(), 3.dp.toPx() + (top - 8.dp.toPx() - arrow) / 2), arrow, ConcatColors.fgMuted)
+    if (!open) return
+    clipRect(top = top) {
+        for (row in layout.rows) {
+            val track = view.tracks[row.trackIndex]
+            val sound = laneSound(view, row.trackId)
+            val hides = laneHides(view, row.trackId)
+            if (sound == LaneSound.None && !hides) continue
+            drawRect(ConcatColors.page.copy(alpha = 0.88f), Offset(0f, row.top), Size(wide, row.height))
+            drawLine(ConcatColors.line, Offset(wide, row.top), Offset(wide, row.bottom), strokeWidth = 1.dp.toPx())
+            val g = min(18.dp.toPx(), row.height * 0.7f)
+            val both = hides && sound != LaneSound.None
+            if (hides) {
+                val cx = if (both) wide * 0.27f else wide / 2
+                glyph(if (track.visible) glyphs.eye else glyphs.eyeOff, Offset(cx - g / 2, row.centre - g / 2), g, if (track.visible) ConcatColors.fgMuted else ConcatColors.warn)
+            }
+            if (sound != LaneSound.None) {
+                val cx = if (both) wide * 0.73f else wide / 2
+                val on = sound == LaneSound.On
+                glyph(if (on) glyphs.volume else glyphs.volumeOff, Offset(cx - g / 2, row.centre - g / 2), g, if (on) ConcatColors.fgMuted else ConcatColors.warn)
+            }
+        }
     }
 }
 
@@ -929,6 +1232,10 @@ private fun DrawScope.drawMainExtras(
     main: LaneRow,
     selected: String?,
     cover: ImageBitmap?,
+    /** Its sound switch stands here, the lanes' own being folded away. */
+    switch: Boolean,
+    /** The transition buttons can be tapped. */
+    cuts: Boolean,
     x: (Double) -> Float,
 ) {
     val clips = view.clips.filter { it.trackId == main.trackId }.sortedBy { it.start }
@@ -960,9 +1267,9 @@ private fun DrawScope.drawMainExtras(
         drawText(laid, topLeft = Offset(rect.center.x - laid.size.width / 2f, rect.bottom - 8.dp.toPx() - laid.size.height / 2f))
 
         // The main track's own sound: on or off.
-        val videos = clips.filter { it.kind == ClipKind.Video }
-        if (videos.isNotEmpty()) {
-            val muted = videos.all { it.muted }
+        val sound = laneSound(view, main.trackId)
+        if (switch && sound != LaneSound.None) {
+            val muted = sound == LaneSound.Off
             val r = 15.dp.toPx()
             val cx = coverLeft - 10.dp.toPx() - r
             if (cx + r > 0) {
@@ -977,7 +1284,7 @@ private fun DrawScope.drawMainExtras(
 
     // A transition button on every cut between two clips that touch.
     val transitions = view.clips.filter { it.kind == ClipKind.Transition }
-    for (i in 0 until clips.size - 1) {
+    for (i in 0 until if (cuts) clips.size - 1 else 0) {
         val a = clips[i]
         val b = clips[i + 1]
         if (abs(a.end - b.start) > 1e-3) continue

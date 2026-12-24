@@ -23,13 +23,16 @@
 //! | Field | What it is |
 //! |---|---|
 //! | `activeTimelineId` | the timeline showing; absent when there is none |
-//! | `timelines` | every timeline: `id`, `name`, `video` (`width`, `height`, `rateNum`, `rateDen`, as `project.setVideo` takes it); the one showing also has `tracks` and `clips` |
-//! | `media` | the bin: `id`, `path`, `name`, `kind` (`video`, `audio`, `image`, `unknown`), `duration` in seconds when the file has a length, `width` and `height` when it has a picture |
+//! | `timelines` | every timeline: `id`, `name`, `video` (`width`, `height`, `rateNum`, `rateDen`, as `project.setVideo` takes it); the one showing also has `tracks`, `clips` and `markers` |
+//! | `media` | the bin: `id`, `path`, `name`, `kind` (`video`, `audio`, `image`, `unknown`), `duration` in seconds when the file has a length, `width` and `height` when it has a picture, `beats` (as `setMediaBeats` takes it) when its beats are marked |
 //! | `cover` | `{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`; absent for none |
 //!
 //! A track, bottom of the stack first, the last one drawn on top: `id`,
 //! `visible`, `muted`, and on a caption lane `captions`, the lane's look
 //! (`{style, offsetY}`, as `setCaptionLook` takes it).
+//!
+//! A marker, in order of time: `id`, `time`, `name`, and `color`
+//! (`#rrggbbaa`) when it has one of its own.
 //!
 //! A clip, every item on the showing timeline's tracks:
 //!
@@ -68,9 +71,9 @@ use concat_api::wire;
 use concat_api::{EditorView, Response};
 use concat_doc::Tick;
 use concat_doc::model::{
-    Animated, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane, LaneId, Link, LinkKind,
-    Mask, MaskMode, MaskShape, MaskSource, Media, MediaId, MediaKind, Model, Motion, Sequence,
-    SequenceId, Take, TimeMap, VoiceKind,
+    Animated, BeatMarks, Color, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane,
+    LaneId, Link, LinkKind, Marker, Mask, MaskMode, MaskShape, MaskSource, Media, MediaId,
+    MediaKind, Model, Motion, Sequence, SequenceId, Take, TimeMap, VoiceKind,
 };
 use serde_json::{Map, Value, json};
 
@@ -153,8 +156,23 @@ fn timeline(document: &Model, id: SequenceId, sequence: &Sequence, showing: bool
             .collect();
         out.insert("tracks".into(), Value::Array(tracks));
         out.insert("clips".into(), Value::Array(clips));
+        let mut markers: Vec<_> = sequence.markers.iter().filter_map(Entry::known).collect();
+        markers.sort_by_key(|marker| marker.at);
+        out.insert("markers".into(), markers.into_iter().map(marker).collect());
     }
     Value::Object(out)
+}
+
+fn marker(marker: &Marker) -> Value {
+    let mut out = json!({
+        "id": marker.id.to_string(),
+        "time": marker.at.display_seconds(),
+        "name": marker.name,
+    });
+    if let Some(Color { r, g, b, a }) = marker.color {
+        out["color"] = json!(format!("#{r:02x}{g:02x}{b:02x}{a:02x}"));
+    }
+    out
 }
 
 fn track(id: LaneId, lane: &Lane) -> Value {
@@ -544,6 +562,14 @@ fn bin_item(id: MediaId, media: &Media) -> Value {
     });
     if let Some(length) = media.length {
         out["duration"] = json!(length.dur().display_seconds());
+    }
+    if let Some(marks) = &media.beats {
+        out["beats"] = json!(match marks {
+            BeatMarks::Zoom | BeatMarks::Unknown(_) => "zoom",
+            BeatMarks::Every => "every",
+            BeatMarks::Second => "second",
+            BeatMarks::Bar => "bar",
+        });
     }
     if let Some(size) = media.size {
         out["width"] = json!(size.width.get());

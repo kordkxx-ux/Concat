@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.R
+import app.concat.editor.api.ApiException
 import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipBounds
@@ -66,6 +67,12 @@ import org.json.JSONObject
 data class EditorUi(
     val view: ProjectView? = null,
     val selected: String? = null,
+    /** Several clips are being chosen: a tap adds one or lets it go, and [selected] is none meanwhile. */
+    val picking: Boolean = false,
+    /** Those chosen so. */
+    val picked: Set<String> = emptySet(),
+    /** The clips last copied, by id: what Paste puts at the playhead, and whose look it can put on others. */
+    val copied: List<String> = emptyList(),
     val playing: Boolean = false,
     /** The preview draws the slower way: the phone's graphics failed under it. */
     val previewSlower: Boolean = false,
@@ -317,7 +324,133 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         seeks.trySend(at)
     }
 
-    fun select(clipId: String?) = _ui.update { it.copy(selected = clipId) }
+    fun select(clipId: String?) = _ui.update { it.copy(selected = clipId, picking = false, picked = emptySet()) }
+
+    // -- several clips at once --
+
+    /** Starts choosing several, with the selected clip the first of them. */
+    fun startPicking() = _ui.update { it.copy(selected = null, picking = true, picked = setOfNotNull(it.selected)) }
+
+    fun stopPicking() = select(null)
+
+    /** Adds the clip to those chosen, or lets it go. */
+    fun pick(clipId: String) = _ui.update { it.copy(selected = null, picking = true, picked = if (clipId in it.picked) it.picked - clipId else it.picked + clipId) }
+
+    /** Everything on the lanes the chosen clips are on; with none chosen, on the main lane. */
+    fun pickLanes() = _ui.update { ui ->
+        val view = ui.view ?: return@update ui
+        val lanes = view.clips.filter { it.id in ui.picked }.map { it.trackId }.toSet()
+            .ifEmpty { setOfNotNull(view.tracks.getOrNull(mainTrackIndex(view))?.id) }
+        ui.copy(picked = ui.picked + view.clips.filter { it.trackId in lanes }.map { it.id })
+    }
+
+    /** Everything that starts at the playhead or after it, on every lane. */
+    fun pickAfter() = _ui.update { ui ->
+        ui.copy(picked = ui.view?.clips.orEmpty().filter { it.start >= position - 1e-3 }.map { it.id }.toSet())
+    }
+
+    /** What a tool works on: the clips chosen, or the selected one. */
+    private fun chosen(): List<Clip> {
+        val ui = _ui.value
+        val ids = if (ui.picking) ui.picked else setOfNotNull(ui.selected)
+        return ui.view?.clips.orEmpty().filter { it.id in ids }
+    }
+
+    private fun mainLane(): String? = _ui.value.view?.let { view -> view.tracks.getOrNull(mainTrackIndex(view))?.id }
+
+    /** The chosen clips moved together, their distances kept: one undo step. */
+    fun movePicked(shift: GroupShift) {
+        val ui = _ui.value
+        val view = ui.view ?: return
+        val moves = groupMoves(view, ui.picked, groupShift(view, ui.picked, shift))
+        if (moves.isNotEmpty()) change(t(R.string.phoneEditor_move)) { apply(Commands.moveClips(moves)) }
+    }
+
+    fun copy() {
+        val clips = chosen()
+        if (clips.isEmpty()) return
+        _ui.update { it.copy(copied = clips.map { clip -> clip.id }) }
+        say(if (clips.size == 1) t(R.string.phoneTimeline_copiedOne) else t(R.string.phoneTimeline_copied, clips.size))
+    }
+
+    /** What was copied and is still in the project, in order of time. */
+    private fun copied(): List<Clip> = _ui.value.let { ui -> ui.view?.clips.orEmpty().filter { it.id in ui.copied } }
+
+    /** Copies of the copied clips at the playhead, left chosen. */
+    fun paste() {
+        val clips = copied()
+        if (clips.isEmpty()) return say(t(R.string.phoneTimeline_copiedGone))
+        val at = position
+        change(t(R.string.studio_paste)) {
+            val before = _ui.value.view?.clips.orEmpty().map { it.id }.toSet()
+            val view = apply(Commands.copyClips(clips.map { it.id }, at))
+            val made = view.clips.map { it.id }.filter { it !in before }.toSet()
+            _ui.update { ui ->
+                if (made.size > 1) ui.copy(selected = null, picking = true, picked = made)
+                else ui.copy(selected = made.firstOrNull() ?: view.createdId, picking = false, picked = emptySet())
+            }
+            view
+        }
+    }
+
+    /** The first copied clip's look and sound on the chosen ones; with [placement], where it sits in the frame too. */
+    fun pasteLook(placement: Boolean) {
+        val from = copied().firstOrNull() ?: return say(t(R.string.phoneTimeline_copiedGone))
+        val onto = chosen().map { it.id } - from.id
+        if (onto.isEmpty()) return say(t(R.string.phoneTimeline_otherClip))
+        change(t(R.string.phoneTimeline_pasteLook)) {
+            try {
+                apply(Commands.copyLook(from.id, onto, placement))
+            } catch (error: ApiException) {
+                Log.w(TAG, "copyLook refused", error)
+                say(t(R.string.studio_settingsNothingToPaste))
+                null
+            }
+        }
+    }
+
+    /**
+     * What is left (or right) of the playhead cut off the chosen clips it
+     * stands in. The main lane closes up, as when a clip is deleted, and
+     * the playhead stays on the same picture.
+     */
+    fun cut(left: Boolean) {
+        val at = position
+        val main = mainLane()
+        val cuts = chosen().mapNotNull { clip -> cutAt(clip, at, left)?.let { clip to it } }
+        if (cuts.isEmpty()) return say(t(R.string.phoneTimeline_headOutside))
+        val commands = cuts.map { (clip, cut) -> Commands.trimClip(clip.id, cut.first, cut.second, ripple = clip.trackId == main) }
+        change(t(if (left) R.string.phoneTimeline_cutLeft else R.string.phoneTimeline_cutRight)) {
+            val view = apply(commands.singleOrNull() ?: Commands.batch(commands))
+            if (left) cuts.firstOrNull { (clip, _) -> clip.trackId == main }?.let { (clip, _) -> scrubTo(clip.start) }
+            view
+        }
+    }
+
+    /** The footage under a clip slid by [by] seconds of its file, the clip itself left where it is. */
+    fun slip(clipId: String, by: Double) = change(t(R.string.phoneTimeline_slip)) { apply(Commands.slipClip(clipId, by)) }
+
+    // -- lanes, beats and marks --
+
+    fun showLane(trackId: String, visible: Boolean) =
+        change(t(if (visible) R.string.phoneTimeline_showLane else R.string.phoneTimeline_hideLane)) { apply(Commands.setTrackFlag(trackId, "visible", visible)) }
+
+    /** Which beats of a file are marked on its clips, or none. */
+    fun markBeats(mediaId: String, marks: BeatMarks?) =
+        change(t(R.string.phoneTimeline_beats)) { apply(Commands.setMediaBeats(mediaId, marks?.wire)) }
+
+    /** One of the person's own marks where the playhead is: tapped along to the music, too. */
+    fun addMarker() {
+        val at = position
+        change(t(R.string.phoneTimeline_marker)) { apply(Commands.addMarker(at)) }
+    }
+
+    fun moveMarker(id: String, time: Double) = change(t(R.string.phoneTimeline_marker)) { apply(Commands.setMarker(id, time = time)) }
+
+    fun setMarker(id: String, name: String, color: String) =
+        change(t(R.string.phoneTimeline_marker)) { apply(Commands.setMarker(id, name = name, color = color)) }
+
+    fun removeMarkers(ids: List<String>) = change(t(R.string.common_delete)) { apply(Commands.removeMarkers(ids)) }
 
     // -- edits --
 
@@ -329,7 +462,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     val view = body()
                     if (view != null) {
                         withContext(Dispatchers.IO) { preview?.refresh() }
-                        _ui.update { ui -> ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null }) }
+                        _ui.update { ui ->
+                            ui.copy(
+                                view = view,
+                                selected = ui.selected?.takeIf { view.clip(it) != null },
+                                picked = ui.picked.filterTo(HashSet()) { view.clip(it) != null },
+                            )
+                        }
                         playhead.doubleValue = position.coerceAtMost(view.duration)
                     }
                 } catch (error: CancellationException) {
@@ -361,7 +500,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 val view = api.get(path)
                 withContext(Dispatchers.IO) { preview?.refresh() }
                 _ui.update { ui ->
-                    ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null })
+                    ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null }, picked = ui.picked.filterTo(HashSet()) { view.clip(it) != null })
                 }
                 playhead.doubleValue = position.coerceAtMost(view.duration)
             }
@@ -397,9 +536,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    /** One end of a clip dragged by [delta] seconds: `trimClip`, the lane left as it is. */
+    /** One end of a clip dragged by [delta] seconds: `trimClip`; the rest of the lane follows only where the person asked for that. */
     fun trim(clipId: String, edge: String, delta: Double) {
-        change(t(R.string.phoneEditor_trim)) { apply(Commands.trimClip(clipId, edge, delta, ripple = false)) }
+        change(t(R.string.phoneEditor_trim)) { apply(Commands.trimClip(clipId, edge, delta, ripple = AppSettings.rippleTrim)) }
     }
 
     /** A sound file (read aloud, recorded) into the bin and onto the timeline at [at]. */
@@ -857,16 +996,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun redo() = change(t(R.string.studio_redo)) { api.redo(path) }
 
     fun split() {
-        val clip = selectedClip() ?: return
-        change(t(R.string.phoneEditor_split)) { apply(Commands.splitClips(listOf(clip.id), position)) }
+        val clips = chosen().map { it.id }
+        if (clips.isEmpty()) return
+        change(t(R.string.phoneEditor_split)) { apply(Commands.splitClips(clips, position)) }
     }
 
     fun delete() {
-        val clip = selectedClip() ?: return
-        _ui.update { it.copy(selected = null) }
+        val clips = chosen()
+        if (clips.isEmpty()) return
         // What is after it closes up on the main lane alone: a layer's place is over something.
-        val main = _ui.value.view?.let { view -> view.tracks.getOrNull(mainTrackIndex(view))?.id }
-        change(t(R.string.common_delete)) { apply(Commands.removeClips(listOf(clip.id), ripple = clip.trackId == main)) }
+        val main = mainLane()
+        val commands = clips.groupBy { it.trackId == main }.map { (onMain, some) -> Commands.removeClips(some.map { it.id }, ripple = onMain) }
+        select(null)
+        change(t(R.string.common_delete)) { apply(commands.singleOrNull() ?: Commands.batch(commands)) }
     }
 
     /**
@@ -1225,13 +1367,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(if (clip.muted) R.string.phoneEditor_unmute else R.string.studio_mute)) { apply(Commands.updateClip(clip.id, JSONObject().put("muted", !clip.muted))) }
     }
 
-    /** The main track's own sound off or on, every clip on it in one undo step. */
+    /**
+     * A lane's sound off, or on: by its own switch, and on again for the
+     * clips on it too when every one of them had been silenced by itself.
+     */
     fun setTrackSoundMuted(trackId: String, muted: Boolean) {
-        val clips = _ui.value.view?.clips?.filter { it.trackId == trackId && it.kind == ClipKind.Video }.orEmpty()
-        if (clips.isEmpty()) return
-        change(t(if (muted) R.string.studio_mute else R.string.phoneEditor_unmute)) {
-            apply(Commands.batch(clips.map { Commands.updateClip(it.id, JSONObject().put("muted", muted)) }))
+        val view = _ui.value.view ?: return
+        val sounding = view.clips.filter { it.trackId == trackId && it.kind.hasSound }
+        val commands = buildList {
+            if (view.tracks.any { it.id == trackId && it.muted != muted }) add(Commands.setTrackFlag(trackId, "muted", muted))
+            if (!muted && sounding.all { it.muted }) sounding.forEach { add(Commands.updateClip(it.id, JSONObject().put("muted", false))) }
         }
+        if (commands.isEmpty()) return
+        change(t(if (muted) R.string.studio_mute else R.string.phoneEditor_unmute)) { apply(commands.singleOrNull() ?: Commands.batch(commands)) }
     }
 
     /** The selected clip's file made a template's slot, or back: the file a person's own replaces when the template is used. */

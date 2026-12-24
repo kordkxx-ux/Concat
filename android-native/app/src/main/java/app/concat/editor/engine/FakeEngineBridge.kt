@@ -619,6 +619,13 @@ class FakeEngineBridge(context: Context) : EngineBridge {
     private fun Session.free(track: String, start: Double, end: Double) =
         clipList().none { it.getString("trackId") == track && it.getDouble("start") < end - 1e-6 && it.end() > start + 1e-6 }
 
+    private fun markers(session: Session): JSONArray =
+        session.timeline.optJSONArray("markers") ?: JSONArray().also { session.timeline.put("markers", it) }
+
+    private fun sortMarkers(session: Session) {
+        session.timeline.put("markers", JSONArray(markers(session).objectsList().sortedBy { it.getDouble("time") }))
+    }
+
     private fun applyCommand(session: Session, command: JSONObject): String? = with(session) {
         when (val op = command.getString("op")) {
             "batch" -> {
@@ -785,6 +792,68 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                     clip.put("duration", max(MIN, clip.getDouble("duration") + delta))
                     if (ripple) shift(clip.getString("trackId"), end, clip.end() - end, except = clip.getString("id"))
                 }
+                null
+            }
+            "slipClip" -> {
+                val clip = clip(command.getString("clipId")) ?: return null
+                val length = media(clip.getString("mediaId")).optDouble("duration", 5.0).takeIf { !it.isNaN() } ?: 5.0
+                val latest = max(0.0, length - clip.getDouble("duration") * clip.getDouble("speed"))
+                clip.put("sourceStart", (clip.getDouble("sourceStart") + command.getDouble("by")).coerceIn(0.0, latest))
+                null
+            }
+            "copyClips" -> {
+                val ids = command.getJSONArray("clipIds").let { a -> (0 until a.length()).map { a.getString(it) } }
+                val from = ids.mapNotNull { clip(it) }.sortedBy { it.getDouble("start") }
+                val shift = command.getDouble("time") - (from.firstOrNull()?.getDouble("start") ?: return null)
+                var first: String? = null
+                for (clip in from) {
+                    val start = clip.getDouble("start") + shift
+                    val end = start + clip.getDouble("duration")
+                    val lane = clip.getString("trackId").takeIf { free(it, start, end) } ?: firstFreeAbove(start, end)
+                    val copy = JSONObject(clip.toString()).put("id", mint("c")).put("start", start).put("trackId", lane)
+                    clips.put(copy)
+                    first = first ?: copy.getString("id")
+                }
+                first
+            }
+            "copyLook" -> {
+                val from = clip(command.getString("fromId")) ?: return null
+                val fields = listOf("videoEffects", "filters", "masks", "opacity", "blend", "motion") +
+                    if (command.optBoolean("placement")) listOf("scale", "offsetX", "offsetY", "rotation", "flipH", "crop") else emptyList()
+                val ids = command.getJSONArray("clipIds")
+                for (i in 0 until ids.length()) {
+                    val clip = clip(ids.getString(i)) ?: continue
+                    val held = JSONObject(from.toString())
+                    for (field in fields) if (held.has(field)) clip.put(field, held.get(field)) else clip.remove(field)
+                }
+                null
+            }
+            "setTrackFlag" -> {
+                tracks.objectsList().firstOrNull { it.getString("id") == command.getString("trackId") }
+                    ?.put(command.getString("flag"), command.getBoolean("value"))
+                null
+            }
+            "setMediaBeats" -> {
+                val media = media(command.getString("mediaId"))
+                if (command.isNull("marks")) media.remove("beats") else media.put("beats", command.getString("marks"))
+                null
+            }
+            "addMarker" -> {
+                val id = mint("m")
+                markers(session).put(JSONObject().put("id", id).put("time", max(0.0, command.getDouble("time"))).put("name", command.optString("name")).put("color", command.optString("color")))
+                sortMarkers(session)
+                id
+            }
+            "setMarker" -> {
+                markers(session).objectsList().firstOrNull { it.getString("id") == command.getString("markerId") }?.let { marker ->
+                    for (field in listOf("time", "name", "color")) if (command.has(field)) marker.put(field, command.get(field))
+                }
+                sortMarkers(session)
+                null
+            }
+            "removeMarkers" -> {
+                val ids = command.getJSONArray("markerIds").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
+                session.timeline.put("markers", JSONArray(markers(session).objectsList().filter { it.getString("id") !in ids }))
                 null
             }
             "updateClip" -> {

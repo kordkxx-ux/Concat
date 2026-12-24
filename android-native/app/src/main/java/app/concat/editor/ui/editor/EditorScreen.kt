@@ -161,10 +161,10 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe, Track, Script, CaptionList, Steady }
+private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, MotionBlur, Reframe, BeatMarks, Track, Script, CaptionList, Steady }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
-private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap, Panel.Steady)
+private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap, Panel.Steady, Panel.BeatMarks)
 
 /** The panels made to be read, which take the toolbar's place too. */
 private val TALL_PANELS = setOf(Panel.Script, Panel.CaptionList)
@@ -202,6 +202,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val beats: BeatsViewModel = viewModel(
         key = "$path#$session#beats",
         factory = viewModelFactory { initializer { BeatsViewModel(application, path) } },
+    )
+    val marks: BeatMarksViewModel = viewModel(
+        key = "$path#$session#marks",
+        factory = viewModelFactory { initializer { BeatMarksViewModel(application, path) } },
     )
     val bridge: BridgeViewModel = viewModel(
         key = "$path#$session#bridge",
@@ -241,6 +245,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
     )
     val ui by model.ui.collectAsStateWithLifecycle()
+    val heard by marks.ui.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(Menu.Root) }
     var panel by remember {
@@ -295,6 +300,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }
+    // The clip whose footage a drag slides, until another is chosen.
+    var slipping by remember { mutableStateOf<String?>(null) }
+    var marker by remember { mutableStateOf<String?>(null) }
 
     // Pause when the app is covered; save when it is no longer seen.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -319,7 +327,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             fullscreen -> fullscreen = false
             library != null -> library = null
             panel != null -> panel = null
-            ui.selected != null -> model.select(null)
+            slipping != null -> slipping = null
+            ui.selected != null || ui.picking -> model.select(null)
             menu != Menu.Root -> menu = Menu.Root
             else -> model.close(onClosed)
         }
@@ -396,6 +405,15 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             else -> null
         }
         if (startTool == "before") model.show(Showing.NoEffects)
+        if (startTool == "marks") {
+            model.select(view?.clips?.firstOrNull { it.kind == ClipKind.Audio }?.id)
+            delay(300)
+            panel = Panel.BeatMarks
+        }
+        if (startTool == "pick") {
+            model.startPicking()
+            model.pickLanes()
+        }
         if (library != null) model.selectAtPlayhead(mainTrackId)
         if (wanted == null || view == null) return@LaunchedEffect
         model.selectAtPlayhead(mainTrackId)
@@ -406,7 +424,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     LaunchedEffect(selected?.id) {
         if (selected == null && panel in CLIP_PANELS) panel = null
         if (selected != null && panel == Panel.TextNew) panel = null
+        if (selected?.id != slipping) slipping = null
     }
+    LaunchedEffect(view) { marks.follow(view) }
 
     // The timeline runs to the screen's very foot, under the glass that floats over it.
     val backdrop = rememberBackdrop()
@@ -473,7 +493,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 mainTrackId = mainTrackId,
                                 bounds = ui.bounds,
                                 onSelect = {
-                                    model.select(it)
+                                    if (!ui.picking) model.select(it) else if (it != null) model.pick(it)
                                     if (it != null) menu = Menu.Root
                                 },
                                 onCommit = model::place,
@@ -545,7 +565,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 onRedo = model::redo,
                 onKeyframe = model::toggleKeyframe,
                 onFullscreen = { fullscreen = !fullscreen },
-                onDelete = if (selected == null) null else model::delete,
+                onDelete = if (selected == null && ui.picked.isEmpty()) null else model::delete,
                 modifier = if (fullscreen) Modifier else sizing,
             )
 
@@ -559,11 +579,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     val under = foot + if (docked) Dimens.float * 2 + dock else Dimens.float
                     val room = maxHeight - under
                     if (view != null) {
-                        AtPlayhead(model) { at -> Timeline(
+                        Timeline(
                             view = view,
                             projectPath = path,
                             media = application.concat.media,
-                            position = at,
+                            position = { model.position },
                             selected = ui.selected,
                             onScrub = model::scrubTo,
                             onSelect = {
@@ -586,7 +606,20 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             cover = coverImage,
                             modifier = Modifier.backdropSource(backdrop),
                             foot = under,
-                        ) }
+                            picking = ui.picking,
+                            picked = ui.picked,
+                            onPick = model::pick,
+                            onMovePicked = model::movePicked,
+                            beats = heard.beats,
+                            ripple = AppSettings.rippleTrim,
+                            slipping = slipping != null,
+                            onSlip = model::slip,
+                            heads = AppSettings.trackHeads,
+                            onHeads = { AppSettings.trackHeads = it },
+                            onShowTrack = model::showLane,
+                            onMarker = { marker = it.id },
+                            onMoveMarker = model::moveMarker,
+                        )
                     }
                     PanelSlot(visible = panel != null, backdrop = backdrop, modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = Dimens.float).padding(bottom = under).consumeWindowInsets(WindowInsets.safeDrawing)) {
                         Box(Modifier.fillMaxWidth().heightIn(max = room)) {
@@ -640,6 +673,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     onAddSong = { pickAudio.launch(arrayOf("audio/*")) },
                                     onClose = close,
                                 )
+                                Panel.BeatMarks -> selected?.let { clip -> view?.let { v -> BeatMarksPanel(clip, v, marks, model, close) } }
                                 Panel.HeadBump -> HeadBumpPanel(bridge, model, headAsk, { headAsk = it }, { ringing = it }, close)
                                 Panel.MotionBlur -> MotionBlurPanel(bridge, model, close)
                                 Panel.Reframe -> ReframePanel(bridge, model, close)
@@ -658,7 +692,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     }
 
                     if (docked) {
-                        val tools = toolsFor(
+                        val tools = if (ui.picking) pickTools(ui, model) else toolsFor(
                             selected = selected,
                             menu = menu,
                             mainTrackId = mainTrackId,
@@ -684,6 +718,26 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                                 },
                                 reversing = ui.reversing,
+                                copied = ui.copied.isNotEmpty(),
+                                slipping = slipping != null,
+                                slip = {
+                                    val clip = selected
+                                    if (slipping != null) {
+                                        slipping = null
+                                    } else if (clip != null && view != null) {
+                                        if (slipRange(view, clip) == null) {
+                                            model.say(application.getString(R.string.phoneTimeline_slipNone))
+                                        } else {
+                                            panel = null
+                                            slipping = clip.id
+                                            model.say(application.getString(R.string.phoneTimeline_slipHint))
+                                        }
+                                    }
+                                },
+                                pick = {
+                                    panel = null
+                                    model.startPicking()
+                                },
                                 view = view,
                                 selectMain = { model.selectAtPlayhead(mainTrackId) },
                                 split = {
@@ -698,7 +752,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             ),
                         )
                         Dock(
-                            tools, key = "${selected?.kind}-${selected != null}-$menu-${if (selected?.isPicture() == true) group else null}",
+                            tools, key = "${ui.picking}-${selected?.kind}-${selected != null}-$menu-${if (selected?.isPicture() == true) group else null}",
                             group = group.takeIf { paged },
                             onBack = {
                                 model.select(null)
@@ -738,6 +792,21 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         }
     }
 
+    view?.markers?.firstOrNull { it.id == marker }?.let { held ->
+        MarkerDialog(
+            held,
+            count = view.markers.size,
+            onSave = { name, color ->
+                marker = null
+                model.setMarker(held.id, name, color)
+            },
+            onDelete = { all ->
+                marker = null
+                model.removeMarkers(if (all) view.markers.map { it.id } else listOf(held.id))
+            },
+            onDismiss = { marker = null },
+        )
+    }
     if (exporting) ExportSheet(model, onDismiss = { exporting = false })
     if (renaming && view != null) {
         RenameDialog(view.name, onDismiss = { renaming = false }) {
@@ -1063,6 +1132,13 @@ private class ToolActions(
     val replace: (Boolean) -> Unit,
     /** The clip a reverse is being written for, and how far it is. */
     val reversing: Pair<String, Float>?,
+    /** Something was copied that can be pasted. */
+    val copied: Boolean,
+    /** A drag slides the clip's footage; [slip] starts and ends that. */
+    val slipping: Boolean,
+    val slip: () -> Unit,
+    /** Starts choosing several clips. */
+    val pick: () -> Unit,
     /** The project as it stands: which files are a template's slots. */
     val view: ProjectView?,
     val selectMain: () -> Unit,
@@ -1087,7 +1163,9 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     }
     if (selected == null) {
         return when (menu) {
-            Menu.Root -> orderedTools(AppSettings.toolOrder).filter { it.id !in AppSettings.toolsHidden }.map { tool ->
+            Menu.Root -> listOfNotNull(
+                Tool(ConcatIcons.Slot, stringResource(R.string.studio_paste), strong = true, onClick = m::paste).takeIf { a.copied },
+            ) + orderedTools(AppSettings.toolOrder).filter { it.id !in AppSettings.toolsHidden }.map { tool ->
                 val (active, action) = when (tool.id) {
                     "beats" -> (panel == Panel.Beats) to open(Panel.Beats)
                     "effects" -> false to onClip { a.library(LibraryTab.Effects) }
@@ -1114,6 +1192,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                     "track" -> (panel == Panel.Track) to open(Panel.Track)
                     "aspect" -> (panel == Panel.Aspect) to open(Panel.Aspect)
                     "background" -> (panel == Panel.Background) to open(Panel.Background)
+                    "marker" -> false to m::addMarker
+                    "pick" -> false to a.pick
                     else -> false to a.selectMain
                 }
                 Tool(tool.icon, stringResource(tool.label), active = active, strong = tool.id == "beats" || tool.id == "effects" || tool.id == "ai", onClick = action)
@@ -1145,6 +1225,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             back,
             Tool(ConcatIcons.Transition, stringResource(R.string.phoneEditor_change), strong = true) { a.library(LibraryTab.Transitions) },
             Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate),
+            Tool(ConcatIcons.Pointer, stringResource(R.string.phoneTimeline_pick), onClick = a.pick),
             Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete),
         )
     }
@@ -1158,6 +1239,13 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     val split = Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split)
     val delete = Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete)
     val duplicate = Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate)
+    val cutLeft = Tool(ConcatIcons.DeleteLeft, stringResource(R.string.phoneTimeline_cutLeft)) { m.cut(left = true) }
+    val cutRight = Tool(ConcatIcons.DeleteRight, stringResource(R.string.phoneTimeline_cutRight)) { m.cut(left = false) }
+    val ripple = Tool(ConcatIcons.TrimFollow, stringResource(R.string.phoneTimeline_follow), active = AppSettings.rippleTrim) { AppSettings.rippleTrim = !AppSettings.rippleTrim }
+    val slip = Tool(ConcatIcons.Hand, stringResource(R.string.phoneTimeline_slip), active = a.slipping, onClick = a.slip)
+    val pick = Tool(ConcatIcons.Pointer, stringResource(R.string.phoneTimeline_pick), onClick = a.pick)
+    val copying = copyTools(m, a.copied, paste = true)
+    val beatMarks = Tool(ConcatIcons.Meter, stringResource(R.string.phoneTimeline_beats), active = panel == Panel.BeatMarks, onClick = open(Panel.BeatMarks))
     val over = Tool(ConcatIcons.Copy, stringResource(R.string.phoneLayer_over)) { m.duplicateOver(false) }
     val overCut = Tool(ConcatIcons.Razor, stringResource(R.string.phoneLayer_cut)) { m.duplicateOver(true) }
     val effects = Tool(ConcatIcons.Brush, stringResource(R.string.common_effects), strong = true) { a.library(if (audio) LibraryTab.Sound else LibraryTab.Effects) }
@@ -1207,11 +1295,11 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         val transition = Tool(ConcatIcons.Transition, stringResource(R.string.clipInspector_transition)) { a.library(LibraryTab.Transitions) }
         val mute = Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute)
         return when (group) {
-            Group.Main -> listOfNotNull(split, over, overCut, effects, onLayer, presets, transform, follow, remap.takeIf { video }, headBump, motionBlur, colour, cutout, delete)
-            Group.Edit -> listOfNotNull(split, shots.takeIf { video }, script.takeIf { video }, delete, duplicate, over, overCut, transform, crop, steady.takeIf { video }, reframe.takeIf { video }, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
+            Group.Main -> listOfNotNull(split, cutLeft, cutRight, over, overCut, effects, onLayer, presets, transform, follow, remap.takeIf { video }, headBump, motionBlur, colour, cutout, delete)
+            Group.Edit -> listOf(split, cutLeft, cutRight, delete, pick) + copying + listOfNotNull(slip.takeIf { video }, ripple, shots.takeIf { video }, script.takeIf { video }, duplicate, over, overCut, transform, crop, steady.takeIf { video }, reframe.takeIf { video }, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
             Group.Look -> listOfNotNull(effects, presets, hits, motionBlur, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
             Group.Move -> listOfNotNull(headBump, follow, steady.takeIf { video }, transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
-            Group.Sound -> if (video) listOf(volume, voice, detach, duck, fade, mute, captions, script) else listOf(captions)
+            Group.Sound -> if (video) listOf(volume, voice, detach, duck, fade, mute, beatMarks, captions, script) else listOf(captions)
         }
     }
     return buildList {
@@ -1221,7 +1309,10 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         if (a.view?.tracks?.firstOrNull { it.id == selected.trackId }?.captions != null) {
             add(Tool(ConcatIcons.Rows, stringResource(R.string.captions_captionList), active = panel == Panel.CaptionList, onClick = open(Panel.CaptionList)))
         }
+        if (audio) add(beatMarks)
         add(split)
+        add(cutLeft)
+        add(cutRight)
         add(effects)
         if (laid > 0) add(onLayer)
         if (!audio) add(presets)
@@ -1236,6 +1327,10 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         if (selected.kind == ClipKind.Text || selected.kind == ClipKind.Shape) add(follow)
         if (!audio) add(opacity)
         if (selected.placeable) add(animation)
+        add(pick)
+        addAll(copying)
+        if (audio) add(slip)
+        add(follow)
         add(duplicate)
         if (audio) add(reverse)
         if (audio) add(replace)
@@ -1244,6 +1339,33 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         if (selected.kind.hasSound) add(captions)
         if (selected.kind.hasSound) add(script)
         add(delete)
+    }
+}
+
+/** Copy, and what can be done with what was copied. */
+@Composable
+private fun copyTools(m: EditorViewModel, copied: Boolean, paste: Boolean): List<Tool> = listOfNotNull(
+    Tool(ConcatIcons.Copy, stringResource(R.string.common_copy), onClick = m::copy),
+    Tool(ConcatIcons.Slot, stringResource(R.string.studio_paste), onClick = m::paste).takeIf { copied && paste },
+    Tool(ConcatIcons.Wand, stringResource(R.string.phoneTimeline_pasteLook)) { m.pasteLook(placement = false) }.takeIf { copied },
+    Tool(ConcatIcons.Move, stringResource(R.string.phoneTimeline_pasteLookPlace)) { m.pasteLook(placement = true) }.takeIf { copied },
+)
+
+/** The toolbar while several clips are being chosen: what can be done to them all at once. */
+@Composable
+private fun pickTools(ui: EditorUi, m: EditorViewModel): List<Tool> {
+    val some = ui.picked.isNotEmpty()
+    return buildList {
+        add(Tool(ConcatIcons.ChevronLeft, "", onClick = m::stopPicking))
+        add(Tool(ConcatIcons.Check, stringResource(R.string.phoneTimeline_picked, ui.picked.size), active = some, onClick = m::stopPicking))
+        add(Tool(ConcatIcons.Rows, stringResource(R.string.phoneTimeline_pickLane), onClick = m::pickLanes))
+        add(Tool(ConcatIcons.SkipForward, stringResource(R.string.phoneTimeline_pickAfter), onClick = m::pickAfter))
+        if (!some) return@buildList
+        add(Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = m::split))
+        add(Tool(ConcatIcons.DeleteLeft, stringResource(R.string.phoneTimeline_cutLeft)) { m.cut(left = true) })
+        add(Tool(ConcatIcons.DeleteRight, stringResource(R.string.phoneTimeline_cutRight)) { m.cut(left = false) })
+        addAll(copyTools(m, ui.copied.isNotEmpty(), paste = true))
+        add(Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete))
     }
 }
 

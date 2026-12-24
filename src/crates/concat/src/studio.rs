@@ -2100,6 +2100,12 @@ fn command_kind(command: &Command) -> &'static str {
         Command::TrimClip { .. } => "Trim",
         Command::SplitClips { .. } => "Split",
         Command::DuplicateClips { .. } => "Duplicate",
+        Command::SlipClip { .. } => "Slip clip",
+        Command::CopyClips { .. } => "Paste clips",
+        Command::CopyLook { .. } => "Paste look",
+        Command::AddMarker { .. } => "Add marker",
+        Command::SetMarker { .. } => "Edit marker",
+        Command::RemoveMarkers { .. } => "Remove markers",
         Command::ReplaceClipMedia { .. } => "Replace clip's file",
         Command::SetClipEnhanced { on: true, .. } => "Enhance on",
         Command::SetClipEnhanced { .. } => "Enhance off",
@@ -2307,7 +2313,9 @@ fn command_words(command: &Command) -> String {
         Command::FreezeFrame { at, .. } => format!("{kind} at {:.2} s", secs(at)),
         Command::MergeClips { items }
         | Command::RemoveClips { items, .. }
-        | Command::DuplicateClips { items } => {
+        | Command::DuplicateClips { items }
+        | Command::CopyClips { items, .. }
+        | Command::CopyLook { items, .. } => {
             format!("{kind} {}", clips_of(items.len()))
         }
         Command::CutOut { items, spans } => {

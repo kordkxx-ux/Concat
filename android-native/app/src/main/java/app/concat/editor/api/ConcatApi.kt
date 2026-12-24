@@ -508,6 +508,37 @@ object Commands {
     fun trimClip(clipId: String, edge: String, delta: Double, ripple: Boolean) =
         op("trimClip").put("clipId", clipId).put("edge", edge).put("delta", delta).put("ripple", ripple)
 
+    /** The clip stays where it is and shows its file [by] seconds later on, or earlier below zero. */
+    fun slipClip(clipId: String, by: Double) = op("slipClip").put("clipId", clipId).put("by", by)
+
+    /** Copies of the clips, the earliest at [time] and the rest as far from it as they were; what is there already stays. */
+    fun copyClips(clipIds: List<String>, time: Double) = op("copyClips").put("clipIds", ids(clipIds)).put("time", time)
+
+    /** What the clip [fromId] looks and sounds like put on the others; with [placement] where it sits in the frame too. */
+    fun copyLook(fromId: String, clipIds: List<String>, placement: Boolean) =
+        op("copyLook").put("fromId", fromId).put("clipIds", ids(clipIds)).put("placement", placement)
+
+    /** A lane's [flag], `visible` or `muted`. */
+    fun setTrackFlag(trackId: String, flag: String, value: Boolean) =
+        op("setTrackFlag").put("trackId", trackId).put("flag", flag).put("value", value)
+
+    /** Which of a file's beats are marked on the timeline, or none of them. */
+    fun setMediaBeats(mediaId: String, marks: String?) =
+        op("setMediaBeats").put("mediaId", mediaId).put("marks", marks ?: JSONObject.NULL)
+
+    fun addMarker(time: Double, name: String = "", color: String = "") =
+        op("addMarker").put("time", time).put("name", name).put("color", color)
+
+    /** What is left out stays as it is; an empty [color] is the app's own. */
+    fun setMarker(markerId: String, time: Double? = null, name: String? = null, color: String? = null) =
+        op("setMarker").put("markerId", markerId).apply {
+            if (time != null) put("time", time)
+            if (name != null) put("name", name)
+            if (color != null) put("color", color)
+        }
+
+    fun removeMarkers(markerIds: List<String>) = op("removeMarkers").put("markerIds", ids(markerIds))
+
     fun updateClip(clipId: String, patch: JSONObject) = op("updateClip").put("clipId", clipId).put("patch", patch)
 
     /**
