@@ -92,9 +92,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
         | "models.delete" | "speech.cancel" | "reverse.cancel" | "smooth.cancel"
         | "cutout.cancel" | "stabilize.cancel" | "heads.cancel" | "track.cancel"
-        | "voice.cancel" | "sounds.cancel" | "duck.cancel" | "transcript.cancel" => {
-            of::<Done>(generator)
-        }
+        | "bridge.cancel" | "voice.cancel" | "sounds.cancel" | "duck.cancel"
+        | "transcript.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
@@ -116,6 +115,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.smooth"
         | "clips.scenes"
         | "clips.heads"
+        | "bridge.prepare"
         | "clips.track"
         | "cutout.prepare"
         | "stabilize.prepare"

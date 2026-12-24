@@ -57,6 +57,22 @@ const GOAL: f64 = 7.0;
 /// Seconds of black at the end.
 const BLACK: f64 = 1.4;
 
+/// The colours of the style, and how dark the build before the drop is.
+const LOOK: [(&str, f64); 3] = [("contrast", 14.0), ("sharpen", 25.0), ("vignette", 18.0)];
+const DIM: f64 = -0.25;
+
+/// Whether an effect is the colours an earlier football edit put on.
+pub(crate) fn is_look(effect: &dm::Effect) -> bool {
+    let at = |name: &str| effect.params.get(name).and_then(|param| param.value);
+    let grey = effect
+        .params
+        .get("saturation")
+        .is_some_and(|param| param.keys.len() == 2);
+    effect.package == GRADE
+        && (LOOK.iter().all(|(name, value)| at(name) == Some(*value))
+            || (at("exposure") == Some(DIM) && grey))
+}
+
 /// Which way the zoom of a shot goes.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -510,14 +526,10 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Football) -> Result<String, ApiError
     let grade = |build: bool| {
         let mut knobs = BTreeMap::new();
         if !ask.no_look {
-            knobs.extend([
-                ("contrast".to_owned(), 14.0),
-                ("sharpen".to_owned(), 25.0),
-                ("vignette".to_owned(), 18.0),
-            ]);
+            knobs.extend(LOOK.map(|(name, value)| (name.to_owned(), value)));
         }
         if build {
-            knobs.insert("exposure".to_owned(), -0.25);
+            knobs.insert("exposure".to_owned(), DIM);
         }
         knobs
     };
@@ -657,13 +669,10 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Football) -> Result<String, ApiError
         };
         let knobs = grade(shot.build);
         run.chain(id, |effects| {
-            // What an earlier edit put on goes, and its colours are not
-            // laid over themselves.
+            // What an earlier edit put on goes; colours of the person's own
+            // stay.
             let ours = [BUMP, HIT, OLD_HIT, BLUR, ZOOM];
-            effects.retain(|effect| {
-                !ours.contains(&effect.package.as_str())
-                    && !(effect.package == GRADE && !effect.params.is_empty())
-            });
+            effects.retain(|effect| !ours.contains(&effect.package.as_str()) && !is_look(effect));
             effects.extend(zoom);
             if !knobs.is_empty() {
                 let mut look = effect_of(GRADE, &knobs);

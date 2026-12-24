@@ -782,6 +782,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         run.chain(id, |effects| {
             effects.retain(|effect| {
                 ![BUMP, HIT, OLD_HIT, BLUR, football::ZOOM].contains(&effect.package.as_str())
+                    && !football::is_look(effect)
             });
             Ok(())
         })?;

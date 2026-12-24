@@ -130,13 +130,15 @@ fn knob(item: &Item, package: &str, name: &str) -> Option<f64> {
         .and_then(|effect| effect.params.get(name)?.value)
 }
 
+/// The keys on a knob, of whichever of these effects has some.
 fn keys(item: &Item, package: &str, name: &str) -> Vec<Key<f64>> {
     item.effects
         .iter()
         .filter_map(Entry::known)
-        .find(|effect| effect.package == package)
-        .and_then(|effect| Some(effect.params.get(name)?.keys.clone()))
-        .unwrap_or_default()
+        .filter(|effect| effect.package == package)
+        .filter_map(|effect| effect.params.get(name))
+        .flat_map(|param| param.keys.clone())
+        .collect()
 }
 
 fn run(api: &mut Api, path: &str, action: &Value) -> BridgeResult {
@@ -176,6 +178,31 @@ fn photos_become_a_football_edit() {
     let Some(path) = stage(&mut api, scratch.path(), &pictures) else {
         return; // no ffmpeg on this machine
     };
+    // One has colours of its own, which are the person's.
+    let first = items(&api, &path)
+        .into_iter()
+        .find(|(_, item)| !is_song(&api, &path, item))
+        .map(|(id, _)| id)
+        .expect("a photo");
+    let own = bridge::effect_of(
+        "concat.adjust",
+        &BTreeMap::from([("contrast".to_owned(), 40.0)]),
+    );
+    let colours = DocCommand::UpdateClip {
+        item: first,
+        patch: concat_doc::commands::ItemPatch {
+            effects: Some(vec![own]),
+            ..Default::default()
+        },
+    };
+    api.apply_doc(&path, colours).expect("coloured");
+    let coloured = |api: &Api| {
+        shown(api, &path)
+            .iter()
+            .filter(|item| knob(item, "concat.adjust", "contrast") == Some(40.0))
+            .count()
+    };
+    assert_eq!(coloured(&api), 1);
     let before = items(&api, &path);
     let ask = json!({ "do": "football", "caption": "the last minute", "tag": "ZAKK" });
     let report = run(&mut api, &path, &ask);
@@ -230,10 +257,21 @@ fn photos_become_a_football_edit() {
         .expect("the song");
     assert!((long(&song) - end - 1.4).abs() < 0.05, "{}", long(&song));
 
+    assert!(coloured(&api) > 0, "they stay");
+    let looks = |api: &Api| {
+        shown(api, &path)
+            .iter()
+            .flat_map(|item| item.effects.iter().filter_map(Entry::known))
+            .filter(|effect| football::is_look(effect))
+            .count()
+    };
+    assert_eq!(looks(&api), all.len());
+
     // Again is the same edit, not one on top of the other.
     let count = items(&api, &path).len();
     assert!(run(&mut api, &path, &ask).ok);
     assert!(items(&api, &path).len() <= count);
+    assert_eq!(looks(&api), shown(&api, &path).len());
     ok(api.dispatch(Request::EditUndo { path: path.clone() }));
     ok(api.dispatch(Request::EditUndo { path: path.clone() }));
     assert!(items(&api, &path) == before, "one step each");
