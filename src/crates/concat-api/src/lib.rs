@@ -4795,40 +4795,47 @@ mod tests {
         "1",
     ];
 
-    /// A thing with a magenta middle crosses a film whose clip is cropped,
-    /// mirrored, turned, grown and moved by keys; a green sticker put on it
-    /// covers that middle in the frames the renderer draws, and a blur goes
-    /// where it goes.
-    #[test]
-    fn a_sticker_and_a_blur_go_along_with_what_was_followed() {
-        let (mut api, scratch, events) = api();
-        let path = project(&mut api, &scratch, "Followed");
-        // Out of sight from 1.6 to 2.0 seconds.
+    /// Moments of [`crossing`], in all of which the thing is in sight.
+    const TIMES: [f64; 7] = [0.0, 0.3, 0.6, 0.8, 1.5, 1.8, 2.0];
+
+    /// A thing with a magenta middle crossing a film, whose clip is cropped,
+    /// mirrored, turned, grown and moved by keys; out of sight from 0.9 to
+    /// 1.2 seconds when it is `hidden`. None without ffmpeg.
+    fn crossing(
+        api: &mut Api,
+        scratch: &tempfile::TempDir,
+        path: &str,
+        hidden: bool,
+    ) -> Option<String> {
+        let shown = if hidden {
+            ":enable='not(between(t,0.89,1.19))'"
+        } else {
+            ""
+        };
         let film = made(
-            &scratch,
+            scratch,
             "film.mp4",
             &[
                 "-f",
                 "lavfi",
                 "-i",
-                "nullsrc=s=320x180:r=30:d=0.03,format=yuv444p,geq=lum='120+30*sin(X/11)*cos(Y/8)':cb=128:cr=128,loop=-1:1,trim=duration=3,setpts=N/30/TB",
+                "nullsrc=s=320x180:r=30:d=0.03,format=yuv444p,geq=lum='120+30*sin(X/11)*cos(Y/8)':cb=128:cr=128,loop=-1:1,trim=duration=2.1,setpts=N/30/TB",
                 "-f",
                 "lavfi",
                 "-i",
                 THING,
                 "-filter_complex",
-                "[0][1]overlay=x='70+45*t':y='58+22*sin(3*t)':enable='not(between(t,1.59,1.99))',format=yuv420p",
+                &format!(
+                    "[0][1]overlay=x='70+60*t':y='58+22*sin(4*t)'{shown}:shortest=1,format=yuv420p"
+                ),
                 "-crf",
                 "12",
             ],
-        );
-        let (Some(film), Some(dot)) = (film, made(&scratch, "dot.png", &DOT)) else {
-            return; // no ffmpeg on this machine
-        };
-        let film = laid(&mut api, &path, &film);
+        )?;
+        let film = laid(api, path, &film);
         let id: ItemId = film.parse().expect("an id");
         api.apply_doc(
-            &path,
+            path,
             DocCommand::UpdateClip {
                 item: id,
                 patch: concat_doc::commands::ItemPatch {
@@ -4844,33 +4851,45 @@ mod tests {
         )
         .expect("cropped");
         bridged(
-            &mut api,
-            &path,
+            api,
+            path,
             json!([
                 { "do": "set_transform", "clip": film, "scale": 1.15, "rotation": 12.0, "mirror": true, "anchor_x": 0.2 },
-                { "do": "set_keys", "clip": film, "property": "x", "keys": [{ "time": 0.0, "value": -0.05 }, { "time": 2.5, "value": 0.08, "curve": "ease_out" }] }
+                { "do": "set_keys", "clip": film, "property": "x", "keys": [{ "time": 0.0, "value": -0.05 }, { "time": 1.8, "value": 0.08, "curve": "ease_out" }] }
             ]),
         );
+        Some(film)
+    }
 
+    /// A green sticker put on the thing covers its middle in the frames the
+    /// renderer draws, is hidden while the thing is, and is one step to undo.
+    #[test]
+    fn a_sticker_goes_along_with_what_was_followed() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Followed");
+        let Some(film) = crossing(&mut api, &scratch, &path, true) else {
+            return; // no ffmpeg on this machine
+        };
+        let dot = made(&scratch, "dot.png", &DOT).expect("a picture");
         let (w, h) = (f64::from(SEEN.0), f64::from(SEEN.1));
-        let times = [0.0, 0.4, 0.8, 1.2, 1.5, 2.2, 2.6, 2.9];
+        let times = TIMES;
         let truth: Vec<(f64, f64, usize)> = times
             .iter()
             .map(|t| middle(&mut api, &path, *t, true).expect("it shows"))
             .collect();
 
-        // Pointed at on the frame, as on a preview, a second in.
-        let there = middle(&mut api, &path, 1.0, true).expect("it shows");
+        // Pointed at on the frame, as on a preview, half a second in.
+        let there = middle(&mut api, &path, 0.5, true).expect("it shows");
         let point = json!({ "kind": "point", "x": there.0 / w, "y": there.1 / h, "size": 0.3 });
-        let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 1.0, "target": point, "space": "frame" });
+        let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 0.5, "target": point, "space": "frame" });
         let found = track(&mut api, &events, ask.clone()).expect("followed");
         assert!((0.8..0.95).contains(&found.seen), "{}", found.seen);
         assert_eq!(found.lost.len(), 1, "{:?}", found.lost);
-        assert!((found.lost[0].from - 1.6).abs() < 0.07 && (found.lost[0].to - 2.0).abs() < 0.2);
-        let said = found.path.iter().find(|p| (p.time - 2.6).abs() < 0.02);
+        assert!((found.lost[0].from - 0.9).abs() < 0.07 && (found.lost[0].to - 1.2).abs() < 0.2);
+        let said = found.path.iter().find(|p| (p.time - 1.8).abs() < 0.02);
         let said = said.expect("seen then");
-        assert!((said.x * w - truth[6].0).abs() < 4.0, "{said:?}");
-        assert!((said.y * h - truth[6].1).abs() < 4.0, "{said:?}");
+        assert!((said.x * w - truth[5].0).abs() < 4.0, "{said:?}");
+        assert!((said.y * h - truth[5].1).abs() < 4.0, "{said:?}");
         // Asked again, it is known.
         assert_eq!(track(&mut api, &events, ask).expect("kept"), found);
 
@@ -4900,7 +4919,7 @@ mod tests {
             assert!((off - away).abs() < 4.0, "{off} and not {away}");
         }
         assert!(
-            middle(&mut api, &path, 1.8, false).is_none(),
+            middle(&mut api, &path, 1.05, false).is_none(),
             "hidden while gone"
         );
         let keyed = |api: &Api| {
@@ -4930,33 +4949,41 @@ mod tests {
         );
         let off = off(&mut api);
         assert!(off.iter().all(|one| (one - off[0]).abs() < 5.0), "{off:?}");
-        assert!(middle(&mut api, &path, 1.8, false).is_some());
+        assert!(middle(&mut api, &path, 1.05, false).is_some());
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
-        api.apply_doc(
-            &path,
-            DocCommand::RemoveClips {
-                items: vec![sticker.parse().expect("an id")],
-                ripple: false,
-            },
-        )
-        .expect("taken off");
+    }
 
-        // The blur takes the magenta out where it is, and only there.
-        let plain = api.pixels(&path, 2.6, Some(SEEN)).expect("draws").2;
+    /// An effect put on the thing takes it out wherever it is, and nothing
+    /// else. Big pixels and not a blur: a wide blur does not finish on
+    /// Windows' software adapter (see `heavy_gpu` in concat-render).
+    #[test]
+    fn an_effect_goes_where_the_thing_goes() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Hidden");
+        let Some(film) = crossing(&mut api, &scratch, &path, false) else {
+            return; // no ffmpeg on this machine
+        };
+        let there = middle(&mut api, &path, 1.8, true).expect("it shows");
+        let (x, y) = (there.0 / f64::from(SEEN.0), there.1 / f64::from(SEEN.1));
+        let ask = json!({ "method": "clips.track", "path": path, "clipId": film, "at": 1.8, "target": { "kind": "point", "x": x, "y": y, "size": 0.3 }, "space": "frame" });
+        let found = track(&mut api, &events, ask).expect("followed");
+
+        // It takes the magenta out where it is, and only there.
+        let plain = api.pixels(&path, 1.8, Some(SEEN)).expect("draws").2;
         bridged(
             &mut api,
             &path,
-            json!([{ "do": "attach_effect", "clip": film, "track": found.id, "effect": "concat.gaussian-blur", "params": { "radius": 40.0 }, "grow": 1.6 }]),
+            json!([{ "do": "attach_effect", "clip": film, "track": found.id, "effect": "concat.pixelate", "params": { "size": 64 }, "grow": 1.6 }]),
         );
-        let blurred = api.pixels(&path, 2.6, Some(SEEN)).expect("draws").2;
+        let hidden = api.pixels(&path, 1.8, Some(SEEN)).expect("draws").2;
         let (mut near, mut far) = (0, 0);
         for (k, (a, b)) in plain
             .chunks_exact(4)
-            .zip(blurred.chunks_exact(4))
+            .zip(hidden.chunks_exact(4))
             .enumerate()
         {
             let (x, y) = (f64::from(k as u32 % SEEN.0), f64::from(k as u32 / SEEN.0));
-            let away = (x - truth[6].0).hypot(y - truth[6].1);
+            let away = (x - there.0).hypot(y - there.1);
             if (0..3).any(|c| a[c].abs_diff(b[c]) > 12) {
                 if away < 80.0 {
                     near += 1;
@@ -4966,11 +4993,22 @@ mod tests {
             }
         }
         assert!(near > 500 && far == 0, "{near} near and {far} far");
-        for t in times {
+        for t in TIMES {
             let left = middle(&mut api, &path, t, true).map_or(0, |found| found.2);
             assert!(left < 30, "{left} still magenta at {t}");
         }
+    }
 
+    /// What cannot be followed or attached is refused in words, and a
+    /// following that is stopped says so.
+    #[test]
+    fn a_following_that_cannot_be_says_why() {
+        let (mut api, scratch, events) = api();
+        let path = project(&mut api, &scratch, "Refused");
+        let Some(film) = crossing(&mut api, &scratch, &path, false) else {
+            return; // no ffmpeg on this machine
+        };
+        let point = json!({ "kind": "point", "x": 0.5, "y": 0.5, "size": 0.3 });
         // What cannot be is said.
         let refused =
             |api: &mut Api, action: serde_json::Value| match ok(api.dispatch(Request::BridgeRun {
@@ -4983,7 +5021,7 @@ mod tests {
             };
         assert!(refused(
             &mut api,
-            json!({ "do": "attach", "clip": film, "to": film, "track": found.id })
+            json!({ "do": "attach", "clip": film, "to": film, "track": "nothing" })
         ));
         assert!(refused(
             &mut api,
