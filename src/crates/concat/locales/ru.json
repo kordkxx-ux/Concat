@@ -1045,7 +1045,7 @@
   "phoneTemplates.slot": "Место в шаблоне",
   "phoneTemplates.slots": "Мест: {0}",
   "phoneTimeline.addMedia": "Добавить медиа",
-  "phoneTimeline.beats": "Биты",
+  "phoneTimeline.beats": "Метки битов",
   "phoneTimeline.beatsBent": "На звуке с кривой скорости биты не показываются.",
   "phoneTimeline.beatsHint": "Клипы и края прилипают к отмеченным битам.",
   "phoneTimeline.copied": "Скопировано клипов: {0}",

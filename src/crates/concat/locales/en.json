@@ -1045,7 +1045,7 @@
   "phoneTemplates.slot": "Template slot",
   "phoneTemplates.slots": "{0} slots",
   "phoneTimeline.addMedia": "Add media",
-  "phoneTimeline.beats": "Beats",
+  "phoneTimeline.beats": "Beat marks",
   "phoneTimeline.beatsBent": "A sound with a speed curve shows no beats.",
   "phoneTimeline.beatsHint": "Clips and edges hold on to the marks.",
   "phoneTimeline.copied": "Copied {0} clips",
