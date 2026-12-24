@@ -599,6 +599,57 @@ mod target {
     /// driver that refuses every frame without saying it is lost.
     const FAILURES: u32 = 3;
 
+    static TRIAL: AtomicU8 = AtomicU8::new(0);
+
+    /// Trial: how many pixels of `texture` are not black, and its brightest.
+    fn seen(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> String {
+        let (width, height) = (texture.width(), texture.height());
+        let row = (width * 4).div_ceil(256) * 256;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("trial"),
+            size: u64::from(row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder =
+            device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |result| {
+            log::info!("trial: map {result:?}");
+        });
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let data = buffer.slice(..).get_mapped_range();
+        let Ok(data) = data else {
+            return "not mapped".to_owned();
+        };
+        let bytes: Vec<u8> = data.to_vec();
+        let lit = bytes
+            .chunks_exact(4)
+            .filter(|p| p[0].max(p[1]).max(p[2]) > 40)
+            .count();
+        let top = bytes
+            .chunks_exact(4)
+            .max_by_key(|p| p[0])
+            .map(<[u8]>::to_vec);
+        format!("{width}x{height}: {lit} lit, reddest {top:?}")
+    }
+
     /// Kept between attaches on this thread only.
     static KEPT: std::sync::Mutex<Option<KeptDevice>> = std::sync::Mutex::new(None);
     struct KeptDevice(Device);
@@ -659,6 +710,15 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             // ANativeWindow_fromSurface acquired; this owns it now.
             let window = unsafe { NativeWindow::from_ptr(pointer) };
             let floor = FLOOR.load(Ordering::Relaxed);
+            TRIAL.store(
+                match mode {
+                    "green" => 1,
+                    "half" => 2,
+                    "again" => 3,
+                    _ => 0,
+                },
+                Ordering::Relaxed,
+            );
             let rung = match mode {
                 "cpu" => 2,
                 "gl" => 1,
@@ -1017,6 +1077,23 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             spec: concat_host::preview::FrameSpec,
         ) -> Result<(), String> {
             let texture = self.gpu.monitor.texture_of(sources, spec)?;
+            let trial = TRIAL.load(Ordering::Relaxed);
+            if trial != 0 {
+                log::info!(
+                    "trial {trial}: picture {}; window {}x{} {:?}",
+                    seen(&self.gpu.device, &self.gpu.queue, &texture),
+                    self._window.width(),
+                    self._window.height(),
+                    self._window.format()
+                );
+            }
+            for _ in 0..if trial == 3 { 3 } else { 1 } {
+                self.show(doc, &texture, trial)?;
+            }
+            Ok(())
+        }
+
+        fn show(&mut self, doc: &Doc, texture: &wgpu::Texture, trial: u8) -> Result<(), String> {
             let frame = match self.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(frame)
                 | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
@@ -1061,7 +1138,11 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                            load: wgpu::LoadOp::Clear(if trial == 0 {
+                                wgpu::Color::BLACK
+                            } else {
+                                wgpu::Color::GREEN
+                            }),
                             store: wgpu::StoreOp::Store,
                         },
                     })],
@@ -1079,10 +1160,16 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
                 } else {
                     (sw, sw / aspect)
                 };
-                pass.set_viewport((sw - w) / 2.0, (sh - h) / 2.0, w, h, 0.0, 1.0);
-                pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &bind, &[]);
-                pass.draw(0..3, 0..1);
+                if trial == 2 {
+                    pass.set_viewport(0.0, 0.0, w / 2.0, h / 2.0, 0.0, 1.0);
+                } else {
+                    pass.set_viewport((sw - w) / 2.0, (sh - h) / 2.0, w, h, 0.0, 1.0);
+                }
+                if trial != 1 {
+                    pass.set_pipeline(&self.pipeline);
+                    pass.set_bind_group(0, &bind, &[]);
+                    pass.draw(0..3, 0..1);
+                }
             }
             self.gpu.queue.submit([encoder.finish()]);
             self.gpu.queue.present(frame);
