@@ -74,6 +74,8 @@ object Smoke {
                 when (val end = app.exports.state.first { it is ExportState.Done || it is ExportState.Failed }) {
                     is ExportState.Done -> {
                         nod(app, path, clipId)
+                        // The clip is black all through: a title says in the pictures that the preview draws.
+                        app.api.apply(path, Commands.addTextClip(0.0, Commands.textStyle("OverFlow", 0.12, "#ffb020")))
                         panels(path)
                         light(app, end)
                         Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
