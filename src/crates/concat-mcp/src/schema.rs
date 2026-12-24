@@ -74,7 +74,7 @@ impl Schemas {
         let inlined = inline(def, &self.defs, &mut vec![name.to_owned()], &mut kept);
         // A type that nests itself would need its definitions carried; none
         // a tool builds around does, and `finish` is for whole schemas.
-        Some(inlined)
+        Some(plain(inlined))
     }
 
     /// Every edit command's alternative.
@@ -124,7 +124,30 @@ impl Schemas {
             }
             schema["$defs"] = Value::Object(defs);
         }
-        schema
+        plain(schema)
+    }
+}
+
+/// `schema` without what says nothing to a caller and is repeated on nearly
+/// every field: the Rust width of a number (`"format": "uint32"`, its range
+/// stands beside it) and `"default": null`, which being left out of
+/// `required` says already. A twentieth of the whole tool list was these.
+fn plain(schema: Value) -> Value {
+    match schema {
+        Value::Object(object) => Value::Object(
+            object
+                .into_iter()
+                // A field may be called either name; its schema is an object.
+                .filter(|(key, value)| match key.as_str() {
+                    "format" => !value.is_string(),
+                    "default" => !value.is_null(),
+                    _ => true,
+                })
+                .map(|(key, value)| (key, plain(value)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(plain).collect()),
+        other => other,
     }
 }
 

@@ -772,7 +772,7 @@ pub fn mix_to_file_with(
     duration: f64,
     destination: &Path,
 ) -> Result<()> {
-    mix_to_file_until(clips, buses, duration, destination, &|| false)
+    mix_to_file_until(clips, buses, (0.0, duration), destination, &|| false)
 }
 
 /// [`mix_to_file_with`] that stops when told to: `cancelled` is asked at
@@ -781,14 +781,18 @@ pub fn mix_to_file_with(
 /// `destination` is removed. An export's Cancel used to be looked at only
 /// before the mix and after it, so a long timeline's went on mixing to its
 /// end, for as long as that took, before the export let go.
+///
+/// `window` is the stretch of the timeline mixed, `[from, to)` in seconds:
+/// the file starts at `from`, and a clip it cuts into is heard there as the
+/// whole mix has it, its fades and its gain ride on their own clock.
 pub fn mix_to_file_until(
     clips: &[AudioClip],
     buses: &[AudioBus],
-    duration: f64,
+    window: (f64, f64),
     destination: &Path,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<()> {
-    let mixed = mix_into(clips, buses, duration, destination, cancelled);
+    let mixed = mix_into(clips, buses, window, destination, cancelled);
     if matches!(mixed, Err(Error::Cancelled)) {
         let _ = std::fs::remove_file(destination);
     }
@@ -847,10 +851,11 @@ fn open_mix_encoder(
 fn mix_into(
     clips: &[AudioClip],
     buses: &[AudioBus],
-    duration: f64,
+    window: (f64, f64),
     destination: &Path,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<()> {
+    let duration = window.1 - window.0;
     let extension = destination
         .extension()
         .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
@@ -866,7 +871,7 @@ fn mix_into(
         {
             validate_chain(chain)?;
         }
-        return android_aac::mix(clips, buses, duration, destination, cancelled);
+        return android_aac::mix(clips, buses, window, destination, cancelled);
     }
     let candidates = if wav {
         vec![(
@@ -1027,7 +1032,7 @@ fn mix_into(
     run_mix(
         clips,
         buses,
-        (0.0, duration),
+        window,
         mix_format.name(),
         Some(frame_size),
         destination,

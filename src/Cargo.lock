@@ -1203,6 +1203,7 @@ dependencies = [
  "concat-host",
  "concat-media",
  "concat-speech",
+ "log",
  "png 0.17.16",
  "schemars",
  "serde",
@@ -1385,12 +1386,15 @@ dependencies = [
 name = "concat-media"
 version = "0.2.14"
 dependencies = [
+ "color_quant",
  "concat-core",
  "concat-stretch",
  "ffmpeg-the-third",
+ "gif",
  "libc",
  "log",
  "ndk",
+ "png 0.18.1",
  "resvg 0.48.1",
  "thiserror 2.0.20",
 ]

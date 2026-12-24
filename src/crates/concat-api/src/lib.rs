@@ -34,6 +34,7 @@ pub mod bridge;
 #[cfg(feature = "schema")]
 mod contract;
 mod duck;
+mod exports;
 pub mod hands;
 pub mod heads;
 mod insight;
@@ -83,10 +84,11 @@ pub use wire::{Command, VideoSettings};
 pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
-    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, LookTool,
-    ModelInfo, ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response,
-    SettingsView, ShapeCard, SoundInfo, SoundsInfo, Started, SteadyClip, SteadyInfo, Suggestion,
-    VersionInfo, VoiceItem, Written,
+    CodecInfo, CodecsInfo, Dirs, Done, EditorView, ErrorCode, Event, ExportNote, ExportPlan,
+    ExportSpec, Fill, JobState, JobStatus, LookTool, ModelInfo, ModelsInfo, NoteCode, PackageInfo,
+    ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView, ShapeCard, SoundInfo,
+    SoundsInfo, Started, SteadyClip, SteadyInfo, Suggestion, TargetInfo, VersionInfo, VoiceItem,
+    Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -273,6 +275,10 @@ pub struct Api {
     stabilizers: Arc<Stabilizers>,
     monitor: Monitor,
     exporter: Exporter,
+    /// The exports waiting for that slot.
+    queue: Arc<exports::Queue>,
+    /// Raised while a thread asks the encoders what they take.
+    asking_codecs: Arc<std::sync::atomic::AtomicBool>,
     events: EventSink,
     jobs: Jobs,
     /// Every job's last known state and each running one's stop flag, fed
@@ -355,6 +361,8 @@ impl Api {
             stabilizers: Arc::new(Stabilizers::new()),
             monitor: Monitor::new(),
             exporter: Exporter::new(),
+            queue: Arc::default(),
+            asking_codecs: Arc::default(),
             sessions: BTreeMap::new(),
             roots: Vec::new(),
             open: OpenProjects::default(),
@@ -590,6 +598,27 @@ impl Api {
                 Ok(Reply::Template(self.save_template(&path, &name)?))
             }
             Request::ExportRun { path, spec } => Ok(Reply::Started(self.export(&path, &spec)?)),
+            Request::ExportPlan { path, spec } => Ok(Reply::Plan(self.plan(&path, &spec)?.said)),
+            Request::ExportTargets => Ok(Reply::Targets(exports::targets())),
+            Request::ExportCodecs {
+                width,
+                height,
+                rate_num,
+                rate_den,
+            } => {
+                let size = checked_size(width.unwrap_or(1080), height.unwrap_or(1920))?;
+                let (num, den) = (rate_num.unwrap_or(30), rate_den.unwrap_or(1));
+                checked_rate(num, den)?;
+                let rate = concat_core::time::FrameRate::checked(num, den)
+                    .ok_or_else(|| ApiError::invalid(format!("{num}/{den} is no frame rate")))?;
+                Ok(Reply::Codecs(exports::codecs(
+                    size,
+                    rate,
+                    self.exporter.is_busy(),
+                    &self.asking_codecs,
+                )))
+            }
+            Request::ExportList => Ok(Reply::Jobs(self.exports())),
             Request::CaptionsTranscribe {
                 path,
                 clip_id,
@@ -1103,54 +1132,12 @@ impl Api {
                 "There is nothing on the timeline to export",
             ));
         }
-        let frame = session.frame();
-        let (width, height) = checked_size(
-            spec.width.unwrap_or(frame.width.get()),
-            spec.height.unwrap_or(frame.height.get()),
-        )?;
-        if let Some(crf) = spec.crf
-            && crf > MAX_CRF
-        {
-            return Err(ApiError::invalid(format!("crf {crf} is over {MAX_CRF}")));
-        }
-        let rate_num = spec.rate_num.unwrap_or(i64::from(frame.rate.num()));
-        let rate_den = spec.rate_den.unwrap_or(i64::from(frame.rate.den()));
-        checked_rate(rate_num, rate_den)?;
-        let hdr = frame.color != dm::ColorSpace::Sdr && spec.hdr.unwrap_or(true);
-        let codec = match spec.codec.as_deref() {
-            None if hdr => export::VideoCodec::Hevc,
-            None => export::VideoCodec::H264,
-            Some(name) => export::VideoCodec::parse(name).ok_or_else(|| {
-                ApiError::invalid(format!(
-                    "unknown codec {name:?}: h264, hevc, av1, prores-4444 or vp9-alpha"
-                ))
-            })?,
-        };
-        if hdr && codec == export::VideoCodec::H264 {
-            return Err(ApiError::invalid(
-                "H.264 does not carry HDR: hevc or av1, or hdr false for SDR".to_owned(),
-            ));
-        }
-        let color_range = match spec.color_range.as_deref() {
-            None => export::ColorRange::Limited,
-            Some(name) => export::ColorRange::parse(name).ok_or_else(|| {
-                ApiError::invalid(format!("unknown colour range {name:?}: limited or full"))
-            })?,
-        };
-        let host_spec = export::ExportSpec {
-            output: spec.output.clone(),
-            crf: spec.crf.unwrap_or(DEFAULT_CRF),
-            preset: spec
-                .preset
-                .clone()
-                .unwrap_or_else(|| DEFAULT_PRESET.to_owned()),
-            codec,
-            ten_bit: spec.ten_bit.unwrap_or(false),
-            rate_mode: export::RateMode::Vbr,
-            bitrate_kbps: 0,
-            color_range,
-            hdr,
-        };
+        let exports::Planned {
+            host: host_spec,
+            said,
+        } = self.plan(path, spec)?;
+        let (width, height) = (said.width, said.height);
+        let (rate_num, rate_den) = (said.rate_num, said.rate_den);
 
         let project_path = session.path().to_owned();
         let project_dir = PathBuf::from(&project_path);
@@ -1192,25 +1179,47 @@ impl Api {
             }
         };
 
-        let slot = self
-            .exporter
-            .begin()
-            .map_err(|message| ApiError::new(ErrorCode::Busy, message))?;
+        // In the slot now, or in the line for it. An export begun as the one
+        // before it is only putting its things away joins the line too, and
+        // so has its turn at once.
+        let queue = Arc::clone(&self.queue);
+        let mut line = queue.line();
+        let waits = spec.queue.unwrap_or(false);
+        let behind = line.runner.is_some() && (waits || !self.exporter.is_busy());
+        let slot = if behind {
+            None
+        } else {
+            match self.exporter.begin() {
+                Ok(slot) => Some(slot),
+                Err(_) if waits => None,
+                Err(message) => return Err(ApiError::new(ErrorCode::Busy, message)),
+            }
+        };
         let started = Started {
             job: self.jobs.mint(),
             path: project_path,
             output: spec.output.clone(),
         };
+        let cancel = slot
+            .as_ref()
+            .map_or_else(Arc::default, concat_host::jobs::Job::cancel_handle);
+        let status = if slot.is_some() {
+            JobStatus::running
+        } else {
+            JobStatus::queued
+        };
         self.book.start(
-            JobStatus::running(&started.job, &started.path, &started.output),
-            slot.cancel_handle(),
+            status(&started.job, &started.path, &started.output),
+            Arc::clone(&cancel),
         );
+        line.asked.push(started.job.clone());
         let job = ExportJob {
             name: started.job.clone(),
             path: started.path.clone(),
             render,
             width,
             height,
+            codec: said.codec,
             masks,
             cutouts: Arc::clone(&self.cutouts),
             steadies,
@@ -1220,15 +1229,28 @@ impl Api {
             data: self.dirs.data.clone(),
             events: Arc::clone(&self.events),
         };
+        let waiting = exports::Waiting { job, cancel };
+        if behind && let Some(runner) = &line.runner {
+            let ticket = runner.clone();
+            line.waiting.push_back(waiting);
+            drop(line);
+            self.jobs.running.push((started.job.clone(), ticket));
+            return Ok(started);
+        }
         // On the scheduler's foreground lane, across the cores it grants:
         // the export takes its turn with whatever else in the process
         // computes, the window's jobs included when the API is the
-        // window's own.
+        // window's own. The line is held until the ticket is in it, so the
+        // runner cannot find it empty and leave before then.
         use concat_host::jobs::sched::{End, Job, Lane};
         let ticket = concat_host::jobs::scheduler().submit_then(
-            Job::infallible(Lane::Foreground, move |_| job.run(slot))
-                .label("export")
-                .wide(),
+            Job::infallible(Lane::Foreground, {
+                let (queue, exporter) = (Arc::clone(&self.queue), self.exporter.clone());
+                let book = Arc::clone(&self.book);
+                move |_| exports::run_line(&queue, &exporter, &book, waiting, slot)
+            })
+            .label("export")
+            .wide(),
             |_| {},
         );
         if let Some(End::Refused(why)) = ticket.end() {
@@ -1237,6 +1259,8 @@ impl Api {
                 "could not start the export: {why:?}"
             )));
         }
+        line.runner = Some(ticket.clone());
+        drop(line);
         self.jobs.running.push((started.job.clone(), ticket));
         Ok(started)
     }
@@ -1250,12 +1274,47 @@ impl Api {
                 format!("no job {job} is running"),
             ));
         }
+        // One still waiting ends here and now, and disturbs nothing.
+        if let Some(waiting) = self.queue.leave(job) {
+            waiting.job.failed(Halt::Cancelled);
+            return Ok(());
+        }
         // Whichever phase it is in: the analysis ahead of the render, or
-        // the render itself. The shake is measured under the export's own
-        // flag, so a clip being measured for the preview goes on.
+        // the render itself. The job's own flag, not the slot's: the slot may
+        // be a window's, with this job the next for it. The shake is measured
+        // under that flag too, so a clip being measured for the preview goes on.
         self.cutouts.cancel();
-        self.exporter.cancel();
+        self.book.cancel(job);
         Ok(())
+    }
+
+    /// `spec` settled for the timeline of the project at `path`.
+    fn plan(&self, path: &str, spec: &ExportSpec) -> Result<exports::Planned, ApiError> {
+        let session = self.session(path)?;
+        let length = session.document().showing_end().display_seconds();
+        if length <= 0.0 {
+            return Err(ApiError::new(
+                ErrorCode::Refused,
+                "There is nothing on the timeline to export",
+            ));
+        }
+        exports::plan(spec, &session.frame(), length)
+    }
+
+    /// [`Request::ExportList`].
+    fn exports(&mut self) -> Vec<JobStatus> {
+        self.jobs.reap(&self.book);
+        let mut line = self.queue.line();
+        let mut known = Vec::new();
+        // The ones the book has forgotten are forgotten here too.
+        line.asked.retain(|job| match self.book.status(job) {
+            Some(status) => {
+                known.push(status);
+                true
+            }
+            None => false,
+        });
+        known
     }
 
     /// [`Request::ClipsBounds`]: each title's and shape's block as the
@@ -2346,6 +2405,8 @@ struct ExportJob {
     render: Render,
     width: u32,
     height: u32,
+    /// The codec asked for, by name.
+    codec: String,
     masks: Vec<(String, AnalyseRequest)>,
     cutouts: Arc<Cutouts>,
     steadies: Vec<(String, StabilizeRequest)>,
@@ -2360,40 +2421,46 @@ struct ExportJob {
 impl ExportJob {
     /// The whole job, start to end, on the thread it is called from. The
     /// slot is held until this returns, so the next export waits its turn.
-    fn run(self, slot: concat_host::jobs::Job) {
+    fn run(&self, slot: concat_host::jobs::Job) {
+        // Raised once the renderer says it writes H.264 in the codec's place.
+        let mut fell_back = false;
         let outcome = self
             .masks(&slot)
             .and_then(|()| self.steadies(&slot))
             .and_then(|()| self.voices(&slot))
-            .and_then(|()| self.draw(&slot));
-        let event = match outcome {
-            Ok(output) => Event::ExportDone {
+            .and_then(|()| self.draw(&slot, &mut fell_back));
+        match outcome {
+            Ok(output) => (self.events)(Event::ExportDone {
                 job: self.name.clone(),
                 path: self.path.clone(),
                 output,
                 width: self.width,
                 height: self.height,
-            },
-            // Which of the two it was is the job's own answer: the flag
-            // may be raised a moment after a failure, and a failure's words
-            // may say anything.
-            Err(halt) => Event::ExportFailed {
-                job: self.name.clone(),
-                path: self.path.clone(),
-                error: match halt {
-                    Halt::Cancelled => {
-                        ApiError::new(ErrorCode::Cancelled, "The export was cancelled")
-                    }
-                    Halt::Failed(message) => ApiError::failed(message),
+                codec: if fell_back {
+                    export::VideoCodec::H264.name().to_owned()
+                } else {
+                    self.codec.clone()
                 },
-            },
-        };
-        (self.events)(event);
+            }),
+            Err(halt) => self.failed(halt),
+        }
+    }
+
+    /// Says the job ended without its file. Which of the two it was is the
+    /// job's own answer: the flag may be raised a moment after a failure,
+    /// and a failure's words may say anything.
+    fn failed(&self, halt: Halt) {
+        (self.events)(Event::ExportFailed {
+            job: self.name.clone(),
+            path: self.path.clone(),
+            error: halt_error(halt, "The export was cancelled"),
+        });
     }
 
     /// The render itself, where [`Render`] says.
-    fn draw(&self, slot: &concat_host::jobs::Job) -> Result<String, Halt> {
+    fn draw(&self, slot: &concat_host::jobs::Job, fell_back: &mut bool) -> Result<String, Halt> {
         let mut progress = |progress: export::Progress| {
+            *fell_back |= progress.stage == export::RENDERING_IN_H264;
             (self.events)(Event::progress(&self.name, &self.path, progress));
         };
         let order = match &self.render {
@@ -2423,6 +2490,10 @@ impl ExportJob {
         for (media_id, request) in &self.masks {
             if slot.cancelled() {
                 return Err(Halt::Cancelled);
+            }
+            // An export before this one may have found them meanwhile.
+            if Cutouts::outstanding(request) == 0 {
+                continue;
             }
             self.cutouts.analyse(request, &mut |progress| {
                 let (fetching, fraction) = match progress {
@@ -3078,7 +3149,7 @@ mod tests {
     /// An API whose config and data live in a scratch folder that goes
     /// away with the test, and whose events pile up where a test can read
     /// them.
-    fn api() -> (Api, tempfile::TempDir, Arc<Mutex<Vec<Event>>>) {
+    pub(crate) fn api() -> (Api, tempfile::TempDir, Arc<Mutex<Vec<Event>>>) {
         let scratch = tempfile::tempdir().expect("scratch");
         let dirs = AppDirs {
             config: scratch.path().join("config"),
@@ -3093,28 +3164,28 @@ mod tests {
         (api, scratch, events)
     }
 
-    fn ok(response: Response) -> Reply {
+    pub(crate) fn ok(response: Response) -> Reply {
         match response {
             Response::Result(reply) => reply,
             Response::Error(error) => panic!("refused: {error}"),
         }
     }
 
-    fn err(response: Response) -> ApiError {
+    pub(crate) fn err(response: Response) -> ApiError {
         match response {
             Response::Result(_) => panic!("worked, unexpectedly"),
             Response::Error(error) => error,
         }
     }
 
-    fn view(reply: Reply) -> EditorView {
+    pub(crate) fn view(reply: Reply) -> EditorView {
         match reply {
             Reply::View(view) => *view,
             _ => panic!("not a view"),
         }
     }
 
-    fn still(path: &str) -> NewMedia {
+    pub(crate) fn still(path: &str) -> NewMedia {
         NewMedia {
             path: path.to_owned(),
             name: "still.png".to_owned(),
@@ -3134,7 +3205,7 @@ mod tests {
     }
 
     /// A project named `name` under the scratch folder, open.
-    fn project(api: &mut Api, scratch: &tempfile::TempDir, name: &str) -> String {
+    pub(crate) fn project(api: &mut Api, scratch: &tempfile::TempDir, name: &str) -> String {
         let location = scratch.path().to_string_lossy().into_owned();
         ok(api.dispatch(Request::ProjectCreate {
             location: location.clone(),

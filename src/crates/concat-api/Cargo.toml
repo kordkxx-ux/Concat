@@ -12,6 +12,9 @@ concat-doc.workspace = true
 concat-effects.workspace = true
 concat-export.workspace = true
 concat-host.workspace = true
+# What a codec writes here and what a quality comes to, for export.plan.
+concat-media.workspace = true
+log = "0.4"
 # Transcription, for captions.transcribe: whisper.cpp, run on the
 # scheduler's background lane like the window's Captions sheet.
 concat-speech = { workspace = true, features = ["beats", "isolate"] }
