@@ -49,6 +49,9 @@ pub mod rpc;
 mod sound_tests;
 mod sounds;
 pub mod summary;
+mod transcript;
+#[cfg(test)]
+mod transcript_tests;
 mod voice;
 pub mod wire;
 
@@ -276,6 +279,8 @@ pub struct Api {
     capabilities: Vec<String>,
     /// The speech model, kept loaded between transcriptions.
     transcriber: Arc<concat_speech::Transcriber>,
+    /// Which `transcript.find` it hears for just now.
+    hears: transcript::Hears,
     /// The reading-aloud model, kept loaded between readings.
     speech: Arc<concat_speech::Speech>,
     /// The one-at-a-time slot reversed copies are written through.
@@ -355,6 +360,7 @@ impl Api {
             dirs,
             capabilities: CAPABILITIES.iter().map(|name| (*name).to_owned()).collect(),
             transcriber: Arc::new(concat_speech::Transcriber::new()),
+            hears: transcript::Hears::default(),
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
             smoothers: Arc::new(concat_host::Smoothers::new()),
@@ -738,6 +744,28 @@ impl Api {
             )),
             Request::CaptionsEdit { path, edits } => Ok(Reply::CaptionsEdited(Box::new(
                 self.edit_captions(&path, &edits)?,
+            ))),
+            Request::TranscriptFind { path, hearing } => {
+                Ok(Reply::Started(self.find_transcript(&path, &hearing)?))
+            }
+            Request::TranscriptCancel { job } => {
+                self.cancel_transcript(&job)?;
+                Ok(Reply::Done(Done {}))
+            }
+            Request::TranscriptGet {
+                path,
+                hearing,
+                pause,
+            } => Ok(Reply::Transcript(Box::new(
+                self.transcript(&path, &hearing, &pause)?,
+            ))),
+            Request::TranscriptCut {
+                path,
+                hearing,
+                pause,
+                cut,
+            } => Ok(Reply::TranscriptCut(Box::new(
+                self.cut_transcript(&path, &hearing, &pause, &cut)?,
             ))),
             Request::CaptionsCancel { job } => {
                 self.cancel_transcription(&job)?;
@@ -1566,6 +1594,12 @@ impl Api {
                         keyword: word.keyword,
                     })
                     .collect(),
+                keyword_color: document.items.get(row.id).and_then(|item| {
+                    let dm::Content::Title(title) = &item.content else {
+                        return None;
+                    };
+                    title.word_looks.as_ref()?.keyword.color.map(wire::hex)
+                }),
                 heard_in: row.heard_in.map(|clip| clip.to_string()),
             })
             .collect())
@@ -1607,6 +1641,17 @@ impl Api {
                         item: one(id)?,
                         word: *word,
                         on: *on,
+                    },
+                    CaptionEditOp::SetKeywordColor { color, lane_id } => E::SetKeywordColor {
+                        color: color
+                            .as_deref()
+                            .map(wire::colour)
+                            .transpose()
+                            .map_err(ApiError::invalid)?,
+                        lane: lane_id
+                            .as_deref()
+                            .map(|id| lane_of(&document, id))
+                            .transpose()?,
                     },
                     CaptionEditOp::Replace {
                         find,

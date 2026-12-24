@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::message::{
     API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
     ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
-    SoundsInfo, Started, Suggestion, VersionInfo, Written,
+    SoundsInfo, Started, Suggestion, TranscriptCut, TranscriptInfo, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
@@ -90,9 +90,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.useReversed" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
         | "models.delete" | "speech.cancel" | "reverse.cancel" | "smooth.cancel"
-        | "cutout.cancel" | "heads.cancel" | "voice.cancel" | "sounds.cancel" | "duck.cancel" => {
-            of::<Done>(generator)
-        }
+        | "cutout.cancel" | "heads.cancel" | "voice.cancel" | "sounds.cancel" | "duck.cancel"
+        | "transcript.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
@@ -105,6 +104,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "template.save" => of::<TemplateInfo>(generator),
         "export.run"
         | "captions.transcribe"
+        | "transcript.find"
         | "beats.find"
         | "hits.find"
         | "models.download"
@@ -124,6 +124,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),
         "captions.list" => of::<Vec<CaptionInfo>>(generator),
         "captions.edit" => of::<CaptionsEdited>(generator),
+        "transcript.get" => of::<TranscriptInfo>(generator),
+        "transcript.cut" => of::<TranscriptCut>(generator),
         "project.look" => json!({ "description": "What was looked at, as an object." }),
         "bridge.run" => of::<BridgeReport>(generator),
         "project.check" => of::<Vec<Suggestion>>(generator),

@@ -120,6 +120,7 @@ impl Book {
             | Event::CutoutFailed { error, .. }
             | Event::VoiceFailed { error, .. }
             | Event::DuckFailed { error, .. }
+            | Event::TranscriptFailed { error, .. }
             | Event::SoundsFailed { error, .. }
             | Event::ScenesFailed { error, .. }
             | Event::HeadsFailed { error, .. }
@@ -133,6 +134,9 @@ impl Book {
             }
             Event::CaptionsProgress {
                 stage, fraction, ..
+            }
+            | Event::TranscriptProgress {
+                stage, fraction, ..
             } => {
                 status.stage = Some(stage.clone());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
@@ -141,6 +145,7 @@ impl Book {
             | Event::CutoutDone { .. }
             | Event::VoiceDone { .. }
             | Event::DuckDone { .. }
+            | Event::TranscriptDone { .. }
             | Event::SoundsListed { .. }
             | Event::ScenesDone { .. }
             | Event::HeadsDone { .. }
