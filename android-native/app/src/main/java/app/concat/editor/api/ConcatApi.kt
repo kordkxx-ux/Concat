@@ -343,6 +343,11 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun headsCancel(job: String) = request(method("heads.cancel").put("job", job))
 
+    /** Follows a point or a head through the clip, as a job; `track.done` says where it went. See [Follow.request]. */
+    suspend fun clipsTrack(request: JSONObject): String = (request(request) as JSONObject).getString("job")
+
+    suspend fun trackCancel(job: String) = request(method("track.cancel").put("job", job))
+
     /** The engine's own named actions, tried one by one and done together; how each went. */
     suspend fun bridgeRun(path: String, actions: JSONArray): JSONObject =
         request(method("bridge.run").put("path", path).put("actions", actions)) as JSONObject

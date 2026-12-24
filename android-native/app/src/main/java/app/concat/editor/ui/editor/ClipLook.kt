@@ -113,12 +113,13 @@ private fun shapeLabel(shape: String?): String = when (shape) {
  */
 @Composable
 fun MaskPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
-    val first = clip.masks.firstOrNull()
+    // One that cuts nothing is an effect's own place, as tracking makes: not this panel's.
+    val first = clip.masks.firstOrNull { it.optString("mode") != "none" }
     var shape by remember(clip.id) { mutableStateOf(first?.optJSONObject("source")?.optString("shape")?.ifEmpty { null }) }
     var feather by remember(clip.id) { mutableFloatStateOf(first.number("feather", 0.0).toFloat()) }
     var invert by remember(clip.id) { mutableStateOf(first?.optBoolean("invert") ?: false) }
     fun send() {
-        val rest = clip.masks.drop(1)
+        val rest = clip.masks.filter { it !== first }
         val masks = org.json.JSONArray()
         val chosen = shape
         if (chosen != null) {
