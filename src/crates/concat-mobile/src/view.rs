@@ -289,6 +289,17 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
             json!({"subject": format!("{:?}", cutout.subject).to_lowercase()}),
         );
     }
+    if let Some(stabilize) = &picture.stabilize {
+        put(
+            "stabilize",
+            json!({
+                "smoothness": stabilize.smoothness,
+                "maxZoom": stabilize.max_zoom,
+                "keepRotation": stabilize.keep_rotation,
+                "tripod": stabilize.tripod,
+            }),
+        );
+    }
     put("scale", json!(picture.scale.value));
     put("offsetX", json!(picture.offset_x.value));
     put("offsetY", json!(picture.offset_y.value));

@@ -82,7 +82,7 @@ pub use projects::ProjectInfo;
 pub use reverse::{ReverseRequest, Reversers};
 pub use session::{Change, ProjectSettings, Session};
 pub use smooth::{SmoothRequest, Smoothers};
-pub use stabilize::{StabilizeRequest, Stabilizers};
+pub use stabilize::{StabilizeRequest, Stabilizers, Steadied, SteadyClip};
 pub use titles::{TitleClip, Titles};
 
 /// The one scheduler every decode for the screen goes through: the

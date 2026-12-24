@@ -33,6 +33,7 @@ mod speed_curve_tests;
 #[cfg(test)]
 mod test_doc;
 
+pub use resolve::correction_of;
 use resolve::{
     BuiltTimeline, TransitionSpan, Treatment, animation_of, build_timeline, quantise, quantise_at,
 };

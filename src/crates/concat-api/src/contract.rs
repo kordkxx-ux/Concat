@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::message::{
     API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
     ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
-    SoundsInfo, Started, Suggestion, VersionInfo, Written,
+    SoundsInfo, Started, SteadyInfo, Suggestion, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
@@ -90,9 +90,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.useReversed" => of::<EditorView>(generator),
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
         | "models.delete" | "speech.cancel" | "reverse.cancel" | "smooth.cancel"
-        | "cutout.cancel" | "heads.cancel" | "voice.cancel" | "sounds.cancel" | "duck.cancel" => {
-            of::<Done>(generator)
-        }
+        | "cutout.cancel" | "stabilize.cancel" | "heads.cancel" | "voice.cancel"
+        | "sounds.cancel" | "duck.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
@@ -114,11 +113,13 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.scenes"
         | "clips.heads"
         | "cutout.prepare"
+        | "stabilize.prepare"
         | "voice.prepare"
         | "sounds.refresh"
         | "sounds.fetch"
         | "duck.find" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
+        "stabilize.status" => of::<SteadyInfo>(generator),
         "sounds.list" => of::<SoundsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
         "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),

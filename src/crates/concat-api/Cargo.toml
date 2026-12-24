@@ -32,6 +32,8 @@ schemars = { workspace = true, optional = true }
 schema = ["dep:schemars", "concat-host/schema"]
 
 [dev-dependencies]
+# A shaky shot to measure.
+concat-media.workspace = true
 tempfile = "3"
 
 [lints]
