@@ -28,6 +28,7 @@ val MAIN_TOOLS: List<MainTool> = listOf(
     MainTool("audio", ConcatIcons.Music, R.string.common_audio),
     MainTool("text", ConcatIcons.TextMark, R.string.common_text),
     MainTool("captions", ConcatIcons.Rows, R.string.captions_captions),
+    MainTool("script", ConcatIcons.AlignLeft, R.string.phoneScript_title),
     MainTool("overlay", ConcatIcons.Image, R.string.phoneEditor_overlay),
     MainTool("stickers", ConcatIcons.Sticker, R.string.mediaPane_stickers),
     MainTool("filters", ConcatIcons.Filter, R.string.mediaPane_filters),

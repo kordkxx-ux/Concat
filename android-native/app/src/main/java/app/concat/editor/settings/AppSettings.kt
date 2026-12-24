@@ -93,6 +93,10 @@ object AppSettings {
     var beatSmart by flag("beatSmart", true)
     var beatFill by flag("beatFill", true)
 
+    /** Who listens for the video's text: a speech model's id and a language's code, empty for the first there is and for by ear. */
+    var scriptModel by words("scriptModel", "")
+    var scriptLanguage by words("scriptLanguage", "")
+
     /** The main menu's tools as the person put them, by id, and the ones put away. */
     private var orderText by words("tools", "")
     private var hiddenText by words("toolsHidden", "")
