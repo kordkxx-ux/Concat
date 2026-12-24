@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "الافتراضي في الهاتف",
   "phoneSpeech.readAloud": "قراءة بصوت عالٍ",
   "phoneSpeech.speak": "تحدّث وضع عند رأس التشغيل",
+  "phoneSteady.measure": "قياس الاهتزاز",
+  "phoneSteady.unmeasured": "لم يُقَس الاهتزاز، لذلك يظهر المقطع كما صُوِّر.",
   "phoneStickers.add": "إضافة {0}",
   "phoneStickers.none": "الملصقات في الطريق.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

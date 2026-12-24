@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "Telefonun varsayılanı",
   "phoneSpeech.readAloud": "Sesli oku",
   "phoneSpeech.speak": "Konuş ve oynatma kafasına yerleştir",
+  "phoneSteady.measure": "Titremeyi ölç",
+  "phoneSteady.unmeasured": "Titreme ölçülmedi, bu yüzden klip çekildiği gibi gösteriliyor.",
   "phoneStickers.add": "{0} ekle",
   "phoneStickers.none": "Çıkartmalar yolda.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

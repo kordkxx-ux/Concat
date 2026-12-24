@@ -162,6 +162,8 @@ data class Clip(
     val masks: List<JSONObject> = emptyList(),
     /** The entrance (`in`), exit (`out`) and loop (`loop`), or none. */
     val motion: JSONObject? = null,
+    /** How its shake is taken out, or none. */
+    val steady: Steady? = null,
 ) {
     val end get() = start + duration
 
@@ -284,6 +286,7 @@ data class ProjectView(
                         cutout = it.optJSONObject("cutout") != null || it.optBoolean("cutout"),
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
+                        steady = Steady.from(it.optJSONObject("stabilize")),
                     )
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },

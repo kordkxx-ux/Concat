@@ -357,6 +357,19 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun cutoutCancel(job: String) = request(method("cutout.cancel").put("job", job))
 
+    /**
+     * Measures the shake of the stabilized clips that is not known yet; the
+     * job's name. With [retry] also of those the app once closed on.
+     */
+    suspend fun stabilizePrepare(path: String, retry: Boolean): String =
+        (request(method("stabilize.prepare").put("path", path).put("retry", retry)) as JSONObject).getString("job")
+
+    suspend fun stabilizeCancel(job: String) = request(method("stabilize.cancel").put("job", job))
+
+    /** How each stabilized clip stands. */
+    suspend fun stabilizeStatus(path: String): List<SteadyClip> =
+        SteadyClip.list(request(method("stabilize.status").put("path", path)) as JSONObject)
+
     /** The clips' subjects on a track above, cut out, with [front] on them and [back] on the clips beneath. */
     suspend fun clipsSeparate(path: String, clipIds: List<String>, subject: String, front: JSONArray, back: JSONArray) = view(
         method("clips.separate").put("path", path).put("clipIds", JSONArray(clipIds)).put("subject", subject).put("front", front).put("back", back),
@@ -427,6 +440,10 @@ object Commands {
         "cutout",
         if (subject == null) JSONObject.NULL else JSONObject().put("mode", "auto").put("subject", subject).put("feather", 0.006),
     )
+
+    /** The clip's shake taken out, or left in for none. */
+    fun setClipStabilize(clipId: String, steady: Steady?) =
+        op("setClipStabilize").put("clipId", clipId).put("stabilize", steady?.json() ?: JSONObject.NULL)
 
     /** One knob of the clip's [entry]th effect keyed at a share of the clip. */
     fun setEffectKey(clipId: String, entry: Int, key: String, at: Double, value: Double) =

@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "ফোনের ডিফল্ট",
   "phoneSpeech.readAloud": "পড়ে শোনান",
   "phoneSpeech.speak": "বলুন এবং প্লেহেডে বসান",
+  "phoneSteady.measure": "কাঁপুনি মাপুন",
+  "phoneSteady.unmeasured": "কাঁপুনি মাপা হয়নি, তাই ক্লিপটি যেমন তোলা হয়েছে তেমনই দেখাচ্ছে।",
   "phoneStickers.add": "{0} যোগ করুন",
   "phoneStickers.none": "স্টিকার আসছে।",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

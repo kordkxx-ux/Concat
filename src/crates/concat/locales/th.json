@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "ค่าเริ่มต้นของโทรศัพท์",
   "phoneSpeech.readAloud": "อ่านออกเสียง",
   "phoneSpeech.speak": "พูดและวางที่หัวอ่าน",
+  "phoneSteady.measure": "วัดการสั่น",
+  "phoneSteady.unmeasured": "ยังไม่ได้วัดการสั่น คลิปจึงแสดงตามที่ถ่ายมา",
   "phoneStickers.add": "เพิ่ม{0}",
   "phoneStickers.none": "สติกเกอร์กำลังจะมา",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

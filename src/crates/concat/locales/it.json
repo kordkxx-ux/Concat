@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "Predefinita del telefono",
   "phoneSpeech.readAloud": "Leggi ad alta voce",
   "phoneSpeech.speak": "Pronuncia e inserisci alla testina",
+  "phoneSteady.measure": "Misura il tremolio",
+  "phoneSteady.unmeasured": "Il tremolio non è misurato, quindi la clip appare come è stata girata.",
   "phoneStickers.add": "Aggiungi {0}",
   "phoneStickers.none": "Gli sticker stanno arrivando.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "Par défaut du téléphone",
   "phoneSpeech.readAloud": "Lire à voix haute",
   "phoneSpeech.speak": "Dire et placer à la tête de lecture",
+  "phoneSteady.measure": "Mesurer les tremblements",
+  "phoneSteady.unmeasured": "Les tremblements ne sont pas mesurés, le clip s’affiche donc tel qu’il a été filmé.",
   "phoneStickers.add": "Ajouter {0}",
   "phoneStickers.none": "Les stickers arrivent.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

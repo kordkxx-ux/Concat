@@ -9,6 +9,7 @@ import app.concat.editor.api.Clip
 import app.concat.editor.api.Commands
 import app.concat.editor.api.KeyEase
 import app.concat.editor.api.Reframe
+import app.concat.editor.api.Steady
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.export.ExportQuality
 import app.concat.editor.export.ExportState
@@ -76,7 +77,7 @@ object Smoke {
                         nod(app, path, clipId)
                         // The clip is black all through: a title says in the pictures that the preview draws.
                         app.api.apply(path, Commands.addTextClip(0.0, Commands.textStyle("OverFlow", 0.12, "#ffb020")))
-                        panels(path)
+                        panels(app, path)
                         light(app, end)
                         Log.i(TAG, "smoke: export finished: ${end.file} (${end.bytes} bytes)")
                     }
@@ -116,6 +117,8 @@ object Smoke {
                 val layers = app.api.bridgeRun(path, JSONArray().put(JSONObject().put("do", "cutout_in").put("clip", second).put("seconds", 0.3)).put(JSONObject().put("do", "duplicate_over").put("clip", clipId).put("cutout", false)))
                 Log.i(TAG, "smoke: note: layers: $layers")
             }
+            // Only asked for: measuring it is the editor's to do, once it opens.
+            app.api.apply(path, Commands.setClipStabilize(clipId, Steady()))
             // Two keyframes, for the curve between them to be shown.
             app.api.apply(path, Commands.batch(listOf(0.0 to 1.0, 1.0 to 1.4).map { (at, scale) -> Commands.setClipKey(clipId, "scale", at, scale, KeyEase.OVERSHOOT) }))
             app.api.save(path)
@@ -128,12 +131,13 @@ object Smoke {
      * Each of OverFlow's screens up for a moment: one that cannot be drawn
      * takes the app down with it. The script takes a picture at each line.
      */
-    private suspend fun panels(path: String) {
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "beats", "ai", "critic", "remap", "hits", "speed", "before", "editor")) {
+    private suspend fun panels(app: ConcatApplication, path: String) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "stabilize", "beats", "ai", "critic", "remap", "hits", "speed", "before", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")
             delay(4_000)
+            if (tool == "stabilize") Log.i(TAG, "smoke: note: stabilized: ${runCatching { app.api.stabilizeStatus(path) }}")
         }
         for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "settings.Storage", "home")) {
             show.value = "" to page

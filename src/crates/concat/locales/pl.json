@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "Domyślny telefonu",
   "phoneSpeech.readAloud": "Czytaj na głos",
   "phoneSpeech.speak": "Wypowiedz i umieść na głowicy odtwarzania",
+  "phoneSteady.measure": "Zmierz drgania",
+  "phoneSteady.unmeasured": "Drgania nie są zmierzone, więc klip jest pokazywany tak, jak go nagrano.",
   "phoneStickers.add": "Dodaj: {0}",
   "phoneStickers.none": "Naklejki są w drodze.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

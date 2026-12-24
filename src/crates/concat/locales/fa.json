@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "پیش‌فرض گوشی",
   "phoneSpeech.readAloud": "بلندخوانی",
   "phoneSpeech.speak": "بگو و روی نشانگر پخش قرار بده",
+  "phoneSteady.measure": "اندازه‌گیری لرزش",
+  "phoneSteady.unmeasured": "لرزش اندازه‌گیری نشده است، بنابراین کلیپ همان‌طور که ضبط شده نمایش داده می‌شود.",
   "phoneStickers.add": "افزودن {0}",
   "phoneStickers.none": "استیکرها در راه‌اند.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

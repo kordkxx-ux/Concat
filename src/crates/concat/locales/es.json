@@ -1011,6 +1011,8 @@
   "phoneSpeech.phoneDefault": "Predeterminada del teléfono",
   "phoneSpeech.readAloud": "Leer en voz alta",
   "phoneSpeech.speak": "Hablar y colocar en el cabezal",
+  "phoneSteady.measure": "Medir la vibración",
+  "phoneSteady.unmeasured": "La vibración no está medida, así que el clip se muestra tal como se grabó.",
   "phoneStickers.add": "Añadir {0}",
   "phoneStickers.none": "Los stickers están en camino.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",
