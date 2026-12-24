@@ -7,7 +7,6 @@ import android.app.Application
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,10 +52,12 @@ import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.glass.AlertDialog
 import app.concat.editor.ui.glass.Switch
 import app.concat.editor.ui.glass.TextButton
+import app.concat.editor.ui.glass.gloss
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Glow
+import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -310,9 +311,9 @@ private fun Note(text: String) = Text(text, style = ConcatType.label, color = Co
 
 @Composable
 private fun Card(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(Radii.xl)
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(ConcatColors.panel.copy(alpha = 0.86f)).border(1.dp, ConcatColors.line, shape).padding(14.dp),
+        Modifier.fillMaxWidth().clip(shape).background(ConcatColors.panel).gloss(shape, 0.2f).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         content = content,
     )
