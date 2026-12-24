@@ -80,10 +80,19 @@ fun TrackPanel(track: TrackViewModel, editor: EditorViewModel, position: Double,
     val film = view?.clip(now.film)
     val found = film?.let { now.found[it.id] }
     val on = film != null && position >= film.start && position < film.end
+    var casting by rememberSaveable { mutableStateOf(false) }
+    val riders = remember(view, film) { if (view != null && film != null) Follow.riders(view, film) else emptyList() }
+    val rider = riders.firstOrNull { it.id == ui.selected }
     LaunchedEffect(view != null) { if (view != null) track.open(view, position) }
 
     ToolPanel(stringResource(R.string.phoneTrack_title), onClose = onClose, actions = {
-        if (now.running == null && now.pointing != Pointing.Rest && film != null) {
+        if (now.running != null || film == null) return@ToolPanel
+        // Up here so that it is at hand however long the body is.
+        if (now.pointing == Pointing.Rest) {
+            if (found != null && rider != null && !casting) {
+                AccentButton(stringResource(R.string.phoneTrack_attach), { track.attach(editor, rider.id, film, position) }, Modifier.padding(end = Spacing.sm), enabled = !ui.busy, icon = ConcatIcons.Link, height = 34.dp)
+            }
+        } else {
             AccentButton(
                 stringResource(R.string.phoneTrack_go),
                 {
@@ -122,16 +131,14 @@ fun TrackPanel(track: TrackViewModel, editor: EditorViewModel, position: Double,
                 }
                 PanelLabel(stringResource(if (!on) R.string.phoneTrack_noFilm else if (now.aim.head) R.string.phoneTrack_headNote else R.string.phoneTrack_pointNote))
             }
-            else -> FoundBody(track, editor, now, film, found, position, on)
+            else -> FoundBody(track, editor, now, film, found, position, on, casting, { casting = it }) { RideBody(track, editor, now, found, riders, rider, film, ui.busy) }
         }
     }
 }
 
 /** What was found, where it is lost, and what goes along with it. */
 @Composable
-private fun FoundBody(track: TrackViewModel, editor: EditorViewModel, now: TrackUi, film: Clip, found: Follow.Found, position: Double, on: Boolean) {
-    val ui by editor.ui.collectAsStateWithLifecycle()
-    var casting by rememberSaveable { mutableStateOf(false) }
+private fun FoundBody(track: TrackViewModel, editor: EditorViewModel, now: TrackUi, film: Clip, found: Follow.Found, position: Double, on: Boolean, casting: Boolean, onCasting: (Boolean) -> Unit, ride: @Composable () -> Unit) {
     // The picture was moved, cut or cropped since: the places on the preview are not where they were.
     val same = remember(film, found) { Follow.shapeOf(film) == found.shape }
 
@@ -151,24 +158,22 @@ private fun FoundBody(track: TrackViewModel, editor: EditorViewModel, now: Track
         }
     }
     GlassTabs(listOf(stringResource(R.string.phoneTrack_attach), stringResource(R.string.common_effects)), if (casting) 1 else 0, {
-        casting = it == 1
+        onCasting(it == 1)
         track.settle()
     }, Modifier.fillMaxWidth())
     now.said?.let { PanelLabel(it) }
-    if (casting) CastBody(track, editor, now, film, found) else RideBody(track, editor, now, film, found, position, ui)
+    if (casting) CastBody(track, editor, now, film, found) else ride()
 }
 
 @Composable
-private fun RideBody(track: TrackViewModel, editor: EditorViewModel, now: TrackUi, film: Clip, found: Follow.Found, position: Double, ui: EditorUi) {
-    val riders = ui.view?.let { Follow.riders(it, film) }.orEmpty()
-    val rider = riders.firstOrNull { it.id == ui.selected }
+private fun RideBody(track: TrackViewModel, editor: EditorViewModel, now: TrackUi, found: Follow.Found, riders: List<Clip>, rider: Clip?, film: Clip, busy: Boolean) {
     PanelLabel(stringResource(if (riders.isEmpty()) R.string.phoneTrack_nothingOver else R.string.phoneTrack_attachNote))
     Chips {
         for (one in riders) ChoiceChip(one.called(), one.id == rider?.id, {
             track.settle()
             editor.select(one.id)
         })
-        GhostButton(stringResource(R.string.phonePanels_addText), { track.attachWords(editor, film) }, enabled = !ui.busy, icon = ConcatIcons.Plus, height = 34.dp)
+        GhostButton(stringResource(R.string.phonePanels_addText), { track.attachWords(editor, film) }, enabled = !busy, icon = ConcatIcons.Plus, height = 34.dp)
     }
     if (rider == null) return
     val ride = now.ride
@@ -179,7 +184,6 @@ private fun RideBody(track: TrackViewModel, editor: EditorViewModel, now: TrackU
     }
     if (found.lost.isNotEmpty()) LostChips(ride.lost) { track.ride(editor, ride.copy(lost = it)) }
     Knob(stringResource(R.string.phoneHead_smooth), ride.smooth ?: if (found.aim.head) 10.0 else 0.0, 0.0, 100.0, { "${it.roundToInt()}%" }) { track.ride(editor, ride.copy(smooth = it)) }
-    AccentButton(stringResource(R.string.phoneTrack_attach), { track.attach(editor, rider.id, film, position) }, Modifier.fillMaxWidth(), enabled = !ui.busy, icon = ConcatIcons.Link, height = 38.dp)
 }
 
 @Composable
