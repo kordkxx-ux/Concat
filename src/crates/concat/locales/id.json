@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "Bawaan ponsel",
   "phoneSpeech.readAloud": "Baca nyaring",
   "phoneSpeech.speak": "Ucapkan dan taruh di playhead",
+  "phoneSteady.measure": "Ukur guncangan",
+  "phoneSteady.unmeasured": "Guncangan belum diukur, jadi klip tampil seperti saat direkam.",
   "phoneStickers.add": "Tambah {0}",
   "phoneStickers.none": "Stiker segera hadir.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

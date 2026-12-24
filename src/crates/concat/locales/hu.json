@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "A telefon alapértelmezettje",
   "phoneSpeech.readAloud": "Felolvasás",
   "phoneSpeech.speak": "Beszéd és elhelyezés a lejátszófejnél",
+  "phoneSteady.measure": "Remegés mérése",
+  "phoneSteady.unmeasured": "A remegés nincs megmérve, ezért a klip úgy látszik, ahogy felvették.",
   "phoneStickers.add": "{0} hozzáadása",
   "phoneStickers.none": "A matricák úton vannak.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

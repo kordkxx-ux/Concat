@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "Zadano na telefonu",
   "phoneSpeech.readAloud": "Čitaj naglas",
   "phoneSpeech.speak": "Govori i postavi na glavu za reprodukciju",
+  "phoneSteady.measure": "Izmjeri podrhtavanje",
+  "phoneSteady.unmeasured": "Podrhtavanje nije izmjereno, pa se isječak prikazuje kako je snimljen.",
   "phoneStickers.add": "Dodaj {0}",
   "phoneStickers.none": "Naljepnice stižu uskoro.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

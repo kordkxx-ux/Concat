@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "По умолчанию в телефоне",
   "phoneSpeech.readAloud": "Озвучить текст",
   "phoneSpeech.speak": "Озвучить и поместить под курсор",
+  "phoneSteady.measure": "Измерить дрожание",
+  "phoneSteady.unmeasured": "Дрожание не измерено, поэтому клип показывается как снят.",
   "phoneStickers.add": "Добавить: {0}",
   "phoneStickers.none": "Стикеры уже в пути.",
   "phoneStorage.askExports": "Удалить из приложения готовые видео: {0} ({1})? Сначала проверьте, что нужные есть в галерее.",

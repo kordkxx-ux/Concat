@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "Mặc định của điện thoại",
   "phoneSpeech.readAloud": "Đọc to",
   "phoneSpeech.speak": "Đọc và đặt tại đầu phát",
+  "phoneSteady.measure": "Đo độ rung",
+  "phoneSteady.unmeasured": "Độ rung chưa được đo nên clip hiển thị như lúc quay.",
   "phoneStickers.add": "Thêm {0}",
   "phoneStickers.none": "Nhãn dán sắp ra mắt.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

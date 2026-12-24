@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "Типовий для телефона",
   "phoneSpeech.readAloud": "Озвучити текст",
   "phoneSpeech.speak": "Озвучити й розмістити на курсорі",
+  "phoneSteady.measure": "Виміряти тремтіння",
+  "phoneSteady.unmeasured": "Тремтіння не виміряно, тому кліп показується як знято.",
   "phoneStickers.add": "Додати: {0}",
   "phoneStickers.none": "Наліпки вже в дорозі.",
   "phoneStorage.askExports": "Видалити із застосунку готові відео: {0} ({1})? Спершу перевірте, що потрібні є в галереї.",

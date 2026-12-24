@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "Phone's default",
   "phoneSpeech.readAloud": "Read aloud",
   "phoneSpeech.speak": "Speak and place at playhead",
+  "phoneSteady.measure": "Measure the shake",
+  "phoneSteady.unmeasured": "The shake is not measured, so the clip shows as shot.",
   "phoneStickers.add": "Add {0}",
   "phoneStickers.none": "The stickers are on their way.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

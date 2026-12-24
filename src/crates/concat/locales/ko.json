@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "휴대폰 기본값",
   "phoneSpeech.readAloud": "소리 내어 읽기",
   "phoneSpeech.speak": "읽고 재생 헤드에 배치",
+  "phoneSteady.measure": "흔들림 측정",
+  "phoneSteady.unmeasured": "흔들림이 측정되지 않아 클립이 촬영된 그대로 표시됩니다.",
   "phoneStickers.add": "{0} 추가",
   "phoneStickers.none": "스티커가 곧 제공됩니다.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

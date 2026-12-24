@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "Padrão do celular",
   "phoneSpeech.readAloud": "Ler em voz alta",
   "phoneSpeech.speak": "Falar e colocar no cursor",
+  "phoneSteady.measure": "Medir o tremor",
+  "phoneSteady.unmeasured": "O tremor não foi medido, então o clipe aparece como foi gravado.",
   "phoneStickers.add": "Adicionar {0}",
   "phoneStickers.none": "Os adesivos estão a caminho.",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",

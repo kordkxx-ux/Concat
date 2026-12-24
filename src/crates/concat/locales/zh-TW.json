@@ -1004,6 +1004,8 @@
   "phoneSpeech.phoneDefault": "手機預設",
   "phoneSpeech.readAloud": "朗讀",
   "phoneSpeech.speak": "朗讀並放在播放頭處",
+  "phoneSteady.measure": "測量晃動",
+  "phoneSteady.unmeasured": "尚未測量晃動，因此片段會以拍攝時的樣子顯示。",
   "phoneStickers.add": "新增{0}",
   "phoneStickers.none": "貼圖即將推出。",
   "phoneStorage.askExports": "Delete {0} finished videos ({1}) from the app? Check first that the ones you need are in the gallery.",
