@@ -213,14 +213,16 @@ impl Drop for Aac {
 
 /// [`super::mix_to_file_with`] for an AAC file on a phone: the mix through
 /// Android's encoder into the file FFmpeg muxes, cut to the mix's length to
-/// the sample as the FFmpeg path cuts it.
+/// the sample as the FFmpeg path cuts it. `window` as for
+/// [`super::mix_to_file_until`].
 pub(super) fn mix(
     clips: &[AudioClip],
     buses: &[AudioBus],
-    duration: f64,
+    window: (f64, f64),
     destination: &Path,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<()> {
+    let duration = window.1 - window.0;
     let mut aac = Aac::open(destination)?;
     let mut output = ffmpeg::format::output(destination)
         .map_err(|error| ffi::fail("create", destination, error))?;
@@ -289,7 +291,7 @@ pub(super) fn mix(
     run_mix(
         clips,
         buses,
-        (0.0, duration),
+        window,
         "s16",
         Some(FRAME as u32),
         destination,

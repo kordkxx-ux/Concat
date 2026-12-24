@@ -23,9 +23,9 @@ use std::time::Duration;
 
 use concat_core::frame::YuvLayout;
 use concat_core::time::{FrameRate, Rational};
-use concat_media::{Encoder, Error};
+use concat_media::Error;
 
-use crate::{Drawn, Writer};
+use crate::{Drawn, Sink, Writer};
 
 /// How long a part runs. Long enough that opening an encoder for each
 /// costs nothing that shows; short enough that an export that stops loses
@@ -51,21 +51,27 @@ pub struct Resume {
     pub stop_after: Option<usize>,
 }
 
-/// The ranges of frames an export of `total` frames is written in.
-pub(crate) fn ranges(total: i64, rate: FrameRate, part_frames: Option<i64>) -> Vec<Range<i64>> {
+/// The ranges of frames an export of `frames` is written in.
+pub(crate) fn ranges(
+    frames: Range<i64>,
+    rate: FrameRate,
+    part_frames: Option<i64>,
+) -> Vec<Range<i64>> {
+    let total = frames.end - frames.start;
     let fps = rate.fps().as_f64();
     let size = match part_frames {
         Some(frames) => frames.max(1),
         None => {
             if (total as f64) < fps * WHOLE_UNDER_SECONDS as f64 {
-                return std::iter::once(0..total).collect();
+                return std::iter::once(frames).collect();
             }
             ((fps * PART_SECONDS as f64).round() as i64).max(1)
         }
     };
-    (0..total)
+    frames
+        .clone()
         .step_by(usize::try_from(size).unwrap_or(usize::MAX))
-        .map(|start| start..(start + size).min(total))
+        .map(|start| start..(start + size).min(frames.end))
         .collect()
 }
 
@@ -157,7 +163,7 @@ fn record(folder: &Path, fingerprint: &str, done: usize) -> std::io::Result<()> 
 }
 
 /// Opens an encoder writing to the path given.
-pub(crate) type Open = Arc<dyn Fn(&Path) -> Result<Encoder, Error> + Send + Sync>;
+pub(crate) type Open = Arc<dyn Fn(&Path) -> Result<Sink, Error> + Send + Sync>;
 
 /// The picture's writer, whole or in parts. Takes the frames in order and
 /// hands each to the part it belongs to, closing one part's encoder and
@@ -193,15 +199,15 @@ pub(crate) struct Split {
 }
 
 impl Split {
-    /// The writer for a pass: whole to `destination` when `plan` is None;
-    /// otherwise in the plan's parts, taking up those a manifest for this
+    /// The writer for a pass over `frames`: whole to `destination` when
+    /// `plan` is None; otherwise in the plan's parts, taking up those a manifest for this
     /// export says are done. `settings` is what the pass encodes with,
     /// part of the parts' fingerprint. `warm`: frames drawn and dropped
-    /// before a part taken up part way, for drawing that remembers the
+    /// before a first frame that is not the timeline's own, for drawing that remembers the
     /// frames before (a person's cutout).
     pub(crate) fn start(
         destination: &Path,
-        total: i64,
+        frames: Range<i64>,
         rate: FrameRate,
         plan: Option<&Plan>,
         settings: &str,
@@ -216,8 +222,8 @@ impl Split {
             rate,
             open,
             current: None,
-            next: 0,
-            keep_from: 0,
+            next: (frames.start - warm).max(0),
+            keep_from: frames.start,
             takes: None,
             encoder: String::new(),
             busy: Duration::ZERO,
@@ -226,7 +232,7 @@ impl Split {
             written_now: 0,
         };
         match plan.filter(|plan| plan.ranges.len() > 1) {
-            None => split.files = vec![(destination.to_path_buf(), 0..total)],
+            None => split.files = vec![(destination.to_path_buf(), frames)],
             Some(plan) => {
                 let fingerprint = digest(&format!("{}\n{settings}", plan.identity));
                 let done = finished(
@@ -266,14 +272,10 @@ impl Split {
                 split.stop_after = plan.stop_after;
                 if let Some((_, range)) = split.files.get(done) {
                     split.keep_from = range.start;
-                    split.next = if done == 0 {
-                        0
-                    } else {
-                        (range.start - warm).max(0)
-                    };
+                    split.next = (range.start - warm).max(0);
                 } else {
-                    split.keep_from = total;
-                    split.next = total;
+                    split.keep_from = frames.end;
+                    split.next = frames.end;
                 }
             }
         }
@@ -385,12 +387,15 @@ impl Split {
         if self.folder.is_none() {
             return Ok(self.busy);
         }
+        // The file starts at the first frame written, wherever on the
+        // timeline that is.
+        let origin = self.files.first().map_or(0, |(_, range)| range.start);
         let parts: Vec<concat_media::join::Part> = self
             .files
             .iter()
             .map(|(path, range)| concat_media::join::Part {
                 path: path.clone(),
-                start: self.rate.time_of_frame(range.start),
+                start: self.rate.time_of_frame(range.start - origin),
             })
             .collect();
         let total = self.files.last().map_or(0, |(_, range)| range.end);
@@ -422,14 +427,14 @@ mod tests {
     #[test]
     fn a_short_export_is_one_part() {
         let rate = FrameRate::THIRTY;
-        assert_eq!(ranges(30 * 119, rate, None), vec![0..30 * 119]);
+        assert_eq!(ranges(0..30 * 119, rate, None), vec![0..30 * 119]);
     }
 
     #[test]
     fn a_long_export_is_parts_of_thirty_seconds_covering_every_frame_once() {
         let rate = FrameRate::THIRTY;
         let total = 30 * 125 + 7;
-        let parts = ranges(total, rate, None);
+        let parts = ranges(0..total, rate, None);
         assert_eq!(parts.len(), 5);
         assert_eq!(parts[0], 0..900);
         assert_eq!(parts.last().cloned(), Some(3600..total));
@@ -441,8 +446,12 @@ mod tests {
     #[test]
     fn a_named_part_size_parts_even_a_short_export() {
         assert_eq!(
-            ranges(25, FrameRate::THIRTY, Some(10)),
+            ranges(0..25, FrameRate::THIRTY, Some(10)),
             vec![0..10, 10..20, 20..25]
+        );
+        assert_eq!(
+            ranges(40..65, FrameRate::THIRTY, Some(10)),
+            vec![40..50, 50..60, 60..65]
         );
     }
 

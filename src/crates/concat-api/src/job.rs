@@ -54,6 +54,21 @@ impl Book {
         inner.states.insert(status.job.clone(), status);
     }
 
+    /// A job that waited for its turn has it: it is running, stopped by
+    /// `cancel` from here on, and stopped already if it was asked to be.
+    pub(crate) fn turn(&self, job: &str, cancel: Arc<AtomicBool>) {
+        let mut inner = self.inner();
+        if let Some(status) = inner.states.get_mut(job) {
+            status.state = JobState::Running;
+        }
+        if let Some(flag) = inner.running.get_mut(job) {
+            if flag.load(Ordering::Relaxed) {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            *flag = cancel;
+        }
+    }
+
     /// Folds one event into its job's state. The last event of a job
     /// moves it to the finished list and lets its flag go.
     pub(crate) fn record(&self, event: &Event) {
@@ -98,9 +113,11 @@ impl Book {
                 output,
                 width,
                 height,
+                codec,
                 ..
             } => {
                 status.state = JobState::Done;
+                status.codec = Some(codec.clone());
                 status.output = output.clone();
                 status.width = Some(*width);
                 status.height = Some(*height);
@@ -200,7 +217,7 @@ impl Book {
                 };
             }
         }
-        if status.state != JobState::Running {
+        if !matches!(status.state, JobState::Running | JobState::Queued) {
             inner.running.remove(&job);
             if let Some(done) = inner.states.remove(&job) {
                 inner.finished.push_back(done);
@@ -237,7 +254,7 @@ impl Book {
         })
     }
 
-    /// How many jobs are running: begun and not yet finished.
+    /// How many jobs are running or waiting for their turn: begun and not yet finished.
     pub(crate) fn running(&self) -> usize {
         self.inner().running.len()
     }
@@ -292,6 +309,7 @@ mod tests {
             output: "/o.mp4".to_owned(),
             width: 16,
             height: 9,
+            codec: "h264".to_owned(),
         });
         let done = book.status("j1").expect("still known");
         assert_eq!(done.state, JobState::Done);
@@ -319,6 +337,7 @@ mod tests {
             output: "/o.mp4".to_owned(),
             width: 16,
             height: 9,
+            codec: "h264".to_owned(),
         });
         let done = book.status("j1").expect("still known");
         assert_eq!(done.state, JobState::Done);

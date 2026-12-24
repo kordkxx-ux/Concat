@@ -206,7 +206,9 @@ pub enum Request {
     /// frame loop and the mix. Returns at once with the job's name; the
     /// render runs on its own thread and reports through [`Event`]s, ending
     /// in [`Event::ExportDone`] or [`Event::ExportFailed`]. One export runs
-    /// at a time; a second is refused as [`ErrorCode::Busy`].
+    /// at a time; a second is refused as [`ErrorCode::Busy`], or with
+    /// `queue` waits for its turn. Either way it renders the edit as it is
+    /// now, whatever is changed while it waits.
     #[serde(rename = "export.run")]
     ExportRun {
         /// The project folder.
@@ -215,7 +217,47 @@ pub enum Request {
         #[serde(flatten)]
         spec: ExportSpec,
     },
-    /// Stops a running export at its next frame. The job then ends with
+    /// What [`Request::ExportRun`] would write for the same fields: the size,
+    /// the rate, the codec, the bitrate, how large the file comes to, and
+    /// what stands in the way of the target named. Nothing is written, and
+    /// `output` may be empty.
+    #[serde(rename = "export.plan")]
+    ExportPlan {
+        /// The project folder.
+        path: String,
+        /// How it would be rendered.
+        #[serde(flatten)]
+        spec: ExportSpec,
+    },
+    /// The places an export can be made for, and what each takes: the names
+    /// [`ExportSpec::target`] knows.
+    #[serde(rename = "export.targets")]
+    ExportTargets,
+    /// Which formats this machine writes at a size and rate, 1080x1920 at 30
+    /// when not said. Answers at once with what is known: where a chip has to
+    /// be asked first, which takes seconds on some phones, it is asked in the
+    /// background and `ready` is false until it has answered. Ask again then.
+    #[serde(rename = "export.codecs")]
+    ExportCodecs {
+        /// The file's width.
+        #[serde(default)]
+        width: Option<u32>,
+        /// The file's height.
+        #[serde(default)]
+        height: Option<u32>,
+        /// Frame rate numerator.
+        #[serde(default)]
+        rate_num: Option<i64>,
+        /// Frame rate denominator; 1 when absent.
+        #[serde(default)]
+        rate_den: Option<i64>,
+    },
+    /// Every export asked for in this session, oldest first: the ones that
+    /// ended lately, the one running and the ones waiting, in their order.
+    #[serde(rename = "export.list")]
+    ExportList,
+    /// Stops a running export at its next frame, or takes one that waits out
+    /// of the queue. The job then ends with
     /// [`Event::ExportFailed`] carrying [`ErrorCode::Cancelled`].
     #[serde(rename = "export.cancel")]
     ExportCancel {
@@ -917,8 +959,12 @@ pub struct ExportSpec {
     /// Frame rate denominator; the timeline's when absent.
     #[serde(default)]
     pub rate_den: Option<i64>,
-    /// "h264", "hevc" or "av1". H.264 when absent - HEVC for an HDR file,
-    /// which H.264 does not carry.
+    /// "h264", "hevc" or "av1"; "prores-4444" (a .mov) or "vp9-alpha" (a
+    /// .webm) to keep a clear canvas clear; "gif" for a looping picture with
+    /// no sound, 480 on its short side at 15 frames a second unless told
+    /// otherwise; "png" for the one frame at `from`, its alpha kept. The
+    /// last four are written only to a file with that extension. H.264 when
+    /// absent - HEVC for an HDR file, which H.264 does not carry.
     #[serde(default)]
     pub codec: Option<String>,
     /// Ten bits a channel. Eight when absent.
@@ -931,10 +977,172 @@ pub struct ExportSpec {
     #[serde(default)]
     pub color_range: Option<String>,
     /// For an HDR timeline: written as HDR, its own HLG or PQ in ten bits
-    /// (true, the default), or tone-mapped to SDR (false). Nothing for an
-    /// SDR timeline.
+    /// (true), or tone-mapped to SDR (false). HDR when absent, where this
+    /// machine writes ten bits. Nothing for an SDR timeline.
     #[serde(default)]
     pub hdr: Option<bool>,
+    /// The average bitrate to aim for, in kbps, 100 to 200000, in place of a
+    /// quality: the file's size is then known before it is written. Not with
+    /// `crf`.
+    #[serde(default)]
+    pub bitrate_kbps: Option<u32>,
+    /// What the file is for: "tiktok", "reels" or "shorts". Settles the size
+    /// (1080 on the short side, the timeline's shape kept), the rate and the
+    /// bitrate, and standard range; a field given beside it wins. The
+    /// timeline is not cut or cropped to fit: [`Request::ExportPlan`] says
+    /// where it does not.
+    #[serde(default)]
+    pub target: Option<String>,
+    /// Where on the timeline the file starts, in seconds; its beginning when
+    /// absent. For a PNG, the moment it shows.
+    #[serde(default)]
+    pub from: Option<f64>,
+    /// Where on the timeline the file ends, in seconds; its end when absent.
+    #[serde(default)]
+    pub to: Option<f64>,
+    /// Write H.264 where this machine cannot write the codec asked for at
+    /// this size and rate, rather than fail; [`Event::ExportDone`] says which
+    /// it was. False when absent.
+    #[serde(default)]
+    pub fallback: Option<bool>,
+    /// Wait for the exports before it rather than be refused as busy. False
+    /// when absent.
+    #[serde(default)]
+    pub queue: Option<bool>,
+}
+
+/// What an export would write: [`Request::ExportPlan`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportPlan {
+    /// The picture's width.
+    pub width: u32,
+    /// The picture's height.
+    pub height: u32,
+    /// Frame rate numerator.
+    pub rate_num: i64,
+    /// Frame rate denominator.
+    pub rate_den: i64,
+    /// The codec, by the name [`ExportSpec::codec`] takes.
+    pub codec: String,
+    /// The extension the file should have, without its dot.
+    pub container: String,
+    /// The picture's bitrate in kbps: the average asked for, or about what
+    /// the quality comes to. Absent for a GIF and a PNG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video_kbps: Option<u32>,
+    /// How many frames.
+    pub frames: i64,
+    /// How long it plays, in seconds; 0 for a PNG.
+    pub duration: f64,
+    /// About how large the file comes to. Absent for a PNG.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
+    /// Whether it is HDR.
+    pub hdr: bool,
+    /// What the caller should know before it is written. None of it stops
+    /// the export.
+    pub notes: Vec<ExportNote>,
+}
+
+/// One thing to know about a planned export.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportNote {
+    /// Which it is, for a program to say in its own words.
+    pub code: NoteCode,
+    /// The same in English.
+    pub message: String,
+}
+
+/// What an [`ExportNote`] is about.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteCode {
+    /// The codec asked for cannot be written here: the file is H.264.
+    CodecFallback,
+    /// The timeline is HDR and the file is not.
+    ToneMapped,
+    /// Longer than the target takes.
+    TooLong,
+    /// Shorter than the target takes.
+    TooShort,
+    /// The target takes it, but not from every account, or shows it to
+    /// fewer people.
+    LongForReach,
+    /// Larger than the target takes.
+    TooLarge,
+    /// Not the shape the target shows: it comes out with bars, or as an
+    /// ordinary video.
+    Shape,
+}
+
+/// A place to post: one of [`Request::ExportTargets`]' reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetInfo {
+    /// What [`ExportSpec::target`] calls it.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The size it shows best.
+    pub width: u32,
+    /// The size it shows best.
+    pub height: u32,
+    /// The shortest video it takes, in seconds.
+    pub min_seconds: f64,
+    /// The longest video it takes, in seconds.
+    pub max_seconds: f64,
+    /// The longest every account may post and it shows widely, in seconds.
+    pub reach_seconds: f64,
+    /// The largest file it takes, where it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+}
+
+/// [`Request::ExportCodecs`]' reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodecsInfo {
+    /// The size asked about.
+    pub width: u32,
+    /// The size asked about.
+    pub height: u32,
+    /// Whether everything below is known. Where it is not, it is being found
+    /// out, or will be once no export runs: ask again.
+    pub ready: bool,
+    /// Every format, video first.
+    pub codecs: Vec<CodecInfo>,
+}
+
+/// One format an export can be written in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodecInfo {
+    /// What [`ExportSpec::codec`] calls it.
+    pub codec: String,
+    /// Its name on a label.
+    pub label: String,
+    /// The extension of a file in it, without its dot.
+    pub container: String,
+    /// Whether this machine writes it at that size and rate; absent until
+    /// known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supported: Option<bool>,
+    /// Whether a chip writes it rather than the processor; absent until
+    /// known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardware: Option<bool>,
+    /// Whether it keeps a clear canvas clear.
+    pub alpha: bool,
+    /// Whether it has sound.
+    pub sound: bool,
 }
 
 /// The project as it stands after a change: the document in its file's
@@ -1131,6 +1339,14 @@ pub enum Reply {
     Started(Started),
     /// [`Request::ExportStatus`].
     Job(JobStatus),
+    /// [`Request::ExportPlan`].
+    Plan(ExportPlan),
+    /// [`Request::ExportTargets`].
+    Targets(Vec<TargetInfo>),
+    /// [`Request::ExportCodecs`].
+    Codecs(CodecsInfo),
+    /// [`Request::ExportList`].
+    Jobs(Vec<JobStatus>),
     /// [`Request::PreviewFrame`] with an output: the file written.
     Written(Written),
     /// [`Request::PreviewFrame`] without one: the picture itself.
@@ -1724,6 +1940,8 @@ pub struct CaptionCardFrame {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum JobState {
+    /// Waiting for the exports before it.
+    Queued,
     /// Still working.
     Running,
     /// Wrote its file.
@@ -1745,13 +1963,14 @@ pub struct JobStatus {
     pub path: String,
     /// The file it writes.
     pub output: String,
-    /// Running, or how it ended.
+    /// Waiting, running, or how it ended.
     pub state: JobState,
     /// What it is doing: "cutout" while masks are found, "stabilize" while
     /// shake is measured, "voice" while voices are set apart, then "rendering", "mixing audio" and "muxing";
     /// "rendering in software" when the hardware encoder stopped part way
     /// and the video is rendered again from its first frame on the CPU.
-    /// Absent until it has said.
+    /// "rendering in h264" when the codec asked for cannot be written here
+    /// and the file is H.264 instead. Absent until it has said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
     /// Frames rendered, in the video stage.
@@ -1766,6 +1985,9 @@ pub struct JobStatus {
     /// The written file's picture size, once done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// The codec the file is written in, once done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codec: Option<String>,
     /// Why it failed, or that it was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiError>,
@@ -1785,7 +2007,16 @@ impl JobStatus {
             fraction: 0.0,
             width: None,
             height: None,
+            codec: None,
             error: None,
+        }
+    }
+
+    /// A job that waits for its turn.
+    pub fn queued(job: &str, path: &str, output: &str) -> JobStatus {
+        JobStatus {
+            state: JobState::Queued,
+            ..JobStatus::running(job, path, output)
         }
     }
 }
@@ -2014,7 +2245,9 @@ pub enum Event {
         total: i64,
         /// "rendering", "mixing audio" or "muxing"; "rendering in software"
         /// when the hardware encoder stopped part way and the video is
-        /// rendered again from its first frame on the CPU.
+        /// rendered again from its first frame on the CPU, "rendering in
+        /// h264" when the file is H.264 in place of a codec that cannot be
+        /// written here.
         stage: String,
     },
     /// The export wrote its file. The job is over.
@@ -2030,6 +2263,9 @@ pub enum Event {
         width: u32,
         /// Its picture size.
         height: u32,
+        /// The codec it is in, by the name [`ExportSpec::codec`] takes:
+        /// "h264" where the one asked for could not be written.
+        codec: String,
     },
     /// The export did not write its file. The job is over.
     #[serde(rename = "export.failed")]

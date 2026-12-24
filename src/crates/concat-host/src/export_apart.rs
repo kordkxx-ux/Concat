@@ -54,6 +54,12 @@ pub struct Order {
     pub color_range: String,
     /// See [`ExportSpec`].
     pub hdr: bool,
+    /// See [`ExportSpec`].
+    #[serde(default)]
+    pub span: Option<(f64, f64)>,
+    /// See [`ExportSpec`].
+    #[serde(default)]
+    pub fallback: bool,
     /// The export's frame.
     pub width: u32,
     /// The export's frame.
@@ -102,9 +108,10 @@ impl Step {
 }
 
 /// Every stage the window says in its own words.
-const STAGES: [&str; 4] = [
+const STAGES: [&str; 5] = [
     "rendering",
     concat_export::RENDERING_IN_SOFTWARE,
+    concat_export::RENDERING_IN_H264,
     "mixing audio",
     "muxing",
 ];
@@ -134,6 +141,8 @@ impl Order {
             bitrate_kbps: spec.bitrate_kbps,
             color_range: spec.color_range.name().to_owned(),
             hdr: spec.hdr,
+            span: spec.span,
+            fallback: spec.fallback,
             width,
             height,
             rate_num,
@@ -171,6 +180,8 @@ impl Order {
             color_range: ColorRange::parse(&self.color_range)
                 .ok_or_else(|| format!("unknown colour range {:?}", self.color_range))?,
             hdr: self.hdr,
+            span: self.span,
+            fallback: self.fallback,
         })
     }
 }
@@ -421,6 +432,8 @@ mod tests {
             bitrate_kbps: 0,
             color_range: ColorRange::parse("limited").expect("a range"),
             hdr: false,
+            span: None,
+            fallback: false,
         };
         let order = Order::new(
             &concat_doc::Document::new(),
@@ -465,6 +478,8 @@ mod tests {
             bitrate_kbps: 12_000,
             color_range: ColorRange::Full,
             hdr: true,
+            span: Some((1.5, 4.0)),
+            fallback: true,
         };
         let order = Order::new(
             &concat_doc::Document::new(),
@@ -482,6 +497,7 @@ mod tests {
         assert_eq!(again.codec, VideoCodec::Hevc);
         assert_eq!(again.rate_mode, RateMode::Average);
         assert_eq!(again.color_range, ColorRange::Full);
+        assert_eq!((again.span, again.fallback), (Some((1.5, 4.0)), true));
         assert_eq!(
             (again.crf, again.bitrate_kbps, again.hdr),
             (18, 12_000, true)

@@ -54,7 +54,9 @@ use concat_doc::model::{Cutout, VoiceKind};
 use concat_effects::AppliedFilter;
 use concat_effects::Catalogue;
 use concat_media::audio::{self, AudioClip};
-use concat_media::{DecodeOptions, EncodeOptions, Encoder, FrameSink, RateMode, VideoCodec};
+use concat_media::{
+    DecodeOptions, EncodeOptions, Encoder, FrameSink, GifWriter, PngWriter, RateMode, VideoCodec,
+};
 use concat_render::{
     Compositor, CpuCompositor, Drawn, FramePlan, PlannedLayer, PlannedTreatment, Transition,
     WgpuCompositor, plan_frame,
@@ -612,6 +614,19 @@ pub struct ExportRequest {
     /// whole export frame for frame. Zero for a whole timeline.
     #[serde(default)]
     pub effect_time_offset: f64,
+    /// The stretch of the timeline to write, `[from, to)` in seconds, each
+    /// taken to the nearest frame; the whole of it when a request does not
+    /// say. The clips are the whole timeline's all the same, so what the
+    /// stretch holds - a transition half way, a fade, an effect's clock -
+    /// is what a whole export has there. A PNG is the one frame at `from`.
+    #[serde(default)]
+    pub span: Option<(f64, f64)>,
+    /// Write H.264 where the codec asked for cannot be written here at this
+    /// size and rate, or its chip stops part way, rather than fail: the
+    /// export then reports [`RENDERING_IN_H264`]. Nothing for HDR, which
+    /// H.264 does not carry, nor for a codec asked for its alpha.
+    #[serde(default)]
+    pub fallback: bool,
     /// What lets this export be taken up again where it stopped, when
     /// whoever flattened it can say what the edit is; see [`parts`].
     /// None: an export that stops starts over.
@@ -651,7 +666,7 @@ fn codec_by_name<'de, D: serde::Deserializer<'de>>(
     let name = String::deserialize(deserializer)?;
     VideoCodec::parse(&name).ok_or_else(|| {
         serde::de::Error::custom(format!(
-            "unknown codec {name:?}: h264, hevc, av1, prores-4444 or vp9-alpha"
+            "unknown codec {name:?}: h264, hevc, av1, prores-4444, vp9-alpha, gif or png"
         ))
     })
 }
@@ -1149,7 +1164,8 @@ pub fn render_on(
     // alpha means nothing to a reader that takes the name for an MP4. The
     // three ordinary codecs keep writing an MP4 under whatever name they
     // are given, as they always have.
-    if request.codec.keeps_alpha() {
+    // Nor is a GIF or a PNG anything in a file named for a video.
+    if request.codec.keeps_alpha() || request.codec.is_picture() {
         let wanted = request.codec.container();
         let named = output
             .extension()
@@ -1190,6 +1206,11 @@ pub fn render_on(
             .filter(|clip| clip.kind == ClipKind::Video && !clip.muted),
     );
 
+    // A GIF and a PNG have nowhere to put any.
+    if request.codec.is_picture() {
+        sound.clear();
+    }
+
     // An unmuted clip can still have no audio stream - a screen recording, a
     // silent render. FFmpeg refuses a filtergraph that names `[N:a]` on such
     // an input rather than treating it as silence, so membership in the mix
@@ -1209,6 +1230,8 @@ pub fn render_on(
     if total_frames <= 0 {
         return Err("the timeline is empty".into());
     }
+    let frames = frames_of(request, rate, total_frames)?;
+    let count = frames.end - frames.start;
 
     // Render into siblings of the output so the move at the end stays on one
     // filesystem, then clean up whatever we made.
@@ -1236,12 +1259,16 @@ pub fn render_on(
     let silent = directory.join(format!(".{stem}.concat-video.{container}"));
     // Written in parts when whoever flattened the edit can say what it
     // is, so an export that stops is taken up where it stopped.
-    let plan = request.resume.as_ref().map(|resume| parts::Plan {
+    let resume = request
+        .resume
+        .as_ref()
+        .filter(|_| !request.codec.is_picture());
+    let plan = resume.map(|resume| parts::Plan {
         folder: parts::folder_for(&output),
         container,
-        ranges: parts::ranges(total_frames, rate, resume.part_frames),
+        ranges: parts::ranges(frames.clone(), rate, resume.part_frames),
         identity: format!(
-            "{}\n{}x{} {}/{} {:?} {} {total_frames}\n{}",
+            "{}\n{}x{} {}/{} {:?} {} {frames:?}\n{}",
             resume.key,
             request.width,
             request.height,
@@ -1261,7 +1288,7 @@ pub fn render_on(
     // the line a report of a slow or failed export is answered from.
     let mut op = concat_log::op!("export");
     let mut spent = Spent {
-        total: total_frames,
+        total: count,
         size: (request.width, request.height),
         fps: rate.fps().as_f64(),
         ..Spent::default()
@@ -1278,6 +1305,14 @@ pub fn render_on(
         // export. Cancel is asked at every frame of the mix, so a long
         // timeline's stops within the frame it is on; a picture that fails
         // stops the mix the same way.
+        let window = (
+            rate.time_of_frame(frames.start).as_f64(),
+            if frames.end == total_frames {
+                timeline_end.as_f64()
+            } else {
+                rate.time_of_frame(frames.end).as_f64()
+            },
+        );
         let mix: Vec<AudioClip> = sound.iter().flat_map(|clip| audio_pieces(clip)).collect();
         let buses = audio_buses(&resolved);
         let cancel = reporter.cancel;
@@ -1289,7 +1324,7 @@ pub fn render_on(
                     .name("export mix".to_owned())
                     .spawn_scoped(scope, move || {
                         let began = std::time::Instant::now();
-                        audio::mix_to_file_until(mix, buses, timeline_end.as_f64(), mixed, &|| {
+                        audio::mix_to_file_until(mix, buses, window, mixed, &|| {
                             cancel.load(Ordering::Relaxed) || picture_failed.load(Ordering::Relaxed)
                         })
                         .map(|()| began.elapsed())
@@ -1300,7 +1335,7 @@ pub fn render_on(
                 request,
                 compositor,
                 rate,
-                total_frames,
+                frames.clone(),
                 &visible,
                 transitions,
                 &silent,
@@ -1317,7 +1352,7 @@ pub fn render_on(
                 })?;
                 if picture.is_ok() && !thread.is_finished() {
                     // What is left of the mix once the picture is done.
-                    reporter.emit(0, total_frames, "mixing audio");
+                    reporter.emit(0, count, "mixing audio");
                     op.step("mix audio");
                 }
                 match thread.join() {
@@ -1337,7 +1372,7 @@ pub fn render_on(
                     concat_log::span(took?)
                 ));
                 reporter.cancelled()?;
-                reporter.emit(total_frames, total_frames, "muxing");
+                reporter.emit(count, count, "muxing");
                 op.step("mux");
                 audio::mux(&silent, &mixed, &muxed).map_err(|error| error.to_string())?;
                 &muxed
@@ -1385,6 +1420,35 @@ pub fn render_on(
     }
 
     result.map(|()| output.to_string_lossy().into_owned())
+}
+
+/// The frames of the timeline's `total` that `request` writes: all of them,
+/// those of its span, or for a PNG the one.
+fn frames_of(
+    request: &ExportRequest,
+    rate: FrameRate,
+    total: i64,
+) -> Result<std::ops::Range<i64>, String> {
+    let nearest = |seconds: f64| (seconds * rate.fps().as_f64()).round() as i64;
+    let (from, to) = match request.span {
+        None => (0, total),
+        Some((from, to)) => {
+            if !from.is_finite() || !to.is_finite() || from < 0.0 {
+                return Err(format!("{from} to {to} is no stretch of a timeline"));
+            }
+            (nearest(from), nearest(to).min(total))
+        }
+    };
+    // The end of the timeline is past its last frame, and a picture of it is
+    // asked for with the playhead there.
+    if request.codec == VideoCodec::Png {
+        let at = from.min(total - 1);
+        return Ok(at..at + 1);
+    }
+    if from >= to {
+        return Err("there is nothing in the stretch of the timeline chosen".to_owned());
+    }
+    Ok(from..to)
 }
 
 /// The timeline's end and how many frames it runs for, on the frame grid the
@@ -1968,12 +2032,12 @@ fn drawn_on<T>(
     Ok(made)
 }
 
-/// Composites every frame of the timeline into a soundless video file.
+/// Composites `frames` of the timeline into a soundless video file.
 fn render_picture(
     request: &ExportRequest,
     compositor: Option<WgpuCompositor>,
     rate: FrameRate,
-    total_frames: i64,
+    frames: std::ops::Range<i64>,
     visible: &[&ExportClip],
     transitions: Vec<TransitionSpan>,
     destination: &Path,
@@ -1981,6 +2045,11 @@ fn render_picture(
     reporter: &mut Reporter<'_>,
     spent: &mut Spent,
 ) -> Result<(), Halt> {
+    // Frames are the timeline's own by index, and counted from the first
+    // one written where they are reported.
+    let total_frames = frames.end;
+    let count = frames.end - frames.start;
+    let done = |index: i64| (index - frames.start).max(0);
     // Whether the window lent its device: a death under the export is then
     // answered on that device again before anything else (see `recovered`).
     let lent = compositor.is_some();
@@ -2067,7 +2136,10 @@ fn render_picture(
     // The alpha codecs are written SDR alone (see `Encoder::create_hdr`):
     // an HDR timeline is tone-mapped into one, as it is on a phone that
     // cannot write ten bits, rather than the export failing.
-    let hdr = request.hdr && signal != Signal::Sdr && !request.codec.keeps_alpha();
+    let hdr = request.hdr
+        && signal != Signal::Sdr
+        && !request.codec.keeps_alpha()
+        && !request.codec.is_picture();
     // An SDR file at ten bits is fed sixteen: eight would leave its lower
     // two bits empty, and the gradients a ten-bit file is asked for to
     // keep smooth would band as an eight-bit one does. The alpha codecs'
@@ -2075,6 +2147,7 @@ fn render_picture(
     let deep_sdr = !hdr
         && request.ten_bit
         && !request.codec.keeps_alpha()
+        && !request.codec.is_picture()
         && request.codec != VideoCodec::Mpeg4;
     let delivery = Delivery { hdr, deep_sdr };
     delivery.ask(compositor.compositor());
@@ -2088,6 +2161,21 @@ fn render_picture(
     // through a pool that keeps the reader rolling where it can.
     let sought = concat_media::ReaderPool::with_defaults();
 
+    // Known before a frame is drawn where the chip turns the codec away: its
+    // slow software stand-in would take the export where H.264 has a chip.
+    let may_fall_back = request.fallback && !hdr;
+    if may_fall_back
+        && options.codec != VideoCodec::H264
+        && !options
+            .codec
+            .encodable_at(request.width, request.height, rate)
+    {
+        in_h264(
+            &mut options,
+            "it cannot be written here at this size and rate",
+        );
+    }
+
     // Each pass renders the whole cut from its first frame. There is a
     // second only when the first one's hardware encoder stopped taking
     // frames part way through (#491): what it took is in a file it will
@@ -2096,34 +2184,51 @@ fn render_picture(
     'pass: loop {
         let stage = if options.software_only {
             RENDERING_IN_SOFTWARE
+        } else if options.codec != request.codec {
+            RENDERING_IN_H264
         } else {
             "rendering"
         };
         let (size, settings) = ((request.width, request.height), options.clone());
         let open: parts::Open = Arc::new(move |path: &Path| {
-            if hdr {
-                Encoder::create_hdr(path, size.0, size.1, rate, &settings, signal)
-            } else {
-                Encoder::create(path, size.0, size.1, rate, &settings)
-            }
+            let (width, height) = size;
+            Ok(match settings.codec {
+                VideoCodec::Gif => Sink::Gif(GifWriter::create(path, width, height, rate)?),
+                VideoCodec::Png => Sink::Png(PngWriter::create(path, width, height)),
+                _ if hdr => Sink::Video(Box::new(Encoder::create_hdr(
+                    path, width, height, rate, &settings, signal,
+                )?)),
+                _ => Sink::Video(Box::new(Encoder::create(
+                    path, width, height, rate, &settings,
+                )?)),
+            })
         });
         // Whole, or in parts taken up where a stopped export left them;
         // what it encodes with is part of what the parts are for, so a
         // pass begun again on the CPU's encoder starts the parts afresh.
-        let mut writer = parts::Split::start(
+        let started = parts::Split::start(
             destination,
-            total_frames,
+            frames.clone(),
             rate,
             plan,
             &format!("{options:?} hdr {hdr} {signal:?}"),
             parts::warm_up(rate, !cutouts.is_empty()),
             open,
-        )
-        .map_err(|error| failed_encoding(&error, &options))?;
+        );
+        let mut writer = match started {
+            Ok(writer) => writer,
+            Err(error) if may_fall_back && options.codec != VideoCodec::H264 => {
+                in_h264(&mut options, &error.to_string());
+                continue 'pass;
+            }
+            Err(error) => return Err(failed_encoding(&error, &options).into()),
+        };
         let first = writer.first();
-        spent.first = first;
-        if writer.taken_up() {
-            reporter.emit(first, total_frames, stage);
+        spent.first = done(first);
+        // Said at once where it is not what was asked for, so a caller knows
+        // what it is getting however short the export.
+        if writer.taken_up() || stage != "rendering" {
+            reporter.emit(done(first), count, stage);
         }
         // The encoder's own YUV out of the device where it takes one: the
         // frame is converted where it was drawn, and comes back at a byte
@@ -2390,8 +2495,7 @@ fn render_picture(
                     Err(stopped) => stopped,
                     Ok(_) => unreachable!("an encoder that refused a frame finished"),
                 };
-                again_in_software(&error, &mut options, written, total_frames)?;
-                reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
+                again(&error, &mut options, may_fall_back, done(written), count)?;
                 continue 'pass;
             }
             if let Some(why) = writer.halt() {
@@ -2401,7 +2505,7 @@ fn render_picture(
             // Retire decoders whose run has finished, so a long timeline does
             // not hold a decoder open for every clip it has ever passed.
             feeds.retire(index, &plan);
-            spent.frames = index + 1;
+            spent.frames = done(index) + 1;
             spent.picture = begun.elapsed();
             spent.encoding = writer.encoding();
             if index % PROGRESS_FRAMES == 0 {
@@ -2410,7 +2514,7 @@ fn render_picture(
             }
 
             if progress_due(index, said.elapsed()) {
-                reporter.emit(index, total_frames, stage);
+                reporter.emit(done(index), count, stage);
                 said = std::time::Instant::now();
             }
         }
@@ -2436,8 +2540,7 @@ fn render_picture(
                 Err(stopped) => stopped,
                 Ok(_) => unreachable!("an encoder that refused a frame finished"),
             };
-            again_in_software(&error, &mut options, written, total_frames)?;
-            reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
+            again(&error, &mut options, may_fall_back, done(written), count)?;
             continue 'pass;
         }
 
@@ -2453,8 +2556,7 @@ fn render_picture(
                 return Ok(());
             }
             Err((written, error)) => {
-                again_in_software(&error, &mut options, written, total_frames)?;
-                reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
+                again(&error, &mut options, may_fall_back, done(written), count)?;
             }
         }
     }
@@ -2528,7 +2630,7 @@ impl Writer {
     /// says which it is.
     fn start(
         path: &Path,
-        open: impl FnOnce() -> Result<Encoder, concat_media::Error> + Send + 'static,
+        open: impl FnOnce() -> Result<Sink, concat_media::Error> + Send + 'static,
     ) -> Result<Writer, concat_media::Error> {
         let (jobs, taken) = std::sync::mpsc::sync_channel::<Job>(ENCODER_QUEUE);
         let (opened, open_result) = std::sync::mpsc::channel();
@@ -2539,15 +2641,7 @@ impl Writer {
             .spawn(move || {
                 let mut encoder = match open() {
                     Ok(encoder) => {
-                        let which = format!(
-                            "{} ({})",
-                            encoder.encoder_name(),
-                            if encoder.on_hardware() {
-                                "hardware"
-                            } else {
-                                "software"
-                            }
-                        );
+                        let which = encoder.name();
                         log::info!("export: encoding with {which}");
                         let _ = opened.send(Ok((encoder.yuv_layout(), which)));
                         encoder
@@ -2564,6 +2658,7 @@ impl Writer {
                     match job {
                         Job::Frame(frame) => {
                             encoder
+                                .file()
                                 .write_frame(&frame)
                                 .map_err(|error| (written, error))?;
                             written += 1;
@@ -2575,7 +2670,7 @@ impl Writer {
                             written += 1;
                         }
                         Job::Finish => {
-                            encoder.finish().map_err(|error| (written, error))?;
+                            encoder.file().finish().map_err(|error| (written, error))?;
                             return Ok(busy + begun.elapsed());
                         }
                     }
@@ -2826,6 +2921,92 @@ impl Spent {
 /// encoder, its hardware one having stopped taking frames part way
 /// through: from the first frame, once, the count back at nothing.
 pub const RENDERING_IN_SOFTWARE: &str = "rendering in software";
+
+/// The stage an export reports while it renders in H.264 a file asked for in
+/// another codec: this machine would not write that one, and the export was
+/// told it might fall back ([`ExportRequest::fallback`]).
+pub const RENDERING_IN_H264: &str = "rendering in h264";
+
+/// Turns `options` to H.264, `why` for the log. The platform's own encoder
+/// leads again, whatever became of the other codec's.
+fn in_h264(options: &mut EncodeOptions, why: &str) {
+    log::warn!(
+        "export: writing H.264 rather than {}: {why}",
+        options.codec.label()
+    );
+    options.codec = VideoCodec::H264;
+    // No H.264 encoder here is given ten bits, and few players take them.
+    options.ten_bit = false;
+    options.software_only = false;
+}
+
+/// How an export goes again after its encoder failed: in H.264 where
+/// `fallback` lets it, whose chip is quicker than any other codec's
+/// software, and otherwise as [`again_in_software`] says.
+fn again(
+    error: &concat_media::Error,
+    options: &mut EncodeOptions,
+    fallback: bool,
+    frame: i64,
+    total: i64,
+) -> Result<(), String> {
+    if fallback && options.codec != VideoCodec::H264 && error.stalled_on_hardware() {
+        in_h264(options, &format!("{error}, {frame} frames of {total} in"));
+        return Ok(());
+    }
+    again_in_software(error, options, frame, total)
+}
+
+/// What an export's frames are written by.
+pub(crate) enum Sink {
+    Video(Box<Encoder>),
+    Gif(GifWriter),
+    Png(PngWriter),
+}
+
+impl Sink {
+    fn file(&mut self) -> &mut dyn FrameSink {
+        match self {
+            Sink::Video(encoder) => encoder.as_mut(),
+            Sink::Gif(writer) => writer,
+            Sink::Png(writer) => writer,
+        }
+    }
+
+    /// See [`Encoder::yuv_layout`]; a picture file takes RGBA alone.
+    fn yuv_layout(&self) -> Option<concat_core::frame::YuvLayout> {
+        match self {
+            Sink::Video(encoder) => encoder.yuv_layout(),
+            Sink::Gif(_) | Sink::Png(_) => None,
+        }
+    }
+
+    fn write_yuv(&mut self, picture: &concat_core::frame::Yuv420) -> concat_media::Result<()> {
+        match self {
+            Sink::Video(encoder) => encoder.write_yuv(picture),
+            Sink::Gif(_) | Sink::Png(_) => {
+                unreachable!("the compositor was asked for RGBA")
+            }
+        }
+    }
+
+    /// Which it is, and where it runs: `av1_nvenc (hardware)`.
+    fn name(&self) -> String {
+        match self {
+            Sink::Video(encoder) => format!(
+                "{} ({})",
+                encoder.encoder_name(),
+                if encoder.on_hardware() {
+                    "hardware"
+                } else {
+                    "software"
+                }
+            ),
+            Sink::Gif(_) => "gif (software)".to_owned(),
+            Sink::Png(_) => "png (software)".to_owned(),
+        }
+    }
+}
 
 /// Whether an export goes again after its encoder failed with `error`,
 /// `frame` frames of `total` in, having opened it with `options`: once,
@@ -3777,6 +3958,8 @@ pub fn preview_plan(
         canvas,
         clips: Vec::new(),
         effect_time_offset: 0.0,
+        span: None,
+        fallback: false,
         resume: None,
     };
     PreviewPlan {
@@ -5150,6 +5333,8 @@ mod tests {
             color_space: ColorSpace::Sdr,
             hdr: false,
             effect_time_offset: 0.0,
+            span: None,
+            fallback: false,
             clips: vec![footage.clone()],
             resume: None,
         };
@@ -5240,6 +5425,8 @@ mod tests {
             hdr: false,
             clips: vec![footage],
             effect_time_offset: 0.0,
+            span: None,
+            fallback: false,
             resume: None,
         };
         assert!(!nested.exists());
@@ -5322,6 +5509,8 @@ mod tests {
             color_space: ColorSpace::Sdr,
             hdr: false,
             effect_time_offset: 0.0,
+            span: None,
+            fallback: false,
             clips: vec![footage],
             resume: None,
         };
@@ -5412,6 +5601,8 @@ mod tests {
             hdr: false,
             clips: vec![footage],
             effect_time_offset: 0.0,
+            span: None,
+            fallback: false,
             resume: None,
         };
         let cancel = AtomicBool::new(false);
@@ -5515,6 +5706,8 @@ mod tests {
             color_space: ColorSpace::Sdr,
             hdr: false,
             effect_time_offset: 0.0,
+            span: None,
+            fallback: false,
             clips: vec![footage.clone(), sound.clone()],
             resume: None,
         };
@@ -5728,6 +5921,8 @@ mod tests {
             color_space: ColorSpace::Sdr,
             hdr: false,
             effect_time_offset: 0.0,
+            span: None,
+            fallback: false,
             clips: vec![clip],
             resume: None,
         };
@@ -5844,6 +6039,8 @@ mod tests {
             color_space: ColorSpace::Sdr,
             hdr: false,
             effect_time_offset: 0.0,
+            span: None,
+            fallback: false,
             clips: vec![clip],
             resume: None,
         };
@@ -6267,6 +6464,8 @@ mod tests {
             color_space: ColorSpace::Sdr,
             hdr: false,
             effect_time_offset: 0.0,
+            span: None,
+            fallback: false,
             clips: pictures.into_iter().chain([sound]).collect(),
             resume: None,
         };

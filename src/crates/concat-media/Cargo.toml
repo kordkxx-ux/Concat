@@ -29,6 +29,11 @@ log = "0.4"
 # SVG, drawn into a PNG FFmpeg can read; see svg.rs. The version Slint
 # already brings in, so nothing new is built.
 resvg = "0.48"
+# An export's GIF and its single PNG, written without FFmpeg; see
+# pictures.rs. All three are already in the build through resvg.
+color_quant = "1.1"
+gif = "0.14"
+png = "0.18"
 thiserror.workspace = true
 # Speed changes that keep pitch: every grain at the source position the
 # clip's time map gives it. See concat-stretch.

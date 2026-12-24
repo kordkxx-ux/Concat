@@ -13,9 +13,9 @@ use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 
 use crate::message::{
-    API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
-    ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
-    SoundsInfo, Started, Suggestion, VersionInfo, Written,
+    API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, CodecsInfo,
+    Done, ErrorCode, Event, ExportPlan, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture,
+    Request, ShapeCard, SoundsInfo, Started, Suggestion, TargetInfo, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
@@ -131,6 +131,10 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "media.filmstrip" => of::<Picture>(generator),
         "media.peaks" => of::<PeaksInfo>(generator),
         "export.status" => of::<JobStatus>(generator),
+        "export.list" => of::<Vec<JobStatus>>(generator),
+        "export.plan" => of::<ExportPlan>(generator),
+        "export.targets" => of::<Vec<TargetInfo>>(generator),
+        "export.codecs" => of::<CodecsInfo>(generator),
         "preview.frame" => json!({
             "description": "The file written when the request names an `output`; the picture itself when it does not.",
             "oneOf": [of::<Written>(generator), of::<Picture>(generator)]

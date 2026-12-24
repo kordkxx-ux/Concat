@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use concat_core::Halt;
+pub use concat_export::RENDERING_IN_H264;
 use concat_export::{ExportClip, ExportRequest, Reporter, render_on};
 pub use concat_media::{ColorRange, RateMode, VideoCodec};
 pub use concat_render::WgpuCompositor;
@@ -46,6 +47,12 @@ pub struct ExportSpec {
     /// An HDR timeline written as HDR, its own HLG or PQ, rather than
     /// tone-mapped to SDR. Nothing for an SDR timeline.
     pub hdr: bool,
+    /// The stretch of the timeline to write, in seconds; the whole of it
+    /// when None. See [`ExportRequest::span`].
+    pub span: Option<(f64, f64)>,
+    /// Write H.264 where the codec cannot be written here; see
+    /// [`ExportRequest::fallback`].
+    pub fallback: bool,
 }
 
 /// One progress report: which frame of how many, in which stage.
@@ -115,6 +122,8 @@ pub fn request_for(
         canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
         clips,
         effect_time_offset: 0.0,
+        span: spec.span,
+        fallback: spec.fallback,
         resume,
     }
 }

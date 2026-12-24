@@ -40,7 +40,8 @@ const STAGE_PLACES: f64 = 6.0;
 /// export may start with - "cutout" while masks are found, "stabilize"
 /// while shake is measured, "voice" while voices are set apart - then each
 /// stage the exporter reports - "rendering" (or "rendering in software",
-/// going again after the hardware encoder stopped), "mixing audio",
+/// going again after the hardware encoder stopped, or "rendering in h264",
+/// where the codec asked for cannot be written), "mixing audio",
 /// "muxing" - in the words the API reports them in. A stage this build
 /// has no word for, or none yet, is counted as the first.
 fn stage_place(stage: &str) -> f64 {
@@ -48,7 +49,7 @@ fn stage_place(stage: &str) -> f64 {
         "cutout" => 0.0,
         "stabilize" => 1.0,
         "voice" => 2.0,
-        "rendering" | "rendering in software" => 3.0,
+        "rendering" | "rendering in software" | "rendering in h264" => 3.0,
         "mixing audio" => 4.0,
         "muxing" => 5.0,
         _ => 0.0,
@@ -615,14 +616,46 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "export_start",
             "Start an export",
-            "Starts rendering an open project's active timeline to `output` (an .mp4 path), as the window's Export does. Returns at once with a `job` id; follow it with `export_wait` or `export_status`. Optional: crf (quality, lower is better, 20 by default), preset (x264 speed, \"medium\"), width/height, rateNum/rateDen, codec (\"h264\", \"hevc\" or \"av1\"), tenBit, colorRange, hdr. One export runs at a time; another is refused as busy.",
+            "Starts rendering an open project's active timeline to `output` (an .mp4 path), as the window's Export does. Returns at once with a `job` id; follow it with `export_wait` or `export_status`. Optional: crf (quality, lower is better, 20 by default), preset (x264 speed, \"medium\"), width/height, rateNum/rateDen, codec (\"h264\", \"hevc\" or \"av1\"; \"gif\" to a .gif; \"png\" to a .png of the one frame at `from`), bitrateKbps in place of crf, target (\"tiktok\", \"reels\" or \"shorts\": sets size, rate and bitrate), from/to (seconds, to write only that stretch), fallback (H.264 where the codec cannot be written here), tenBit, colorRange, hdr. One export runs at a time; another is refused as busy, or with `queue: true` waits its turn. `export_plan` says beforehand what the same arguments come to.",
             "export.run",
             Raw,
         ),
         method(
+            "export_plan",
+            "Plan an export",
+            "What `export_start` would write for the same arguments, without writing it: size, frame rate, codec, bitrate, frames, `duration`, about how many `bytes`, and `notes` on what stands in the way of the `target` (too long, too large, the wrong shape). `output` may be empty; `container` is the extension it should have.",
+            "export.plan",
+            Raw,
+        )
+        .reading(),
+        method(
+            "export_targets",
+            "List export targets",
+            "The places an export can be made for (`target` of `export_start`): TikTok, Instagram Reels and YouTube Shorts, each with the size, length and file size it takes.",
+            "export.targets",
+            Raw,
+        )
+        .reading(),
+        method(
+            "export_codecs",
+            "List export formats",
+            "Which formats this machine writes at a size and rate (width, height, rateNum, rateDen; 1080x1920 at 30 by default), and which of them on a chip. While `ready` is false some are still being found out: call it again in a few seconds.",
+            "export.codecs",
+            Raw,
+        )
+        .reading(),
+        method(
+            "export_list",
+            "List exports",
+            "Every export of this session, oldest first, each as `export_status` gives it: ended, running and \"queued\".",
+            "export.list",
+            Raw,
+        )
+        .reading(),
+        method(
             "export_status",
             "Export status",
-            "How an export job stands, at once: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"voice\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`), or the error.",
+            "How an export job stands, at once: `state` (\"queued\", \"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"voice\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`) and `codec`, or the error.",
             "export.status",
             Raw,
         )
@@ -639,7 +672,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "export_cancel",
             "Cancel an export",
-            "Stops a running export job at its next frame; it then ends as \"cancelled\".",
+            "Stops a running export job at its next frame, or takes a queued one out of the queue; it then ends as \"cancelled\".",
             "export.cancel",
             Raw,
         )
@@ -1038,7 +1071,7 @@ fn export_wait(
     let mut reported = -1.0_f64;
     loop {
         let mut current = backend.call(status.clone())?;
-        let running = current["state"] == "running";
+        let running = current["state"] == "running" || current["state"] == "queued";
         if let Some(progress) = progress {
             let stage = current["stage"].as_str().unwrap_or_default();
             let fraction = current["fraction"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
@@ -1320,6 +1353,13 @@ mod tests {
                 "export_start",
                 json!({ "path": "/tmp/Cut", "output": "/tmp/cut.mp4", "crf": 23, "codec": "h264" }),
             ),
+            (
+                "export_plan",
+                json!({ "path": "/tmp/Cut", "output": "", "target": "reels", "from": 1.0, "to": 4.0 }),
+            ),
+            ("export_targets", json!({})),
+            ("export_codecs", json!({ "width": 1080, "height": 1920 })),
+            ("export_list", json!({})),
             ("export_status", json!({ "job": "j1" })),
             ("export_wait", json!({ "job": "j1", "timeoutSeconds": 5 })),
             ("export_cancel", json!({ "job": "j1" })),

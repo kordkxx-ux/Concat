@@ -66,6 +66,13 @@ pub enum VideoCodec {
     /// times larger than a long-GOP copy's. Eight bits. Not in
     /// [`VideoCodec::ALL`].
     Mpeg4,
+    /// An animated GIF: 255 colours a frame, no sound, and far larger than
+    /// any video of the same length. Written by Concat itself rather than an
+    /// encoder ([`crate::GifWriter`]). Not in [`VideoCodec::ALL`].
+    Gif,
+    /// One frame as a PNG, with its alpha; see [`crate::PngWriter`]. Not in
+    /// [`VideoCodec::ALL`].
+    Png,
 }
 
 /// The quality, as an x264 CRF, of a copy the timeline reads in place of
@@ -106,6 +113,8 @@ impl VideoCodec {
             VideoCodec::ProRes4444 => "prores-4444",
             VideoCodec::Vp9Alpha => "vp9-alpha",
             VideoCodec::Mpeg4 => "mpeg4",
+            VideoCodec::Gif => "gif",
+            VideoCodec::Png => "png",
         }
     }
 
@@ -121,6 +130,8 @@ impl VideoCodec {
                 Some(VideoCodec::ProRes4444)
             }
             "vp9-alpha" | "vp9_alpha" | "vp9alpha" | "vp9 alpha" => Some(VideoCodec::Vp9Alpha),
+            "gif" => Some(VideoCodec::Gif),
+            "png" => Some(VideoCodec::Png),
             _ => None,
         }
     }
@@ -134,14 +145,26 @@ impl VideoCodec {
             VideoCodec::ProRes4444 => "ProRes 4444",
             VideoCodec::Vp9Alpha => "VP9 alpha",
             VideoCodec::Mpeg4 => "MPEG-4",
+            VideoCodec::Gif => "GIF",
+            VideoCodec::Png => "PNG",
         }
     }
 
     /// Whether a file in it keeps the frame's alpha: a transparent
-    /// background stays transparent in the file, where the other three
-    /// write every pixel opaque.
+    /// background stays transparent in the file, where the others write
+    /// every pixel opaque.
     pub fn keeps_alpha(self) -> bool {
-        matches!(self, VideoCodec::ProRes4444 | VideoCodec::Vp9Alpha)
+        matches!(
+            self,
+            VideoCodec::ProRes4444 | VideoCodec::Vp9Alpha | VideoCodec::Png
+        )
+    }
+
+    /// Whether Concat writes the file itself, with no encoder to open: a GIF
+    /// or a PNG. Such a file has no sound and is standard range alone, and
+    /// it can be written on every machine.
+    pub fn is_picture(self) -> bool {
+        matches!(self, VideoCodec::Gif | VideoCodec::Png)
     }
 
     /// The container a file in it is written in, as the file's extension:
@@ -153,14 +176,16 @@ impl VideoCodec {
             VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1 | VideoCodec::Mpeg4 => "mp4",
             VideoCodec::ProRes4444 => "mov",
             VideoCodec::Vp9Alpha => "webm",
+            VideoCodec::Gif => "gif",
+            VideoCodec::Png => "png",
         }
     }
 
     /// Whether the codec is steered by a CRF or a bitrate at all. ProRes is
     /// not: its profile is the quality, and an export's rate mode, bitrate
-    /// and CRF are left unused.
+    /// and CRF are left unused. Nor is a GIF or a PNG.
     pub fn rate_controlled(self) -> bool {
-        self != VideoCodec::ProRes4444
+        self != VideoCodec::ProRes4444 && !self.is_picture()
     }
 
     /// The FFmpeg encoders that make this codec, best first; an export
@@ -199,6 +224,7 @@ impl VideoCodec {
             VideoCodec::ProRes4444 => return &["prores_ks"],
             VideoCodec::Vp9Alpha => return &["libvpx-vp9"],
             VideoCodec::Mpeg4 => return &["mpeg4"],
+            VideoCodec::Gif | VideoCodec::Png => return &[],
             VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1 => {}
         }
         let macos = cfg!(target_os = "macos");
@@ -208,7 +234,11 @@ impl VideoCodec {
                 VideoCodec::H264 => &["h264_mediacodec"],
                 VideoCodec::Hevc => &["hevc_mediacodec"],
                 VideoCodec::Av1 => &["av1_mediacodec"],
-                VideoCodec::ProRes4444 | VideoCodec::Vp9Alpha | VideoCodec::Mpeg4 => &[],
+                VideoCodec::ProRes4444
+                | VideoCodec::Vp9Alpha
+                | VideoCodec::Mpeg4
+                | VideoCodec::Gif
+                | VideoCodec::Png => &[],
             };
         }
         match self {
@@ -242,7 +272,11 @@ impl VideoCodec {
                 &["av1_nvenc", "av1_qsv", "av1_amf", "libsvtav1", "libaom-av1"]
             }
             VideoCodec::Av1 => &["libsvtav1", "libaom-av1", "av1_nvenc", "av1_qsv", "av1_amf"],
-            VideoCodec::ProRes4444 | VideoCodec::Vp9Alpha | VideoCodec::Mpeg4 => &[],
+            VideoCodec::ProRes4444
+            | VideoCodec::Vp9Alpha
+            | VideoCodec::Mpeg4
+            | VideoCodec::Gif
+            | VideoCodec::Png => &[],
         }
     }
 
@@ -270,7 +304,7 @@ impl VideoCodec {
 
     /// Whether the linked FFmpeg carries an encoder for it.
     pub fn available(self) -> bool {
-        self.linked(true, false).next().is_some()
+        self.is_picture() || self.linked(true, false).next().is_some()
     }
 
     /// Whether an export in it would open here: an encoder for it is
@@ -286,6 +320,9 @@ impl VideoCodec {
     /// [`VideoCodec::encodable_known`] and has [`probe_encoders`] answer
     /// this on a worker.
     pub fn encodable(self) -> bool {
+        if self.is_picture() {
+            return true;
+        }
         let ask = || encodable_among(self.linked(true, false), |name| opens_here(self, name));
         // MPEG-4 is no export's, and its one encoder is software: nothing
         // is opened to answer.
@@ -300,12 +337,54 @@ impl VideoCodec {
     /// opened to be known, and None while a probe has yet to find out.
     /// For a thread that must not wait - the window's.
     pub fn encodable_known(self) -> Option<bool> {
+        if self.is_picture() {
+            return Some(true);
+        }
         if let Some(slot) = VideoCodec::ALL.iter().position(|codec| *codec == self)
             && let Some(known) = ENCODABLE[slot].get()
         {
             return Some(*known);
         }
         encodable_known_among(self.linked(true, false), probed)
+    }
+
+    /// Whether an export in it of `width`×`height` at `rate` would open
+    /// here. [`VideoCodec::encodable`] asks at 720p30, and a phone's chip
+    /// that takes that may still turn away 4K, or sixty frames a second.
+    ///
+    /// Asked of the platform's hardware by opening it once at that size, and
+    /// kept for the process: seconds on some phones, so never on a thread
+    /// that must not wait, and not while an export has the chip, which has
+    /// few sessions to give. A desktop's vendor encoders are not opened, as
+    /// for [`VideoCodec::encodable`].
+    pub fn encodable_at(self, width: u32, height: u32, rate: FrameRate) -> bool {
+        if self.is_picture() {
+            return true;
+        }
+        let shape = (width, height, rate);
+        encodable_among(self.linked(true, false), |name| {
+            if let Some(known) = shape_known(name, shape) {
+                return known;
+            }
+            // A codec the chip refuses at 720p is not asked about twice.
+            let answer = opens_here(self, name) && opens_as(self, name, shape);
+            if let Ok(mut map) = shapes().lock() {
+                map.insert((name, shape), answer);
+            }
+            answer
+        })
+    }
+
+    /// [`VideoCodec::encodable_at`] without opening anything: None while
+    /// that would have to be done to know.
+    pub fn encodable_at_known(self, width: u32, height: u32, rate: FrameRate) -> Option<bool> {
+        if self.is_picture() {
+            return Some(true);
+        }
+        encodable_known_among(self.linked(true, false), |name| {
+            shape_known(name, (width, height, rate))
+                .or_else(|| probed(name).filter(|opened| !opened))
+        })
     }
 
     /// Whether it can be written at ten bits here: some linked encoder for
@@ -358,6 +437,11 @@ impl VideoCodec {
             VideoCodec::ProRes4444 => 40.0,
             VideoCodec::Vp9Alpha => 0.8,
             VideoCodec::Mpeg4 => 1.6,
+            // A GIF of moving footage takes about a byte for two pixels,
+            // which at its usual 480p and fifteen frames is some thirty
+            // times H.264. A PNG is one frame and has no rate.
+            VideoCodec::Gif => 30.0,
+            VideoCodec::Png => 1.0,
         }
     }
 }
@@ -783,6 +867,32 @@ fn leads_with_hardware(
 /// Whether `encoder_name` opens for an eight-bit 720p30 file of `codec`:
 /// the question a phone's chip answers only by being asked.
 fn opens(codec: VideoCodec, encoder_name: &'static str) -> bool {
+    opens_as(codec, encoder_name, (1280, 720, FrameRate::THIRTY))
+}
+
+/// A picture's size and rate, as an encoder is asked about it.
+type Shape = (u32, u32, FrameRate);
+
+/// Whether each hardware encoder took each size and rate it was asked about.
+fn shapes() -> &'static std::sync::Mutex<std::collections::HashMap<(&'static str, Shape), bool>> {
+    static KNOWN: OnceLock<
+        std::sync::Mutex<std::collections::HashMap<(&'static str, Shape), bool>>,
+    > = OnceLock::new();
+    KNOWN.get_or_init(Default::default)
+}
+
+/// What [`shapes`] has on `encoder_name` at `shape`.
+fn shape_known(encoder_name: &str, shape: Shape) -> Option<bool> {
+    let name = linked_name(encoder_name)?;
+    shapes()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&(name, shape)).copied())
+}
+
+/// [`opens`] at a size and rate of the caller's.
+fn opens_as(codec: VideoCodec, encoder_name: &'static str, (width, height, rate): Shape) -> bool {
+    let fps = rate.fps();
     let Some(found) = encoder::find_by_name(encoder_name) else {
         return false;
     };
@@ -800,8 +910,8 @@ fn opens(codec: VideoCodec, encoder_name: &'static str) -> bool {
         encoder_name,
         found,
         Path::new("probe.mp4"),
-        (1280, 720),
-        ffmpeg::Rational::new(30, 1),
+        (width, height),
+        ffmpeg::Rational::new(fps.numerator() as i32, fps.denominator() as i32),
         &options,
         tags,
         None,
@@ -809,7 +919,7 @@ fn opens(codec: VideoCodec, encoder_name: &'static str) -> bool {
         Attempt::AsAsked,
     );
     if let Err(error) = &result {
-        log::info!("{encoder_name} does not open here: {error}");
+        log::info!("{encoder_name} does not open here at {width}x{height}: {error}");
     }
     result.is_ok()
 }
@@ -922,6 +1032,13 @@ fn implied_kbps(
     rate: ffmpeg::Rational,
 ) -> u32 {
     let fps = f64::from(rate.numerator()) / f64::from(rate.denominator().max(1));
+    kbps_for(codec, crf, width, height, fps)
+}
+
+/// The bitrate, in kbps, a `width`×`height` file of `codec` at `fps` comes
+/// to at quality `crf`: exactly what an encoder steered by a bitrate alone,
+/// a phone's, is given, and an estimate for the others.
+pub fn kbps_for(codec: VideoCodec, crf: u8, width: u32, height: u32, fps: f64) -> u32 {
     let pixels = f64::from(width) * f64::from(height) / (1920.0 * 1080.0);
     let mbps = 16.0
         * 2f64.powf((16.0 - f64::from(crf)) / 5.0)
@@ -1435,7 +1552,11 @@ fn settled(options: &EncodeOptions) -> EncodeOptions {
             options.color_range = ColorRange::Limited;
         }
         VideoCodec::Vp9Alpha | VideoCodec::Mpeg4 => options.ten_bit = false,
-        VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::Av1 => {}
+        VideoCodec::H264
+        | VideoCodec::Hevc
+        | VideoCodec::Av1
+        | VideoCodec::Gif
+        | VideoCodec::Png => {}
     }
     options
 }
