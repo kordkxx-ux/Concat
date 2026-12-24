@@ -3,6 +3,7 @@
 
 package app.concat.editor.ui.editor
 
+import android.app.Activity
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -339,6 +340,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
+    }
+    val activity = LocalContext.current as? Activity
+    DisposableEffect(model) {
+        // An activity made anew shows this same model again.
+        onDispose { if (activity?.isChangingConfigurations != true) model.leave() }
     }
     BackHandler {
         when {

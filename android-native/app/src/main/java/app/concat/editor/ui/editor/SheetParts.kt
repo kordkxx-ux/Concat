@@ -19,11 +19,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.concat.editor.R
@@ -34,6 +44,7 @@ import app.concat.editor.ui.Palette
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.glass.LinearProgressIndicator
 import app.concat.editor.ui.glass.OutlinedButton
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun SheetTitle(text: String) = Text(text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
@@ -41,12 +52,25 @@ fun SheetTitle(text: String) = Text(text, fontWeight = FontWeight.SemiBold, font
 @Composable
 fun SectionLabel(text: String) = Text(text, color = Palette.muted, fontSize = 12.sp)
 
-/** One choice of a few, as chips in a row that scrolls when it must. */
+/** One choice of a few, as chips in a row that scrolls when it must, and comes up with the chosen one in sight. */
 @Composable
 fun <T> ChoiceChips(options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val scroll = rememberScrollState()
+    // How far the chosen chip reaches from the row's start.
+    var reach by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        val far = snapshotFlow { reach - scroll.viewportSize }.first { reach > 0 && scroll.viewportSize > 0 }
+        if (far > 0) scroll.scrollTo(far)
+    }
+    val mirrored = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (option in options) {
-            ChoiceChip(label(option), option == selected, { onSelect(option) })
+            val chosen = option == selected
+            val placed = if (!chosen) Modifier else Modifier.onPlaced {
+                val x = it.positionInParent().x.toInt()
+                reach = if (mirrored) (it.parentLayoutCoordinates?.size?.width ?: 0) - x else x + it.size.width
+            }
+            ChoiceChip(label(option), chosen, { onSelect(option) }, placed)
         }
     }
 }
