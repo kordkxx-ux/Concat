@@ -28,15 +28,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.R
@@ -65,6 +59,12 @@ import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.PanelLabel
+import app.concat.editor.ui.glass.AlertDialog
+import app.concat.editor.ui.glass.DropdownMenu
+import app.concat.editor.ui.glass.OutlinedTextField
+import app.concat.editor.ui.glass.Slider
+import app.concat.editor.ui.glass.Switch
+import app.concat.editor.ui.glass.TextButton
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -80,7 +80,7 @@ import org.json.JSONObject
  * the whole stack kept as a preset, sent, or laid on every clip.
  */
 @Composable
-fun LayerStack(clip: Clip?, catalogue: CatalogueViewModel, editor: EditorViewModel, beats: BeatsViewModel, library: Library, opened: String?, modifier: Modifier = Modifier) {
+fun LayerStack(clip: Clip?, catalogue: CatalogueViewModel, editor: EditorViewModel, beats: BeatsViewModel, library: Library, opened: String?, modifier: Modifier = Modifier, foot: Dp = 0.dp) {
     val context = LocalContext.current
     val ui by editor.ui.collectAsStateWithLifecycle()
     var open by remember(clip?.id, opened) { mutableStateOf(clip?.videoEffects?.indexOfLast { it.id == opened }?.takeIf { it >= 0 }?.let { "videoEffects/$it" }) }
@@ -116,7 +116,7 @@ fun LayerStack(clip: Clip?, catalogue: CatalogueViewModel, editor: EditorViewMod
         val at = links.indexOfFirst { "${it.first}/${it.second}" == open }
         if (at >= 0) list.animateScrollToItem(at + 1)
     }
-    LazyColumn(modifier.fillMaxWidth(), state = list, contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    LazyColumn(modifier.fillMaxWidth(), state = list, contentPadding = PaddingValues(start = Spacing.md, end = Spacing.md, top = Spacing.sm, bottom = Spacing.sm + foot), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         item(key = "actions") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -147,7 +147,6 @@ fun LayerStack(clip: Clip?, catalogue: CatalogueViewModel, editor: EditorViewMod
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { naming = false },
-            containerColor = ConcatColors.launchRaised,
             title = { Text(stringResource(R.string.phoneLibrary_savePreset), style = ConcatType.title) },
             text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(stringResource(R.string.common_name)) }) },
             confirmButton = {
@@ -206,7 +205,7 @@ private fun StackCard(
             )
             Box {
                 IconAction(ConcatIcons.More, stringResource(R.string.trackHeader_more), { menu = true }, size = 18.dp, box = 34.dp)
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.studio_duplicate)) }, leadingIcon = { ConcatIcon(ConcatIcons.Copy, size = 18.dp) }, onClick = {
                         menu = false
                         editor.duplicateLink(clip.id, field, index)
@@ -308,7 +307,6 @@ fun KnobRow(
                         send(next.coerceIn(knob.min, knob.max))
                     },
                     valueRange = low..high,
-                    colors = SliderDefaults.colors(thumbColor = ConcatColors.fgHot, activeTrackColor = ConcatColors.accent, inactiveTrackColor = ConcatColors.fieldActive),
                     modifier = Modifier.weight(1f).height(34.dp),
                 )
                 val shown = if (knob.type == "int" || step >= 1 || high - low >= 50) "%.0f".format(value) else "%.2f".format(value)

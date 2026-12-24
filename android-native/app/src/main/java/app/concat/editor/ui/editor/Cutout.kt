@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -29,8 +28,8 @@ import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
+import app.concat.editor.ui.glass.LinearProgressIndicator
 import app.concat.editor.ui.icons.ConcatIcons
-import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.Spacing
 import org.json.JSONObject
 
@@ -86,13 +85,13 @@ fun CutoutPanel(editor: EditorViewModel, bridge: BridgeViewModel, onClose: () ->
     }) {
         if (cutting != null) {
             PanelLabel(stringResource(if (cutting.first) R.string.phoneCutout_fetching else R.string.phoneCutout_working, (cutting.second * 100).toInt()))
-            LinearProgressIndicator(progress = { cutting.second }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            LinearProgressIndicator(progress = { cutting.second }, modifier = Modifier.fillMaxWidth())
             GhostButton(stringResource(R.string.common_cancel), editor::cancelCutouts, height = 34.dp)
             return@ToolPanel
         }
         bridging.stage?.let {
             PanelLabel(stringResource(it))
-            LinearProgressIndicator(progress = { bridging.fraction }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            LinearProgressIndicator(progress = { bridging.fraction }, modifier = Modifier.fillMaxWidth())
             return@ToolPanel
         }
         (bridging.error ?: bridging.said)?.let { PanelLabel(it) }

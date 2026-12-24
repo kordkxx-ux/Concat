@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.concat.editor.R
 import app.concat.editor.storage.PhoneStorage
 import app.concat.editor.ui.components.IconAction
+import app.concat.editor.ui.glass.LinearProgressIndicator
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -64,9 +64,9 @@ fun CopyingCard(storage: PhoneStorage, modifier: Modifier = Modifier) {
             Text(stringResource(R.string.phoneStorage_copying, now.number, now.count), style = ConcatType.label, color = ConcatColors.fg)
             val fraction = now.fraction
             if (fraction != null) {
-                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent)
+                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
             } else {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
             val done = Formatter.formatShortFileSize(context, now.done)
             Text(

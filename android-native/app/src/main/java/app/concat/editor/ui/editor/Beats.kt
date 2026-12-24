@@ -4,10 +4,10 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
-import androidx.annotation.StringRes
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -25,11 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,19 +48,23 @@ import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.JobTracker
+import app.concat.editor.api.ParamInfo
 import app.concat.editor.api.ProjectView
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.objects
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
-import app.concat.editor.ui.components.AccentButton
-import app.concat.editor.api.ParamInfo
 import app.concat.editor.settings.AppSettings
+import app.concat.editor.ui.components.AccentButton
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.GhostButton
 import app.concat.editor.ui.components.PanelLabel
 import app.concat.editor.ui.components.ToolPanel
 import app.concat.editor.ui.components.ValueSlider
+import app.concat.editor.ui.glass.AlertDialog
+import app.concat.editor.ui.glass.LinearProgressIndicator
+import app.concat.editor.ui.glass.OutlinedTextField
+import app.concat.editor.ui.glass.TextButton
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
@@ -380,7 +380,7 @@ fun BeatsPanel(beats: BeatsViewModel, editor: EditorViewModel, preferClip: Strin
         }
         if (ui.listening) {
             PanelLabel(stringResource(if (ui.stage.first == "watching") R.string.phoneBeats_watching else R.string.beats_listening))
-            LinearProgressIndicator(progress = { ui.stage.second }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+            LinearProgressIndicator(progress = { ui.stage.second }, modifier = Modifier.fillMaxWidth())
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 AccentButton(
@@ -464,7 +464,6 @@ fun BeatsPanel(beats: BeatsViewModel, editor: EditorViewModel, preferClip: Strin
     naming?.let { name ->
         AlertDialog(
             onDismissRequest = { naming = null },
-            containerColor = ConcatColors.launchRaised,
             title = { Text(stringResource(R.string.phoneStyle_save), style = ConcatType.title) },
             text = { OutlinedTextField(value = name, onValueChange = { naming = it }, singleLine = true, label = { Text(stringResource(R.string.phoneStyle_name)) }) },
             confirmButton = {

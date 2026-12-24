@@ -3,47 +3,64 @@
 
 package app.concat.editor.ui.settings
 
+import android.app.Activity
 import android.app.Application
 import android.content.ClipData
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.BackHandler
-import app.concat.editor.R
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.stringArrayResource
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -52,59 +69,57 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.concat.editor.BuildConfig
-import app.concat.editor.api.ModelInfo
-import app.concat.editor.api.VersionInfo
-import app.concat.editor.concat
-import app.concat.editor.models.sizeLabel
-import app.concat.editor.ui.Palette
-import app.concat.editor.ui.editor.ModelFacts
-import app.concat.editor.ui.icons.ConcatIcons
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Switch
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextOverflow
+import app.concat.editor.R
 import app.concat.editor.ai.Accounts
 import app.concat.editor.ai.ConnectDialog
 import app.concat.editor.ai.LocalModel
 import app.concat.editor.ai.LocalModels
 import app.concat.editor.ai.LocalState
 import app.concat.editor.ai.Provider
+import app.concat.editor.api.ModelInfo
+import app.concat.editor.api.VersionInfo
+import app.concat.editor.concat
 import app.concat.editor.export.EXPORT_RATES
 import app.concat.editor.export.EXPORT_SIDES
 import app.concat.editor.export.ExportChoice
 import app.concat.editor.export.ExportQuality
+import app.concat.editor.models.sizeLabel
 import app.concat.editor.settings.AppSettings
+import app.concat.editor.ui.Palette
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.GhostButton
+import app.concat.editor.ui.components.GlassIconButton
 import app.concat.editor.ui.components.IconAction
+import app.concat.editor.ui.editor.ModelFacts
 import app.concat.editor.ui.editor.STYLES
 import app.concat.editor.ui.editor.StyleStore
 import app.concat.editor.ui.editor.orderedTools
+import app.concat.editor.ui.glass.AlertDialog
+import app.concat.editor.ui.glass.GlassChoice
+import app.concat.editor.ui.glass.LinearProgressIndicator
+import app.concat.editor.ui.glass.OutlinedButton
+import app.concat.editor.ui.glass.Switch
+import app.concat.editor.ui.glass.TextButton
+import app.concat.editor.ui.glass.backdropSource
+import app.concat.editor.ui.glass.gloss
+import app.concat.editor.ui.glass.rememberBackdrop
+import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.projects.Aspect
 import app.concat.editor.ui.storage.StoragePage
 import app.concat.editor.ui.theme.COLOUR_THEMES
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Glow
+import app.concat.editor.ui.theme.Radii
+import app.concat.editor.ui.theme.Spacing
 import app.concat.editor.ui.theme.nightLights
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application.concat
@@ -154,16 +169,24 @@ fun SettingsScreen(onBack: () -> Unit, start: String? = null, model: SettingsVie
     }
     BackHandler(onBack = ::back)
 
-    Column(Modifier.fillMaxSize().nightLights().safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconAction(ConcatIcons.ChevronLeft, stringResource(R.string.phoneCommon_back), ::back)
-            Text(stringResource(page.title), style = ConcatType.title.copy(fontSize = 20.sp), color = ConcatColors.fg)
-        }
+    val backdrop = rememberBackdrop()
+    val edges = WindowInsets.safeDrawing.asPaddingValues()
+    val side = LocalLayoutDirection.current
+    // Another page starts from its top.
+    val list = remember(page) { LazyListState() }
+    Box(Modifier.fillMaxSize().nightLights()) {
         LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxSize().backdropSource(backdrop),
+            state = list,
+            contentPadding = PaddingValues(
+                start = Spacing.lg + edges.calculateStartPadding(side),
+                end = Spacing.lg + edges.calculateEndPadding(side),
+                top = edges.calculateTopPadding() + 64.dp,
+                bottom = edges.calculateBottomPadding() + Spacing.sm,
+            ),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
         ) {
+            item { Text(stringResource(page.title), style = ConcatType.display.copy(fontSize = 30.sp), color = ConcatColors.fg, modifier = Modifier.padding(bottom = Spacing.xs)) }
             when (page) {
                 Page.Root -> {
                     item {
@@ -203,6 +226,11 @@ fun SettingsScreen(onBack: () -> Unit, start: String? = null, model: SettingsVie
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+        GlassIconButton(
+            ConcatIcons.ChevronLeft, stringResource(R.string.phoneCommon_back), ::back,
+            Modifier.padding(start = Spacing.md + edges.calculateStartPadding(side), top = Spacing.sm + edges.calculateTopPadding()),
+            over = backdrop,
+        )
     }
 
     deleting?.let { info ->
@@ -241,12 +269,12 @@ private fun summary(page: Page, accounts: Accounts): String = when (page) {
 
 @Composable
 private fun Group(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(ConcatColors.panel.copy(alpha = 0.86f)).border(1.dp, ConcatColors.line, shape), content = content)
+    val shape = RoundedCornerShape(Radii.xl)
+    Column(Modifier.fillMaxWidth().clip(shape).background(ConcatColors.panel).gloss(shape, 0.2f), content = content)
 }
 
 @Composable
-private fun Rule() = Box(Modifier.fillMaxWidth().padding(start = 62.dp).height(1.dp).background(ConcatColors.line))
+private fun Rule(from: Dp = 62.dp) = Box(Modifier.fillMaxWidth().padding(start = from).height(1.dp).background(ConcatColors.line))
 
 @Composable
 private fun Note(text: String) = Text(text, style = ConcatType.label, color = ConcatColors.fgMuted)
@@ -360,7 +388,7 @@ private fun LocalCard(accounts: Accounts, model: LocalModel) {
             }
             when (state) {
                 is LocalState.Downloading -> {
-                    LinearProgressIndicator(progress = { state.fraction }, modifier = Modifier.fillMaxWidth(), color = ConcatColors.accent, trackColor = ConcatColors.fieldActive)
+                    LinearProgressIndicator(progress = { state.fraction }, modifier = Modifier.fillMaxWidth())
                     Text("${(state.fraction * 100).toInt()}%. ${stringResource(R.string.phoneLocal_background)}", style = ConcatType.caption, color = ConcatColors.fgDim)
                 }
                 LocalState.Checking -> Text(stringResource(R.string.phoneLocal_checking), style = ConcatType.caption, color = ConcatColors.fgDim)
@@ -411,11 +439,20 @@ private fun LookPage() {
             }
         }
         LanguageRow()
+        if (Build.VERSION.SDK_INT >= 31) {
+            Group {
+                PickRow(
+                    stringResource(R.string.phoneSettings_glass), GlassChoice.entries, GlassChoice.entries.getOrElse(AppSettings.glass) { GlassChoice.Auto },
+                    { stringResource(when (it) { GlassChoice.Auto -> R.string.phoneSettings_glassAuto; GlassChoice.Full -> R.string.phoneSettings_glassFull; GlassChoice.Plain -> R.string.phoneSettings_glassPlain }) },
+                ) { AppSettings.glass = it.ordinal }
+                Text(stringResource(R.string.phoneSettings_glassNote), style = ConcatType.caption, color = ConcatColors.fgDim, modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = Spacing.md))
+            }
+        }
         Group {
             SwitchRow(stringResource(R.string.phoneSettings_moving), stringResource(R.string.phoneSettings_movingNote), AppSettings.movingCards) { AppSettings.movingCards = it }
-            Rule()
+            Rule(14.dp)
             SwitchRow(stringResource(R.string.phoneSettings_large), null, AppSettings.largeCards) { AppSettings.largeCards = it }
-            Rule()
+            Rule(14.dp)
             SwitchRow(stringResource(R.string.phoneSettings_haptics), null, AppSettings.haptics) { AppSettings.haptics = it }
         }
     }
@@ -536,8 +573,8 @@ private fun LanguageRow() {
     val picked = AppLanguage.picked(context)
     val shown = picked?.let { tag -> tags.indexOfFirst { it.equals(tag, ignoreCase = true) }.takeIf { it >= 0 }?.let { names[it] } } ?: phone
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(ConcatColors.panel.copy(alpha = 0.86f))
-            .clickable { choosing = true }.padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.xl)).background(ConcatColors.panel).gloss(RoundedCornerShape(Radii.xl), 0.2f)
+            .clickable { choosing = true }.padding(Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(shown, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -587,7 +624,7 @@ private fun About(label: String, value: String) {
 
 @Composable
 private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, onDelete: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.panel).gloss(RoundedCornerShape(Radii.lg), 0.2f).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(info.label, color = Palette.text, fontWeight = FontWeight.Medium)
