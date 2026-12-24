@@ -27,10 +27,14 @@ import app.concat.editor.api.Placed
 import app.concat.editor.api.Placement
 import app.concat.editor.api.ProjectView
 import app.concat.editor.api.ShapeCard
+import app.concat.editor.api.Sounding
 import app.concat.editor.api.SpeedPoint
+import app.concat.editor.api.VOLUME
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.placed
 import app.concat.editor.api.shareAt
+import app.concat.editor.api.volumeAt
+import app.concat.editor.api.volumeKeys
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.engine.PreviewBridge
@@ -1117,9 +1121,86 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.speedRamp_curve)) { apply(Commands.setClipSpeedCurve(clip.id, points)) }
     }
 
+    /** The selected clip's volume: a keyframe where it has them, or while they are automatic, else for all of it. */
     fun setVolume(volume: Double) {
         val clip = selectedClip() ?: return
-        change(t(R.string.phoneCommon_volume)) { apply(Commands.updateClip(clip.id, JSONObject().put("volume", volume))) }
+        val at = clip.shareAt(position)
+        val keys = clip.volumeKeys
+        val command = if (keys.isEmpty() && !AppSettings.autoKey) {
+            Commands.updateClip(clip.id, JSONObject().put("volume", volume))
+        } else {
+            val held = keys.firstOrNull { kotlin.math.abs(it.at - at) <= reach(clip) }
+            Commands.setClipKey(clip.id, VOLUME, held?.at ?: at, volume, held?.ease ?: KeyEase.LINEAR)
+        }
+        change(t(R.string.phoneCommon_volume)) { apply(command) }
+    }
+
+    /** Whether the playhead is on a keyframe of [clip]'s volume. */
+    fun onVolumeKey(clip: Clip): Boolean = clip.shareAt(position).let { at -> clip.volumeKeys.any { kotlin.math.abs(it.at - at) <= reach(clip) } }
+
+    /** The volume's keyframe at the playhead put on or taken off; the last one gone, the volume stays as it was heard. */
+    fun toggleVolumeKey() {
+        val clip = selectedClip() ?: return
+        val at = clip.shareAt(position)
+        val held = clip.volumeKeys.firstOrNull { kotlin.math.abs(it.at - at) <= reach(clip) }
+        val heard = clip.volumeAt(at)
+        send(
+            t(R.string.phoneEditor_keyframe),
+            when {
+                held == null -> listOf(Commands.setClipKey(clip.id, VOLUME, at, heard))
+                clip.volumeKeys.size > 1 -> listOf(Commands.clearClipKey(clip.id, VOLUME, held.at))
+                else -> listOf(Commands.clearClipKeys(clip.id, VOLUME), Commands.updateClip(clip.id, JSONObject().put("volume", heard)))
+            },
+        )
+    }
+
+    /** The playhead to the volume's next keyframe, or the one before. */
+    fun seekVolumeKey(forward: Boolean) {
+        val clip = selectedClip() ?: return
+        val at = clip.shareAt(position)
+        val all = clip.volumeKeys.map { it.at }.filter { it in 0.0..1.0 }
+        val next = if (forward) all.firstOrNull { it > at + reach(clip) } else all.lastOrNull { it < at - reach(clip) }
+        next?.let { scrubTo((clip.start + it * clip.duration).coerceAtMost(clip.end - 1e-3)) }
+    }
+
+    /** Every keyframe of these clips' volume taken off: each back at the number it is set to. */
+    fun clearVolumeKeys(clipIds: List<String>) {
+        val keyed = _ui.value.view?.clips.orEmpty().filter { it.id in clipIds && it.volumeKeys.isNotEmpty() }
+        send(t(R.string.phoneCommon_volume), keyed.map { Commands.clearClipKeys(it.id, VOLUME) })
+    }
+
+    /** The clip the sound screen is for, chosen when none with sound is. */
+    fun chooseSound() {
+        val view = _ui.value.view ?: return
+        Sounding.clip(view, _ui.value.selected, _ui.value.position)?.let { select(it.id) }
+    }
+
+    /** The selected video's sound onto a track of its own, left selected; or the two together again. */
+    fun toggleDetached() {
+        val clip = selectedClip() ?: return
+        val view = _ui.value.view ?: return
+        val apart = clip.soundOf != null || view.clips.any { it.soundOf == clip.id }
+        if (apart) {
+            change(t(R.string.studio_reattachAudio)) {
+                val after = apply(Commands.reattachAudio(clip.id))
+                clip.soundOf?.let { video -> select(video) }
+                after
+            }
+            return
+        }
+        if (clip.kind != ClipKind.Video || !clip.hasSound) return say(t(R.string.studio_detachNoSound))
+        // The engine leaves a silenced video as it is, and would say nothing.
+        if (clip.muted) return say(t(R.string.phoneSound_unmuteFirst))
+        change(t(R.string.studio_detachAudio)) {
+            val after = apply(Commands.detachAudio(clip.id))
+            after.clips.firstOrNull { it.soundOf == clip.id }?.let { select(it.id) }
+            after
+        }
+    }
+
+    /** The preview made again from what is on disk: a split voice is heard once its files are there. */
+    fun hearAgain() {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { preview?.refresh() }.onFailure { Log.w(TAG, "refresh failed", it) } }
     }
 
     /** The selected clip's opacity: a keyframe where it has them, as [place] does. */
@@ -1246,7 +1327,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         if (clip.duration <= 0) return
         val at = clip.shareAt(position)
         if (clip.keyedAt(at, reach(clip))) {
-            send(t(R.string.phoneEditor_keyframe), clip.tracks.flatMap { (property, keys) -> keys.filter { kotlin.math.abs(it.at - at) <= reach(clip) }.flatMap { off(clip, property, it, at) } })
+            send(t(R.string.phoneEditor_keyframe), clip.seenTracks.flatMap { (property, keys) -> keys.filter { kotlin.math.abs(it.at - at) <= reach(clip) }.flatMap { off(clip, property, it, at) } })
         } else {
             // A stretch nobody has touched is not worth a keyframe.
             val worth = Placed.entries.filter { it != Placed.Wide && it != Placed.Tall || clip.placed(it, at) != 1.0 || !clip.tracks[it.id].isNullOrEmpty() }
@@ -1278,7 +1359,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun seekKey(forward: Boolean) {
         val clip = selectedClip() ?: return
         val at = clip.shareAt(position)
-        val all = clip.tracks.values.flatten().map { it.at }.distinct().sorted()
+        val all = clip.seenTracks.values.flatten().map { it.at }.distinct().sorted()
         val next = if (forward) all.firstOrNull { it > at + reach(clip) } else all.lastOrNull { it < at - reach(clip) }
         // The clip's last instant belongs to the next clip: a hair inside it.
         next?.let { scrubTo((clip.start + it * clip.duration).coerceAtMost(clip.end - 1e-3)) }
@@ -1301,7 +1382,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** The keyframe of each number that [setEase] changes with the playhead where it is. */
-    fun easedKeys(clip: Clip): List<Pair<String, ClipKey>> = clip.tracks.keys.mapNotNull { property -> easedKey(clip, property)?.let { property to it } }
+    fun easedKeys(clip: Clip): List<Pair<String, ClipKey>> = clip.seenTracks.keys.mapNotNull { property -> easedKey(clip, property)?.let { property to it } }
 
     private var watching: Job? = null
 

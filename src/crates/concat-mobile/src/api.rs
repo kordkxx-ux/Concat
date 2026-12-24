@@ -631,6 +631,38 @@ mod tests {
         }
     }
 
+    /// The sound screen's facts: which clips are heard, the voice mix, and
+    /// whose sound a detached one is, until it goes back.
+    #[test]
+    fn the_phone_reads_what_a_clip_sounds_like() {
+        let (api, dir) = api();
+        let (_, path) = create(&api, &dir);
+        let view = everything(&api, &path);
+        let (first, second) = (clips(&view, "video")[0], clips(&view, "video")[1]);
+        let sound = clips(&view, "audio")[0];
+        assert_eq!(sound["soundOf"], first["id"]);
+        assert_eq!(
+            (&sound["hasSound"], &first["hasSound"], &first["muted"]),
+            (&json!(true), &json!(true), &json!(true))
+        );
+        assert!(second.get("soundOf").is_none() && second.get("voice").is_none());
+        assert!(clips(&view, "text")[0].get("hasSound").is_none());
+        let mix = json!({ "kind": "vocals", "voice": 0.0, "background": 1.0 });
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "setClipVoice", "clipId": second["id"], "voice": mix }),
+        );
+        assert_eq!(clips(&view, "video")[1]["voice"], mix);
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "reattachAudio", "clipId": sound["id"] }),
+        );
+        assert!(clips(&view, "audio").is_empty());
+        assert_eq!(clips(&view, "video")[0]["muted"], false);
+    }
+
     #[test]
     fn what_the_phone_reads_sent_back_whole_changes_nothing() {
         let (api, dir) = api();

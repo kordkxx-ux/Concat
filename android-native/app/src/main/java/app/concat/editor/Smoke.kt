@@ -176,7 +176,7 @@ object Smoke {
      */
     private suspend fun panels(app: ConcatApplication, path: String) {
         spoken(app, path)
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "track", "stabilize", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "export", "before", "editor")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "export", "before", "editor")) {
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")

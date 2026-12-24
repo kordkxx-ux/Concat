@@ -710,6 +710,8 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::SoundsList => Ok(Reply::Sounds(self.sounds())),
+            Request::SoundsKeep { file, name } => Ok(Reply::Sounds(self.keep_sound(&file, name)?)),
+            Request::SoundsDrop { id } => Ok(Reply::Sounds(self.drop_sound(&id)?)),
             Request::SoundsRefresh => Ok(Reply::Started(self.refresh_sounds()?)),
             Request::SoundsFetch { id } => Ok(Reply::Started(self.fetch_sound(&id)?)),
             Request::SoundsPlace {

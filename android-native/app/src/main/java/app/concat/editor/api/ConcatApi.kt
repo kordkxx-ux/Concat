@@ -271,6 +271,46 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun speechCancel(job: String) = request(method("speech.cancel").put("job", job))
 
+    // -- sound --
+
+    /** Splits the sound of every clip that asks for its voice apart; the job's name. `voice.done` says it can be heard. */
+    suspend fun voicePrepare(path: String): String = job(method("voice.prepare").put("path", path))
+
+    suspend fun voiceCancel(job: String) = request(method("voice.cancel").put("job", job))
+
+    /** `sounds.list`: the sounds on offer, nothing downloaded. */
+    suspend fun sounds() = Shelf.from(request(method("sounds.list")) as JSONObject)
+
+    /** Fetches the list of the app's own sounds; the job's name. */
+    suspend fun soundsRefresh(): String = job(method("sounds.refresh"))
+
+    /** Downloads one sound, or says at once where it is; the job's name. */
+    suspend fun soundsFetch(id: String): String = job(method("sounds.fetch").put("id", id))
+
+    suspend fun soundsCancel(job: String) = request(method("sounds.cancel").put("job", job))
+
+    /** A sound file copied to the person's own shelf as [name]. */
+    suspend fun soundsKeep(file: String, name: String) = Shelf.from(request(method("sounds.keep").put("file", file).put("name", name)) as JSONObject)
+
+    suspend fun soundsDrop(id: String) = Shelf.from(request(method("sounds.drop").put("id", id)) as JSONObject)
+
+    /** A sound that is on this phone laid at [start], one undo step. */
+    suspend fun soundsPlace(path: String, id: String, start: Double) =
+        view(method("sounds.place").put("path", path).put("id", id).put("start", start))
+
+    /** Listens for speech over the music [clipIds]; the job's name. `duck.done` says where. */
+    suspend fun duckFind(path: String, clipIds: List<String>): String =
+        job(method("duck.find").put("path", path).put("clipIds", JSONArray(clipIds)))
+
+    suspend fun duckCancel(job: String) = request(method("duck.cancel").put("job", job))
+
+    /** The music turned down to [level] of itself where [duckFind] heard speech, [fade] seconds down and back. */
+    suspend fun duckLay(path: String, clipIds: List<String>, level: Double, fade: Double) = view(
+        method("duck.lay").put("path", path).put("clipIds", JSONArray(clipIds)).put("level", level).put("fade", fade),
+    )
+
+    private suspend fun job(request: JSONObject): String = (request(request) as JSONObject).getString("job")
+
     // -- clip operations that need the host: a frame grabbed, a file probed or written --
 
     /** The picture at [time] held for [duration] seconds: split, hold, ripple, one undo step. */
@@ -433,6 +473,16 @@ object Commands {
     /** The clip's shake taken out, or left in for none. */
     fun setClipStabilize(clipId: String, steady: Steady?) =
         op("setClipStabilize").put("clipId", clipId).put("stabilize", steady?.json() ?: JSONObject.NULL)
+
+    /** The clip's voice and all else at levels of their own, or its whole sound for none. */
+    fun setClipVoice(clipId: String, voice: VoiceMix?) =
+        op("setClipVoice").put("clipId", clipId).put("voice", voice?.toJson() ?: JSONObject.NULL)
+
+    /** A video's sound onto a track of its own, tied to it. */
+    fun detachAudio(clipId: String) = op("detachAudio").put("clipId", clipId)
+
+    /** The sound taken off a video back into it: [clipId] is either of the two. */
+    fun reattachAudio(clipId: String) = op("reattachAudio").put("clipId", clipId)
 
     /** One knob of the clip's [entry]th effect keyed at a share of the clip. */
     fun setEffectKey(clipId: String, entry: Int, key: String, at: Double, value: Double) =

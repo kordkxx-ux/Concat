@@ -625,6 +625,24 @@ pub enum Request {
     /// [`Request::SoundsList`] has it from then on, offline too.
     #[serde(rename = "sounds.refresh")]
     SoundsRefresh,
+    /// Copies a sound file into the person's own shelf, there in every
+    /// project. The reply is the list, as [`Request::SoundsList`] has it,
+    /// the new one the first of the person's.
+    #[serde(rename = "sounds.keep")]
+    SoundsKeep {
+        /// The file.
+        file: String,
+        /// What to call it; the file's own name when absent.
+        #[serde(default)]
+        name: Option<String>,
+    },
+    /// Takes one of the person's own sounds off their shelf. Projects it
+    /// was laid in have their own copy. The reply is the list.
+    #[serde(rename = "sounds.drop")]
+    SoundsDrop {
+        /// The sound, as [`Request::SoundsList`] names it.
+        id: String,
+    },
     /// Downloads one of Concat's sounds, to be played or placed, as a job:
     /// [`Event::SoundsProgress`] as it comes, ending in
     /// [`Event::SoundsDone`] with the file or [`Event::SoundsFailed`]. One
@@ -1634,7 +1652,8 @@ pub enum Reply {
     Models(ModelsInfo),
     /// [`Request::StabilizeStatus`].
     Steadies(SteadyInfo),
-    /// [`Request::SoundsList`].
+    /// [`Request::SoundsList`], [`Request::SoundsKeep`] and
+    /// [`Request::SoundsDrop`].
     Sounds(SoundsInfo),
     /// [`Request::ShapesList`].
     Shapes(Vec<ShapeCard>),

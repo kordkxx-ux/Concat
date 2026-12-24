@@ -57,6 +57,34 @@ impl Api {
         }
     }
 
+    /// [`crate::Request::SoundsKeep`].
+    pub(crate) fn keep_sound(
+        &self,
+        file: &str,
+        name: Option<String>,
+    ) -> Result<SoundsInfo, ApiError> {
+        let mut library = Library::open(&self.dirs);
+        let mut sound =
+            sounds::prepare(&library.dir, Path::new(file)).map_err(ApiError::invalid)?;
+        if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
+            sound.name = name.trim().to_owned();
+        }
+        library.add(sound).map_err(ApiError::failed)?;
+        Ok(self.sounds())
+    }
+
+    /// [`crate::Request::SoundsDrop`].
+    pub(crate) fn drop_sound(&self, id: &str) -> Result<SoundsInfo, ApiError> {
+        self.sound(id)?;
+        let own = id
+            .strip_prefix(OWN)
+            .ok_or_else(|| ApiError::invalid("only a sound of the person's own can go"))?;
+        Library::open(&self.dirs)
+            .remove(own)
+            .map_err(ApiError::failed)?;
+        Ok(self.sounds())
+    }
+
     /// The sound `id` names.
     fn sound(&self, id: &str) -> Result<SoundInfo, ApiError> {
         self.sounds()
