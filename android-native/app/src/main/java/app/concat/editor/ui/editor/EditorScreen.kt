@@ -315,7 +315,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     if (panel != null) shownOpening = panelOpening
     /** The text studio at work, or last at work. */
     var studio by remember { mutableStateOf<TitleStudio?>(null) }
-    var exporting by remember { mutableStateOf(startTool == "export") }
+    var exporting by remember { mutableStateOf(startTool?.startsWith("export") == true) }
     var renaming by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var inlineEdit by remember { mutableStateOf<String?>(null) }

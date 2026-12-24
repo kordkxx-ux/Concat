@@ -22,6 +22,7 @@ import app.concat.editor.export.ExportChoice
 import app.concat.editor.export.ExportCodec
 import app.concat.editor.export.ExportKind
 import app.concat.editor.export.ExportQuality
+import app.concat.editor.export.ExportTarget
 import app.concat.editor.export.ExportState
 import app.concat.editor.ui.editor.Ramps
 import java.io.File
@@ -178,8 +179,19 @@ object Smoke {
      */
     private suspend fun panels(app: ConcatApplication, path: String) {
         spoken(app, path)
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export", "before", "editor", "marks", "pick")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export.line", "export", "export.own", "before", "editor", "marks", "export.gif", "pick")) {
             if (tool == "marks") song(app, path)
+            // The line as the exports before left it, then the settings three
+            // ways; the GIF's after the song, which makes the edit long
+            // enough to be offered a part of.
+            when (tool) {
+                "export" -> {
+                    app.exports.dismiss()
+                    app.exports.lastChoice = ExportChoice(1080, null, ExportQuality.Recommended, target = ExportTarget.TikTok)
+                }
+                "export.own" -> app.exports.lastChoice = ExportChoice(1080, null, ExportQuality.Recommended, mbps = 12)
+                "export.gif" -> app.exports.lastChoice = ExportChoice(1080, null, ExportQuality.Recommended, kind = ExportKind.Gif)
+            }
             show.value = path to tool
             delay(3_500)
             Log.i(TAG, "smoke: shot: $tool")
