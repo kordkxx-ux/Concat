@@ -72,8 +72,14 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
         work?.cancel()
     }
 
+    /** Waits for what is being done to be over; what went wrong with it, or nothing. */
+    suspend fun settled(): String? {
+        work?.join()
+        return _ui.value.error
+    }
+
     /** A job of the engine's from its start to its end: what it ended with. */
-    private suspend fun ended(prefix: String, stage: Int, cancel: (suspend (String) -> Unit)?, part: Pair<Int, Int>? = null, start: suspend () -> String): JSONObject = coroutineScope {
+    suspend fun ended(prefix: String, stage: Int, cancel: (suspend (String) -> Unit)?, part: Pair<Int, Int>? = null, start: suspend () -> String): JSONObject = coroutineScope {
         val events = Channel<JSONObject>(Channel.UNLIMITED)
         // Listening before it starts, so its first words are not missed.
         val ear = launch(start = CoroutineStart.UNDISPATCHED) {

@@ -260,6 +260,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "$path#$session#sound",
         factory = viewModelFactory { initializer { SoundViewModel(application, path) } },
     )
+    val desk = remember(model, beats, bridge, sound) { AiDesk(model, beats, bridge, sound) }
     val catalogue: CatalogueViewModel = viewModel(
         key = "catalogue",
         factory = viewModelFactory { initializer { CatalogueViewModel(application) } },
@@ -273,7 +274,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "captions" -> Panel.Captions
                 "beats" -> Panel.Beats
                 "speech" -> Panel.Speech
-                "ai" -> Panel.Ai
+                "ai", "ai.plan", "ai.done" -> Panel.Ai
                 "critic" -> Panel.Critic
                 "colour" -> Panel.Colour
                 "cutout" -> Panel.Cutout
@@ -438,6 +439,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             else -> null
         }
         if (startTool == "before") model.show(Showing.NoEffects)
+        if (startTool == "ai.plan" || startTool == "ai.done") ai.sample(desk, done = startTool == "ai.done")
         if (startTool == "marks") {
             model.select(view?.clips?.firstOrNull { it.kind == ClipKind.Audio }?.id)
             delay(300)
@@ -739,7 +741,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Football -> FootballPanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.Hits -> HitsPanel(model, close)
                                 Panel.Remap -> selected?.let { RemapPanel(it, ui, model, close) }
-                                Panel.Ai -> AiPanel(ai, beats, bridge, model, close)
+                                Panel.Ai -> AiPanel(ai, desk, close)
                                 Panel.Critic -> CriticPanel(critic, beats, model, close)
                                 Panel.Script -> ScriptPanel(script, model, { model.position }, close)
                                 Panel.CaptionList -> CaptionListPanel(captionList, model, { model.position }, onHear = { panel = Panel.Captions }, onClose = close)

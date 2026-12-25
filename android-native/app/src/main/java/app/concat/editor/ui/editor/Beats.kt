@@ -249,6 +249,11 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
         }
     }
 
+    /** Whatever was to be done once the song is heard is not. */
+    fun forget() {
+        pending = null
+    }
+
     private fun handle(event: JSONObject) {
         when (event.optString("event")) {
             "beats.progress" -> _ui.update { it.copy(stage = event.optString("stage") to event.optDouble("fraction", 0.0).toFloat().coerceIn(0f, 1f)) }
