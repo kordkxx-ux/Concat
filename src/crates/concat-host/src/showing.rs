@@ -24,6 +24,16 @@ pub enum Showing {
     /// transitions. The keys stay, since without one a clip's screen covers
     /// everything under it. What a "before and after" shows as before.
     NoEffects,
+    /// The clip whose cutout is being painted, whole and as shot, with what
+    /// the cutout keeps tinted over it: a brush cannot give back what is
+    /// not on the screen. Named by its place, from the bottom, among the
+    /// timeline's tracks and the millisecond it starts at.
+    Painting {
+        /// The track.
+        track: u32,
+        /// Where on it the clip starts, in milliseconds.
+        start: i64,
+    },
 }
 
 /// The knob every OverFlow effect and Concat shake names its blur by.
@@ -37,13 +47,20 @@ const KEYS: [&str; 3] = [
 ];
 
 impl Showing {
-    /// The one called `name`: "all", "no-blur" or "no-effects".
+    /// The one called `name`: "all", "no-blur", "no-effects" or
+    /// "painting:<track>:<start>".
     pub fn named(name: &str) -> Option<Showing> {
         match name {
             "all" => Some(Showing::Everything),
             "no-blur" => Some(Showing::NoBlur),
             "no-effects" => Some(Showing::NoEffects),
-            _ => None,
+            _ => {
+                let (track, start) = name.strip_prefix("painting:")?.split_once(':')?;
+                Some(Showing::Painting {
+                    track: track.parse().ok()?,
+                    start: start.parse().ok()?,
+                })
+            }
         }
     }
 
@@ -58,6 +75,23 @@ impl Showing {
                     .filter(|clip| !matches!(clip.kind, ClipKind::Layer | ClipKind::Transition))
                     .cloned()
                     .map(plain)
+                    .collect(),
+            ),
+            Showing::Painting { track, start } => Arc::new(
+                clips
+                    .iter()
+                    .cloned()
+                    .map(|mut clip| {
+                        if clip.cutout.is_some()
+                            && u32::try_from(clip.track).is_ok_and(|on| on == track)
+                            && (clip.start * 1000.0 - start as f64).abs() < 1.0
+                        {
+                            clip.effects.clear();
+                            clip.masks.clear();
+                            clip.highlighted = true;
+                        }
+                        clip
+                    })
                     .collect(),
             ),
         }
@@ -186,5 +220,28 @@ mod tests {
         assert_eq!(ids(&shown[0]), ["concat.chroma-key"]);
         assert_eq!(Showing::named("no-effects"), Some(Showing::NoEffects));
         assert_eq!(Showing::named("half"), None);
+    }
+
+    #[test]
+    fn a_painted_clip_is_shown_whole_and_no_other() {
+        let mut clips = (*edit()).clone();
+        for (k, clip) in clips.iter_mut().enumerate() {
+            clip.cutout = Some(concat_doc::model::Cutout {
+                mode: concat_doc::model::CutoutMode::Auto,
+                subject: concat_doc::model::Subject::Person,
+                feather: 0.0,
+                strokes: Vec::new(),
+            });
+            clip.track = 1;
+            clip.start = k as f64 * 1.5004;
+        }
+        let shown = Showing::named("painting:1:1500")
+            .expect("a name")
+            .of(&Arc::new(clips));
+        let lit: Vec<bool> = shown.iter().map(|clip| clip.highlighted).collect();
+        assert_eq!(lit.iter().filter(|on| **on).count(), 1, "{lit:?}");
+        assert!(lit[1] && shown[1].effects.is_empty());
+        assert!(Showing::named("painting:1").is_none());
+        assert!(Showing::named("painting:x:0").is_none());
     }
 }

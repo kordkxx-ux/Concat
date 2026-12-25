@@ -9,10 +9,12 @@ import app.concat.editor.api.CaptionEdits
 import app.concat.editor.api.CaptionSegment
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
+import app.concat.editor.api.ClipMask
 import app.concat.editor.api.Commands
 import app.concat.editor.api.Drums
 import app.concat.editor.api.Hearing
 import app.concat.editor.api.KeyEase
+import app.concat.editor.api.MaskNumber
 import app.concat.editor.api.PauseLength
 import app.concat.editor.api.React
 import app.concat.editor.api.Reframe
@@ -172,6 +174,9 @@ object Smoke {
             app.api.apply(path, Commands.setClipStabilize(clipId, Steady()))
             // Two keyframes, for the curve between them to be shown.
             app.api.apply(path, Commands.batch(listOf(0.0 to 1.0, 1.0 to 1.4).map { (at, scale) -> Commands.setClipKey(clipId, "scale", at, scale, KeyEase.OVERSHOOT) }))
+            // A soft oval that cuts nothing, for its handles to be shown on the preview.
+            val oval = ClipMask.of("circle").set(mapOf(MaskNumber.Feather to 0.3), 0.0, 0.0).with { put("mode", "none").put("name", ClipMask.AREA) }
+            app.api.apply(path, Commands.updateClip(clipId, JSONObject().put("masks", JSONArray().put(oval.raw))))
             // A title in a font with Russian letters, for the text studio.
             app.api.apply(path, Commands.addTextClip(0.0, JSONObject().put("content", "Качаем бит").put("fontFamily", "Russo One").put("fontSize", 0.06).put("strokeWidth", 0.004)))
             app.api.save(path)
@@ -186,7 +191,7 @@ object Smoke {
      */
     private suspend fun panels(app: ConcatApplication, path: String) {
         spoken(app, path)
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "football", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export.line", "export", "export.own", "before", "editor", "marks", "react", "export.gif", "pick", "ai.plan", "ai.done")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "football", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "mask", "brush", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export.line", "export", "export.own", "before", "editor", "marks", "react", "export.gif", "pick", "ai.plan", "ai.done")) {
             if (tool == "marks") song(app, path)
             if (tool == "react") struck(app, path)
             // The line as the exports before left it, then the settings three

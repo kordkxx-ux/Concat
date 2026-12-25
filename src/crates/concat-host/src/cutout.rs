@@ -89,6 +89,11 @@ pub(crate) fn made() -> u64 {
     MADE.load(std::sync::atomic::Ordering::Acquire)
 }
 
+/// Says that masks were written: a preview plans its next frame anew.
+pub(crate) fn written() {
+    MADE.fetch_add(1, std::sync::atomic::Ordering::Release);
+}
+
 impl Cutouts {
     /// A service with nothing loaded yet, keeping its models under `data`.
     pub fn new(data: &Path) -> Cutouts {
@@ -255,7 +260,7 @@ impl Cutouts {
         progress: &mut dyn FnMut(Progress),
     ) -> Result<usize, Halt> {
         let made = self.analysed(request, progress);
-        MADE.fetch_add(1, std::sync::atomic::Ordering::Release);
+        written();
         made
     }
 

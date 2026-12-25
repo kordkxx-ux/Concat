@@ -674,6 +674,33 @@ mod tests {
     }
 
     #[test]
+    fn the_phone_reads_how_a_clip_is_cut_out() {
+        let (api, dir) = api();
+        let (_, path) = create(&api, &dir);
+        let view = everything(&api, &path);
+        let clip = clips(&view, "video")[1]["id"].clone();
+        let stroke =
+            json!({ "tool": "smartEraser", "size": 0.1, "points": [[0.5, 0.5]], "at": 0.0 });
+        let cut =
+            json!({ "mode": "custom", "subject": "object", "feather": 0.01, "strokes": [stroke] });
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "setClipCutout", "clipId": clip, "cutout": cut }),
+        );
+        assert_eq!(
+            clips(&view, "video")[1]["cutout"],
+            json!({ "subject": "object", "feather": 0.01, "strokes": 1 })
+        );
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "setClipCutout", "clipId": clip, "cutout": null }),
+        );
+        assert!(clips(&view, "video")[1].get("cutout").is_none());
+    }
+
+    #[test]
     fn what_the_phone_reads_sent_back_whole_changes_nothing() {
         let (api, dir) = api();
         let (_, path) = create(&api, &dir);

@@ -444,6 +444,61 @@ impl Placing {
     }
 }
 
+/// A brush stroke on the preview, as the file it went over has it.
+pub(crate) struct Painted {
+    /// The second of the file that was on screen.
+    pub at: f64,
+    /// Where it went, in shares of the file's picture.
+    pub points: Vec<[f64; 2]>,
+    /// How wide it is, a share of that picture's width.
+    pub size: f64,
+}
+
+/// A stroke `size` of the frame's width across, over `points` in shares of
+/// the frame, painted on `item` with the timeline at `at`.
+pub(crate) fn painted(
+    document: &Model,
+    item: &dm::Item,
+    project: &Path,
+    at: f64,
+    points: &[[f64; 2]],
+    size: f64,
+) -> Result<Painted, ApiError> {
+    let shown = Shown::of(document, item, project)?;
+    let fps = shown.rate.display_per_second();
+    let (first, end) = shown.frames();
+    let frame = (at * fps + 1e-3).floor();
+    if !at.is_finite() || frame < first as f64 || frame >= end as f64 + 1.0 {
+        return Err(ApiError::invalid("the clip is not on the screen there"));
+    }
+    let frame = (frame as i64).min(end - 1);
+    let source = shown
+        .source_at(frame)
+        .ok_or_else(|| ApiError::failed("the clip shows nothing there"))?;
+    let placing = shown.placing(frame);
+    let points = points
+        .iter()
+        .map(|[x, y]| {
+            let on = placing.back((x * shown.frame.0, y * shown.frame.1));
+            let (x, y) = shown.in_file(on, source);
+            [x, y]
+        })
+        .collect();
+    let steady = shown
+        .steady
+        .as_ref()
+        .map_or(1.0, |steady| steady.at(source).scale());
+    let on_picture =
+        size * shown.frame.0 / (placing.scale.0 * placing.scale.1).abs().sqrt().max(1e-6);
+    Ok(Painted {
+        at: source.max(0.0),
+        points,
+        size: on_picture / shown.fitted.0
+            * (1.0 - shown.crop.left - shown.crop.right).max(1e-3)
+            * steady,
+    })
+}
+
 /// The frame of the timeline a clip starts on, and the one past its last.
 fn frames_of(item: &dm::Item, rate: concat_doc::Rate) -> (i64, i64) {
     let fps = rate.display_per_second();

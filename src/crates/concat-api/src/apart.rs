@@ -8,17 +8,19 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use concat_core::Halt;
 use concat_doc::commands::{self, ClipMove, Command, ItemPatch};
 use concat_doc::model as dm;
 use concat_doc::{Document, Origin};
 use concat_host::cutout::{AnalyseRequest, Cutouts, Progress};
+use concat_host::{Brushes, RegionRequest};
 
 use crate::beats::made_of;
 use crate::message::{Event, PlanEffect, Started};
 use crate::{Api, ApiError, ClipKind, EditorView, ErrorCode, facts, halt_error, wire};
 
 /// How soft a cutout's edge is.
-const FEATHER: f64 = 0.006;
+pub(crate) const FEATHER: f64 = 0.006;
 
 impl Api {
     /// [`crate::Request::ClipsSeparate`].
@@ -37,21 +39,27 @@ impl Api {
 
     /// [`crate::Request::CutoutPrepare`].
     pub(crate) fn prepare_cutouts(&mut self, path: &str) -> Result<Started, ApiError> {
-        if self.cutouts.is_busy() {
+        if self.cutouts.is_busy() || self.brushes.is_busy() {
             return Err(ApiError::new(
                 ErrorCode::Busy,
                 "something is already being cut out",
             ));
         }
-        let (masks, project) = {
+        let (pieces, project) = {
             let session = self.session(path)?;
             let project = session.path().to_owned();
-            let masks: Vec<(String, AnalyseRequest)> =
-                Cutouts::requests(&session.document(), Path::new(&project))
-                    .into_iter()
-                    .filter(|(_, request)| Cutouts::outstanding(request) != 0)
-                    .collect();
-            (masks, project)
+            let document = session.document();
+            let masks = Cutouts::requests(&document, Path::new(&project))
+                .into_iter()
+                .filter(|(_, request)| Cutouts::outstanding(request) != 0)
+                .map(|(media, request)| (media, Piece::Mask(request)));
+            // What the smart brushes lie on, after what they are painted over.
+            let regions = RegionRequest::all(&document, Path::new(&project))
+                .into_iter()
+                .filter(|(_, request)| request.outstanding())
+                .map(|(media, request)| (media, Piece::Region(request)));
+            let pieces: Vec<(String, Piece)> = masks.chain(regions).collect();
+            (pieces, project)
         };
         let started = Started {
             job: self.jobs.mint(),
@@ -61,11 +69,12 @@ impl Api {
         let job = started.job.clone();
         let events = Arc::clone(&self.events);
         let cutouts = Arc::clone(&self.cutouts);
+        let brushes = Arc::clone(&self.brushes);
         self.background(started, "cutout", move || {
-            let count = masks.len().max(1) as f32;
-            for (index, (media_id, request)) in masks.iter().enumerate() {
+            let count = pieces.len().max(1) as f32;
+            for (index, (media_id, request)) in pieces.iter().enumerate() {
                 let mut last = -1.0_f32;
-                let done = cutouts.analyse(request, &mut |progress| {
+                let done = request.find(&cutouts, &brushes, &mut |progress| {
                     let (fetching, fraction) = match progress {
                         Progress::Fetching { received, total } => {
                             (true, received as f32 / total.max(1) as f32)
@@ -105,7 +114,28 @@ impl Api {
             ));
         }
         self.cutouts.cancel();
+        self.brushes.cancel();
         Ok(())
+    }
+}
+
+/// One thing a cutout is waiting for.
+enum Piece {
+    Mask(AnalyseRequest),
+    Region(RegionRequest),
+}
+
+impl Piece {
+    fn find(
+        &self,
+        cutouts: &Cutouts,
+        brushes: &Brushes,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<(), Halt> {
+        match self {
+            Piece::Mask(request) => cutouts.analyse(request, progress).map(drop),
+            Piece::Region(request) => brushes.read(request, progress),
+        }
     }
 }
 

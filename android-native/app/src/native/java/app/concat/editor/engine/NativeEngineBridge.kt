@@ -116,6 +116,7 @@ private class NativePreview(private val preview: Preview) : PreviewBridge {
     override fun isPlaying(): Boolean = held(false) { preview.isPlaying() }
     override fun setQuality(share: Int) = held(Unit) { preview.setQuality(share.toUInt()) }
     override fun setShowing(showing: Showing) = held(Unit) { preview.setShowing(showing.id) }
+    override fun showPainting(track: Int, startMs: Long) = held(Unit) { preview.setShowing("painting:$track:$startMs") }
     override fun setCopies(on: Boolean) = held(Unit) { preview.setCopies(on) }
     override fun copies(): CopiesAt = held(CopiesAt(0, 0, 0f)) { preview.copies().let { CopiesAt(it.ready.toInt(), it.waiting.toInt(), it.fraction) } }
     override fun frameTimes(): FrameTimes = held(FrameTimes()) {

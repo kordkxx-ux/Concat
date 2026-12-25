@@ -31,6 +31,9 @@
 mod apart;
 mod beats;
 pub mod bridge;
+mod brush;
+#[cfg(test)]
+mod brush_tests;
 #[cfg(feature = "schema")]
 mod contract;
 mod duck;
@@ -82,6 +85,7 @@ use concat_host::export::{self, Exporter};
 use concat_host::preview::{FrameSpec, Monitor};
 use concat_host::stabilize::{StabilizeRequest, Stabilizers};
 use concat_host::templates::{self, SlotFill};
+use concat_host::{Brushes, RegionRequest};
 use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
 use concat_speech::split::{Split, Splitters};
 pub use wire::{Command, VideoSettings};
@@ -278,6 +282,7 @@ pub struct Api {
     open: OpenProjects,
     titles: Titles,
     cutouts: Arc<Cutouts>,
+    brushes: Arc<Brushes>,
     stabilizers: Arc<Stabilizers>,
     monitor: Monitor,
     exporter: Exporter,
@@ -318,6 +323,7 @@ pub struct Api {
 pub struct Stopper {
     book: Arc<job::Book>,
     cutouts: Arc<Cutouts>,
+    brushes: Arc<Brushes>,
 }
 
 impl Stopper {
@@ -337,6 +343,7 @@ impl Stopper {
             // A job still finding masks is in the analysis, not the
             // render; the analysis is this API's own.
             self.cutouts.cancel();
+            self.brushes.cancel();
         }
         running
     }
@@ -364,6 +371,7 @@ impl Api {
             book,
             titles: Titles::new(&dirs),
             cutouts: Arc::new(Cutouts::new(&dirs.data)),
+            brushes: Arc::new(Brushes::new(&dirs.data)),
             stabilizers: Arc::new(Stabilizers::new()),
             monitor: Monitor::new(),
             exporter: Exporter::new(),
@@ -422,6 +430,7 @@ impl Api {
         Stopper {
             book: Arc::clone(&self.book),
             cutouts: Arc::clone(&self.cutouts),
+            brushes: Arc::clone(&self.brushes),
         }
     }
 
@@ -777,6 +786,32 @@ impl Api {
                 actions,
                 dry_run,
             } => Ok(Reply::Bridge(self.bridge(&path, &actions, dry_run)?)),
+            Request::CutoutPaint {
+                path,
+                clip_id,
+                tool,
+                size,
+                points,
+                at,
+                subject,
+            } => view(self.paint_cutout(
+                &path,
+                &clip_id,
+                &brush::Dab {
+                    tool,
+                    size,
+                    points,
+                    at,
+                    subject,
+                },
+            )?),
+            Request::CutoutTune {
+                path,
+                clip_id,
+                strokes,
+                feather,
+                subject,
+            } => view(self.tune_cutout(&path, &clip_id, strokes, feather, subject)?),
             Request::CutoutPrepare { path } => Ok(Reply::Started(self.prepare_cutouts(&path)?)),
             Request::CutoutCancel { job } => {
                 self.cancel_cutouts(&job)?;
@@ -1221,6 +1256,10 @@ impl Api {
             .into_iter()
             .filter(|(_, request)| Cutouts::outstanding(request) != 0)
             .collect();
+        let regions: Vec<(String, RegionRequest)> = RegionRequest::all(&document, &project_dir)
+            .into_iter()
+            .filter(|(_, request)| request.outstanding())
+            .collect();
         let steadies: Vec<(String, StabilizeRequest)> =
             Stabilizers::requests(&document, &project_dir)
                 .into_iter()
@@ -1298,6 +1337,8 @@ impl Api {
             codec: said.codec,
             masks,
             cutouts: Arc::clone(&self.cutouts),
+            regions,
+            brushes: Arc::clone(&self.brushes),
             steadies,
             stabilizers: Arc::clone(&self.stabilizers),
             voices,
@@ -1360,6 +1401,7 @@ impl Api {
         // be a window's, with this job the next for it. The shake is measured
         // under that flag too, so a clip being measured for the preview goes on.
         self.cutouts.cancel();
+        self.brushes.cancel();
         self.book.cancel(job);
         Ok(())
     }
@@ -2565,6 +2607,8 @@ struct ExportJob {
     codec: String,
     masks: Vec<(String, AnalyseRequest)>,
     cutouts: Arc<Cutouts>,
+    regions: Vec<(String, RegionRequest)>,
+    brushes: Arc<Brushes>,
     steadies: Vec<(String, StabilizeRequest)>,
     stabilizers: Arc<Stabilizers>,
     voices: Vec<Split>,
@@ -2582,6 +2626,7 @@ impl ExportJob {
         let mut fell_back = false;
         let outcome = self
             .masks(&slot)
+            .and_then(|()| self.regions(&slot))
             .and_then(|()| self.steadies(&slot))
             .and_then(|()| self.voices(&slot))
             .and_then(|()| self.draw(&slot, &mut fell_back));
@@ -2652,22 +2697,42 @@ impl ExportJob {
                 continue;
             }
             self.cutouts.analyse(request, &mut |progress| {
-                let (fetching, fraction) = match progress {
-                    cutout::Progress::Fetching { received, total } => {
-                        (true, received as f32 / total.max(1) as f32)
-                    }
-                    cutout::Progress::Analysing(fraction) => (false, fraction),
-                };
-                (self.events)(Event::CutoutProgress {
-                    job: self.name.clone(),
-                    path: self.path.clone(),
-                    media_id: media_id.clone(),
-                    fetching,
-                    fraction,
-                });
+                self.cutting(media_id, progress);
             })?;
         }
         Ok(())
+    }
+
+    /// Reads what every smart brush stroke the timeline still needs lies
+    /// on, once the masks they are painted over are there.
+    fn regions(&self, slot: &concat_host::jobs::Job) -> Result<(), Halt> {
+        for (media_id, request) in &self.regions {
+            if slot.cancelled() {
+                return Err(Halt::Cancelled);
+            }
+            if request.outstanding() {
+                self.brushes.read(request, &mut |progress| {
+                    self.cutting(media_id, progress);
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    fn cutting(&self, media_id: &str, progress: cutout::Progress) {
+        let (fetching, fraction) = match progress {
+            cutout::Progress::Fetching { received, total } => {
+                (true, received as f32 / total.max(1) as f32)
+            }
+            cutout::Progress::Analysing(fraction) => (false, fraction),
+        };
+        (self.events)(Event::CutoutProgress {
+            job: self.name.clone(),
+            path: self.path.clone(),
+            media_id: media_id.to_owned(),
+            fetching,
+            fraction,
+        });
     }
 }
 

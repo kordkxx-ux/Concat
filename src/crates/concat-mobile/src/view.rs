@@ -59,6 +59,7 @@
 //! | `keys` | each key of its placement, opacity and level: `property` (as `setClipKey` names it), `at` (a share of the clip, 0 at its start and 1 at its end; outside that for a key left beyond a trim), `value`, `ease` (a timing function's two control points) |
 //! | `crop` | `left`, `top`, `right`, `bottom`, each a share cut off; absent for none |
 //! | `masks` | the masks, top first, as `updateClip` takes them |
+//! | `cutout` | its background taken away: `subject` (`auto`, `person`, `object`), `feather`, `strokes` (how many are painted on it); absent for none |
 //! | `motion` | the entrance (`in`), exit (`out`) and loop (`loop`); absent for none |
 //!
 //! Left out of a clip's chains and masks is only what this build cannot
@@ -71,9 +72,9 @@ use concat_api::wire;
 use concat_api::{EditorView, Response};
 use concat_doc::Tick;
 use concat_doc::model::{
-    Animated, BeatMarks, Color, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane,
-    LaneId, Link, LinkKind, Marker, Mask, MaskMode, MaskShape, MaskSource, Media, MediaId,
-    MediaKind, Model, Motion, Sequence, SequenceId, Take, TimeMap, VoiceKind,
+    Animated, BeatMarks, Color, Content, Cover, CutoutMode, Ease, Effect, Entry, Item, ItemId, Key,
+    Lane, LaneId, Link, LinkKind, Marker, Mask, MaskMode, MaskShape, MaskSource, Media, MediaId,
+    MediaKind, Model, Motion, Sequence, SequenceId, Subject, Take, TimeMap, VoiceKind,
 };
 use serde_json::{Map, Value, json};
 
@@ -336,7 +337,15 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     if let Some(cutout) = &picture.cutout {
         put(
             "cutout",
-            json!({"subject": format!("{:?}", cutout.subject).to_lowercase()}),
+            json!({
+                "subject": match cutout.subject {
+                    Subject::Person => "person",
+                    Subject::Object => "object",
+                    Subject::Auto | Subject::Unknown(_) => "auto",
+                },
+                "feather": cutout.feather,
+                "strokes": if cutout.mode == CutoutMode::Custom { cutout.strokes.len() } else { 0 },
+            }),
         );
     }
     if let Some(stabilize) = &picture.stabilize {

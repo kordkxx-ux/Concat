@@ -115,6 +115,9 @@ data class Marker(val id: String, val time: Double, val name: String, val color:
 /** One lane; [captions] is a caption lane's shared look (`{style, offsetY}`), none for any other. */
 data class Track(val id: String, val visible: Boolean, val muted: Boolean, val captions: JSONObject? = null)
 
+/** A clip cut out: what is kept by itself (`person`, `object`, `auto`), how soft its edge is, a share of the picture's width, and how many strokes are painted on it. */
+data class Cut(val subject: String, val feather: Double, val strokes: Int)
+
 data class Clip(
     val id: String,
     val trackId: String,
@@ -161,8 +164,8 @@ data class Clip(
     val speedCurve: List<SpeedPoint> = emptyList(),
     /** Shown from a copy with the frames between its frames. */
     val smooth: Boolean = false,
-    /** Its background is taken away. */
-    val cutout: Boolean = false,
+    /** How its background is taken away, or none. */
+    val cut: Cut? = null,
     /** The masks, top first, as the document holds them. */
     val masks: List<JSONObject> = emptyList(),
     /** The entrance (`in`), exit (`out`) and loop (`loop`), or none. */
@@ -177,6 +180,9 @@ data class Clip(
     val voice: VoiceMix? = null,
 ) {
     val end get() = start + duration
+
+    /** Its background is taken away. */
+    val cutout: Boolean get() = cut != null
 
     /** Whether the preview can move it about: a title, a picture, a layer over the main track. */
     val placeable get() = kind == ClipKind.Text || kind == ClipKind.Shape || kind == ClipKind.Image || kind == ClipKind.Video || kind == ClipKind.Other
@@ -303,7 +309,7 @@ data class ProjectView(
                         crop = it.optJSONObject("crop"),
                         speedCurve = SpeedPoint.list(it.optJSONArray("speedCurve")),
                         smooth = it.optBoolean("smooth"),
-                        cutout = it.optJSONObject("cutout") != null || it.optBoolean("cutout"),
+                        cut = it.optJSONObject("cutout")?.let { cut -> Cut(cut.optString("subject", "person"), cut.optDouble("feather", 0.006), cut.optInt("strokes")) },
                         masks = it.optJSONArray("masks")?.let { list -> (0 until list.length()).mapNotNull { i -> list.optJSONObject(i) } }.orEmpty(),
                         motion = it.optJSONObject("motion"),
                         steady = Steady.from(it.optJSONObject("stabilize")),

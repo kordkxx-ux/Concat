@@ -422,6 +422,26 @@ class ConcatApi(val engine: EngineBridge) {
     /** Finds the masks the timeline's cutouts are missing; the job's name. `cutout.done` says they are there. */
     suspend fun cutoutPrepare(path: String): String = (request(method("cutout.prepare").put("path", path)) as JSONObject).getString("job")
 
+    /**
+     * A brush stroke over the clip's cutout, which is made when there is
+     * none: [tool] is `smartBrush`, `brush`, `smartEraser` or `eraser`,
+     * [size] a share of the frame's width, [points] shares of the frame,
+     * [at] the timeline's second it was painted at.
+     */
+    suspend fun cutoutPaint(path: String, clipId: String, tool: String, size: Double, points: List<Pair<Double, Double>>, at: Double, subject: String) = view(
+        method("cutout.paint").put("path", path).put("clipId", clipId).put("tool", tool).put("size", size).put("at", at).put("subject", subject)
+            .put("points", JSONArray().apply { points.forEach { (x, y) -> put(JSONArray().put(x).put(y)) } }),
+    )
+
+    /** Part of a cutout changed: only its first [strokes] kept, its edge, what it keeps by itself. What is left out stays. */
+    suspend fun cutoutTune(path: String, clipId: String, strokes: Int? = null, feather: Double? = null, subject: String? = null) = view(
+        method("cutout.tune").put("path", path).put("clipId", clipId).apply {
+            if (strokes != null) put("strokes", strokes)
+            if (feather != null) put("feather", feather)
+            if (subject != null) put("subject", subject)
+        },
+    )
+
     suspend fun cutoutCancel(job: String) = request(method("cutout.cancel").put("job", job))
 
     /**

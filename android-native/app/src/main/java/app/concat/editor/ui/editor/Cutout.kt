@@ -58,7 +58,7 @@ val CUTOUT_BEHIND: List<String> = BEHIND.map { it.id }
 
 /** The character cut out onto a layer of its own, with a line around it and something done to what is behind. */
 @Composable
-fun CutoutPanel(editor: EditorViewModel, bridge: BridgeViewModel, onClose: () -> Unit) {
+fun CutoutPanel(editor: EditorViewModel, bridge: BridgeViewModel, onClose: () -> Unit, onBrush: () -> Unit) {
     val ui by editor.ui.collectAsStateWithLifecycle()
     val library = Library.of(LocalContext.current)
     val clip = ui.view?.clip(ui.selected)
@@ -116,6 +116,9 @@ fun CutoutPanel(editor: EditorViewModel, bridge: BridgeViewModel, onClose: () ->
             { editor.setCutout(if (clip?.cutout == true) null else subject) },
             enabled = !ui.busy, modifier = Modifier.fillMaxWidth(), height = 36.dp,
         )
+        if (clip?.cutout == true) {
+            GhostButton(stringResource(R.string.phoneBrush_fix), onBrush, modifier = Modifier.fillMaxWidth(), icon = ConcatIcons.Brush, height = 36.dp)
+        }
         PanelLabel(stringResource(R.string.phoneCutout_inNote))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((id, name) in listOf("below" to R.string.phoneCutout_below, "left" to R.string.phoneCutout_left, "right" to R.string.phoneCutout_right, "front" to R.string.phoneCutout_front)) {
