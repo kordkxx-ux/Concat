@@ -67,6 +67,7 @@ class Workers(
     val sound: SoundViewModel,
     val beats: BeatsViewModel,
     val marks: BeatMarksViewModel,
+    val react: ReactViewModel,
     val bridge: BridgeViewModel,
     val steady: SteadyViewModel,
     val track: TrackViewModel,
@@ -85,6 +86,7 @@ fun Workers.running(): List<LongJob> {
     val sounds by sound.ui.collectAsStateWithLifecycle()
     val song by beats.ui.collectAsStateWithLifecycle()
     val marked by marks.ui.collectAsStateWithLifecycle()
+    val drums by react.ui.collectAsStateWithLifecycle()
     val bridged by bridge.ui.collectAsStateWithLifecycle()
     val shake by steady.ui.collectAsStateWithLifecycle()
     val tracked by track.ui.collectAsStateWithLifecycle()
@@ -107,6 +109,7 @@ fun Workers.running(): List<LongJob> {
     sounds.listening?.let { add("duck", ConcatIcons.Meter, R.string.phoneSound_duck, it, sound::cancelDuck) }
     if (song.listening) add("beats", ConcatIcons.Wand, R.string.beats_listening, song.stage?.second, null)
     marked.listening?.let { (_, done) -> add("marks", ConcatIcons.Meter, R.string.phoneTimeline_beats, done, null) }
+    drums.listening?.let { (_, done) -> add("react", ConcatIcons.Meter, R.string.phoneReact_title, done, react::cancel) }
     bridged.stage?.let { add("bridge", ConcatIcons.MirrorRotate, it, bridged.fraction, bridge::stop) }
     shake.fraction?.let { add("steady", ConcatIcons.Hand, R.string.clipInspector_stabilize, it, steady::cancel) }
     tracked.running?.let { add("track", ConcatIcons.Pointer, R.string.phoneTrack_title, it, track::stop) }

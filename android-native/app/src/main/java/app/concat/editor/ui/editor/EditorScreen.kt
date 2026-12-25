@@ -480,7 +480,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     }
     LaunchedEffect(view, struck.listening == null) { react.follow(view) }
     LaunchedEffect(view) { marks.follow(view) }
-    val workers = remember(model) { Workers(model, captions, script, speech, sound, beats, marks, bridge, steady, track, ai) }
+    val workers = remember(model) { Workers(model, captions, script, speech, sound, beats, marks, react, bridge, steady, track, ai) }
     CaptionsReady(captions, model, seen = panel == Panel.Captions) { panel = Panel.Captions }
     FullScreen(fullscreen, wide = view != null && view.width > view.height)
 
