@@ -164,7 +164,7 @@ pub(super) fn lay_copy(doc: &Doc, source: &Item, lane: LaneId) -> Option<Command
             name: source.name.clone(),
             lane: Some(lane),
         },
-        Content::Nest(_) | Content::Unknown { .. } => return None,
+        Content::Nest(_) | Content::Camera | Content::Unknown { .. } => return None,
     })
 }
 

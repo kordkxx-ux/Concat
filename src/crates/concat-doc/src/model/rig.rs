@@ -250,7 +250,7 @@ pub fn rig(model: &Model, id: ItemId, cameras: bool) -> Option<Rig> {
     (!steps.is_empty()).then(|| Rig {
         aspect: aspect(frame),
         steps,
-        held: None,
+        edge: None,
     })
 }
 

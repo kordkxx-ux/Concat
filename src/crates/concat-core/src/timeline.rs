@@ -106,10 +106,6 @@ pub struct Clip {
     /// extends at its cut; read at its own time, the stand-in replayed the
     /// clip's moves and keys squeezed into the transition.
     pub frozen: Option<Frozen>,
-    /// For a piece of a longer clip - one shown through the window of the
-    /// group it is in - the clip its moves are timed by: an exit at the
-    /// whole's end does not play at a cut before it. See [`Whole`].
-    pub whole: Option<Whole>,
     /// What moves it from outside: the clips it is tied to and the cameras
     /// over it. None for a clip on its own.
     pub rig: Option<Arc<Rig>>,
@@ -351,16 +347,6 @@ pub struct Frozen {
     pub length: f64,
 }
 
-/// The clip a piece is cut from: the piece starts `lead` seconds into it,
-/// and it runs for `length`. See [`Clip::whole`].
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Whole {
-    /// How far into the whole the piece starts, in seconds.
-    pub lead: f64,
-    /// How long the whole runs.
-    pub length: f64,
-}
-
 impl Frozen {
     /// Where the moment falls in the clip, `0..=1`.
     pub fn fraction(self) -> f64 {
@@ -389,7 +375,6 @@ impl Clip {
             animation: None,
             motion: None,
             frozen: None,
-            whole: None,
             rig: None,
             fitted: (1.0, 1.0),
             blend: Blend::Normal,
@@ -442,13 +427,7 @@ impl Clip {
         let motion = self.motion.as_ref().filter(|motion| !motion.is_empty())?;
         Some(match self.frozen {
             Some(frozen) => motion.pose_at(frozen.local, frozen.length),
-            None => {
-                let local = (time - self.start).as_f64();
-                match self.whole {
-                    Some(whole) => motion.pose_at(whole.lead + local, whole.length),
-                    None => motion.pose_at(local, self.duration.as_f64()),
-                }
-            }
+            None => motion.pose_at((time - self.start).as_f64(), self.duration.as_f64()),
         })
     }
 

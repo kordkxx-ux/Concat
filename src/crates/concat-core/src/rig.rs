@@ -231,20 +231,26 @@ pub struct Rig {
     pub aspect: f64,
     /// The steps, in the order they are taken.
     pub steps: Vec<Step>,
-    /// One moment every step is read at, for a picture held still by a
-    /// transition; None for the time that is drawn.
-    pub held: Option<f64>,
+    /// For a clip carried past its cut by a transition, the moment of the
+    /// cut on the side the clip is on. A camera that ran then and has ended
+    /// since, or has not begun yet, stands where it does at its own end, so
+    /// a cut from one camera to the next moves neither shot. None for a clip
+    /// in its own time.
+    pub edge: Option<f64>,
 }
 
 impl Rig {
     /// `stand` through every step at `time`.
     pub fn stand_at(&self, stand: Stand, time: f64) -> Stand {
-        let time = self.held.unwrap_or(time);
         self.steps.iter().fold(stand, |stand, step| match step {
             Step::Parent { mover, rest } => {
                 stand.carried(rest, &mover.stand_at(time, self.aspect), self.aspect)
             }
-            Step::Camera { mover, depth } if mover.runs(time) => {
+            Step::Camera { mover, depth } if mover.runs(self.edge.unwrap_or(time)) => {
+                let time = match self.edge {
+                    Some(_) => time.clamp(mover.start, mover.start + mover.duration - 1e-6),
+                    None => time,
+                };
                 stand.seen(&mover.stand_at(time, self.aspect), *depth, self.aspect)
             }
             Step::Camera { .. } => stand,
@@ -398,7 +404,7 @@ mod tests {
                     depth: 0.0,
                 },
             ],
-            held: None,
+            edge: None,
         };
         let at = |time| rig.stand_at(Stand::REST, time);
         assert!((at(1.0).x - 0.1).abs() < 1e-9);
@@ -407,10 +413,13 @@ mod tests {
         assert!((at(3.0).x - 0.6).abs() < 1e-9);
         assert_eq!(at(3.5).scale, 2.0);
         assert_eq!(rig.most(), 2.0);
-        let held = Rig {
-            held: Some(1.0),
+        // Run on past the camera's end, it is still seen through it; the
+        // shot after the cut, never through a camera that came before.
+        let past = |edge| Rig {
+            edge: Some(edge),
             ..rig.clone()
         };
-        assert_eq!(held.stand_at(Stand::REST, 3.0), at(1.0));
+        assert_eq!(past(3.9).stand_at(Stand::REST, 4.5).scale, 2.0);
+        assert_eq!(past(4.0).stand_at(Stand::REST, 3.5).scale, 1.0);
     }
 }

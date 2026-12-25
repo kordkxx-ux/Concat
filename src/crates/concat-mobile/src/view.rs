@@ -207,7 +207,8 @@ fn kind(document: &Model, item: &Item) -> &'static str {
         Content::Layer => "layer",
         Content::SoundLayer => "soundLayer",
         Content::Transition(_) => "transition",
-        Content::Nest(_) => "timeline",
+        Content::Nest(_) => "group",
+        Content::Camera => "camera",
         Content::Unknown { .. } => "unknown",
     }
 }
@@ -267,7 +268,10 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
                 put("smooth", json!(true));
             }
         }
-        Content::Nest(nest) => (source_start, speed) = span(item, &nest.time),
+        Content::Nest(nest) => {
+            put("timelineId", json!(nest.sequence.to_string()));
+            (source_start, speed) = span(item, &nest.time);
+        }
         Content::Title(title) => put(
             "text",
             serde_json::to_value(wire::TextStyle::of(title)).unwrap_or_default(),
@@ -276,6 +280,7 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
         | Content::Layer
         | Content::SoundLayer
         | Content::Transition(_)
+        | Content::Camera
         | Content::Unknown { .. } => {}
     }
     put("name", json!(name));
@@ -300,9 +305,18 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     if let Some(Link {
         to,
         kind: LinkKind::SoundOf,
+        ..
     }) = &item.link
     {
         put("soundOf", json!(to.to_string()));
+    }
+    if let Some(Link {
+        to,
+        kind: LinkKind::ChildOf,
+        ..
+    }) = &item.link
+    {
+        put("parent", json!(to.to_string()));
     }
     if let Some(mix) = &item.sound.voice {
         let kind = match mix.kind {
@@ -358,6 +372,9 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     put("stretchY", json!(picture.stretch_y.value));
     put("anchorX", json!(picture.anchor_x));
     put("anchorY", json!(picture.anchor_y));
+    if picture.depth != 0.0 {
+        put("depth", json!(picture.depth));
+    }
     put("opacity", json!(picture.opacity.value));
     let blend = concat_export::flatten::blend_name(&picture.blend);
     if blend != "normal" {

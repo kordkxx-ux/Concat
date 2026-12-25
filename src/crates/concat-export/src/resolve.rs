@@ -175,6 +175,8 @@ pub(crate) struct BuiltTimeline {
     pub(crate) backdrops: HashMap<ClipId, crate::ExportBackdrop>,
     /// The clips whose camera shake is taken out.
     pub(crate) stabilized: HashMap<ClipId, StabilizeJob>,
+    /// The groups: what each draws in place of a file's picture.
+    pub(crate) groups: HashMap<ClipId, Arc<crate::group::GroupPlan>>,
 }
 
 /// A transition, as the compositor draws it: over `[start, end)`, the
@@ -266,6 +268,7 @@ pub(crate) fn build_timeline(
     rate: FrameRate,
     visible: &[&ExportClip],
     mut transitions: Vec<TransitionSpan>,
+    inside: crate::group::Inside<'_>,
 ) -> BuiltTimeline {
     let mut timeline = Timeline::new(request.width, request.height, rate);
     timeline.canvas = request.canvas;
@@ -282,6 +285,7 @@ pub(crate) fn build_timeline(
     let mut backdrops: HashMap<ClipId, crate::ExportBackdrop> = HashMap::new();
     let mut stabilized: HashMap<ClipId, StabilizeJob> = HashMap::new();
     let mut highlight: Option<ClipId> = None;
+    let mut groups: HashMap<ClipId, Arc<crate::group::GroupPlan>> = HashMap::new();
 
     let lanes = visible.iter().map(|clip| clip.track).max().unwrap_or(0) + 1;
     let tracks: Vec<_> = (0..lanes)
@@ -322,7 +326,10 @@ pub(crate) fn build_timeline(
         }
 
         let mut engine_clip = Clip::new(MediaRef::new(&clip.path), start, duration);
-        engine_clip.source_start = quantise(clip.source_start, rate);
+        engine_clip.source_start = match clip.group {
+            Some(_) => crate::group::source_start(clip, rate, request.effect_time_offset),
+            None => quantise(clip.source_start, rate),
+        };
         // A still is one picture, held: read once and the same frame drawn
         // at every instant, which the compositor then never uploads twice.
         // Paced like footage, a title was decoded, converted, copied and
@@ -362,6 +369,19 @@ pub(crate) fn build_timeline(
             anchor_x: clip.anchor_x,
             anchor_y: clip.anchor_y,
         };
+        engine_clip.rig = clip.rig.as_deref().map(|rig| {
+            // Its movers on the grid the clips are on, so a child and its
+            // parent start and end on the same frames.
+            let mut rig = rig.clone();
+            for mover in rig.movers_mut() {
+                let end = mover.start + mover.duration;
+                mover.start = quantise_at(mover.start, rate, request.effect_time_offset).as_f64();
+                mover.duration =
+                    quantise_at(end, rate, request.effect_time_offset).as_f64() - mover.start;
+            }
+            Arc::new(rig)
+        });
+        engine_clip.fitted = fitted_share(request, clip);
         engine_clip.opacity = clip.opacity.clamp(0.0, 1.0) as f32;
         // Quantised like every other time: the ramp must land on the same
         // frame grid the overlap does, or the dissolve ends a frame early.
@@ -396,6 +416,7 @@ pub(crate) fn build_timeline(
                 // drawn down to it again first.
                 let drawn = if shaded(&clip.effects).is_empty() {
                     drawn_scale(clip.scale, clip.stretch_x, clip.stretch_y, &clip.animation)
+                        * clip.rig.as_deref().map_or(1.0, concat_core::rig::Rig::most)
                 } else {
                     1.0
                 };
@@ -405,6 +426,13 @@ pub(crate) fn build_timeline(
                     _ => size,
                 };
                 decode_sizes.insert(id, size);
+            }
+            if let Some(group) = &clip.group {
+                let size = decode_sizes
+                    .get(&id)
+                    .copied()
+                    .unwrap_or((request.width, request.height));
+                groups.insert(id, Arc::new(inside.plan(group, clip, request, size, rate)));
             }
             if let Some(job) = steadied {
                 stabilized.insert(id, job);
@@ -453,6 +481,7 @@ pub(crate) fn build_timeline(
         stabilized,
         highlight,
         backdrops,
+        groups,
     }
 }
 
@@ -582,6 +611,18 @@ pub(crate) fn fitted_size(
     // Even, because a decoder asked for an odd width may round it itself and
     // then every frame read is misaligned by a pixel's worth of bytes.
     Some((width & !1, height & !1))
+}
+
+/// The clip's fitted size as shares of the frame, across and down: what its
+/// anchor is a share of. The whole frame for a picture of unknown size, which
+/// is stretched over it.
+fn fitted_share(request: &ExportRequest, clip: &ExportClip) -> (f64, f64) {
+    fitted_size(request, clip, false).map_or((1.0, 1.0), |(width, height)| {
+        (
+            f64::from(width) / f64::from(request.width),
+            f64::from(height) / f64::from(request.height),
+        )
+    })
 }
 
 /// The most a clip is ever drawn over its fitted size: its scale times the

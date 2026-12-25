@@ -23,6 +23,9 @@
 mod ahead;
 pub mod chains;
 pub mod flatten;
+mod group;
+#[cfg(test)]
+mod group_tests;
 #[cfg(test)]
 mod handle_tests;
 pub mod parts;
@@ -33,6 +36,7 @@ mod speed_curve_tests;
 #[cfg(test)]
 mod test_doc;
 
+pub use group::ExportGroup;
 pub use resolve::correction_of;
 use resolve::{
     BuiltTimeline, TransitionSpan, Treatment, animation_of, build_timeline, quantise, quantise_at,
@@ -104,6 +108,11 @@ pub enum ClipKind {
     Audio,
     /// A still: a one-frame stream, decoded looping.
     Image,
+    /// A group: a timeline of its own drawn as one picture, in place of a
+    /// file's. What is in it is in the clip's `group`; its sound is listed
+    /// beside it, as clips of [`ClipKind::Audio`].
+    #[serde(skip)]
+    Group,
     /// A treatment with no pixels of its own: its chain runs over everything
     /// composited beneath its track for its span, blended back by its
     /// opacity, ramped by its fades. See `composite_treated`.
@@ -124,7 +133,7 @@ pub enum ClipKind {
 impl ClipKind {
     /// True for the kinds that put pixels on screen.
     fn is_visual(self) -> bool {
-        matches!(self, ClipKind::Video | ClipKind::Image)
+        matches!(self, ClipKind::Video | ClipKind::Image | ClipKind::Group)
     }
 }
 
@@ -378,6 +387,19 @@ pub struct ExportClip {
     /// it back through `reveal_order()`.
     #[serde(skip)]
     pub reveal_map: Option<Arc<RevealMap>>,
+    /// What moves it from outside: the clips it is tied to and the cameras
+    /// over it, on the clock of the timeline it is on.
+    #[serde(skip)]
+    pub rig: Option<Arc<concat_core::rig::Rig>>,
+    /// On a [`ClipKind::Group`], what is in it.
+    #[serde(skip)]
+    pub group: Option<ExportGroup>,
+    /// The timeline of a group this clip is on, rather than the one drawn:
+    /// it is drawn as part of every [`ExportGroup`] of that key, its times
+    /// and its track being that timeline's. Never heard: the flattener lists
+    /// what is heard of a group on the timeline drawn.
+    #[serde(skip)]
+    pub within: Option<concat_doc::model::SequenceId>,
     /// What fills the frame behind the picture where it does not reach, as
     /// the flattener resolved it - the clip's own background or its
     /// timeline's, for a picture on the lowest picture lane; absent for
@@ -495,6 +517,9 @@ impl ExportClip {
             voice: None,
             highlighted: false,
             reveal_map: None,
+            rig: None,
+            group: None,
+            within: None,
             backdrop: None,
         }
     }
@@ -1080,6 +1105,18 @@ fn held_at(clip: &ExportClip, start: f64, length: f64, head: bool) -> ExportClip
         if head { 0.0 } else { clip.duration },
         clip.duration,
     )));
+    // What moves it goes on moving it; see `concat_core::rig::Rig::edge`.
+    if let Some(rig) = &mut held.rig {
+        let rig = Arc::make_mut(rig);
+        if rig.edge.is_none() {
+            let inside = (clip.duration / 2.0).min(1e-3);
+            rig.edge = Some(if head {
+                clip.start + inside
+            } else {
+                clip.start + clip.duration - inside
+            });
+        }
+    }
     held
 }
 
@@ -1185,14 +1222,12 @@ pub fn render_on(
     // else reads the clip list, so the picture and sound paths below never
     // know transitions exist.
     let mut resolved = request.clips.clone();
+    let members = group::Members::taken_out_of(&mut resolved);
     let transitions = resolve_transitions(&mut resolved, rate, request.effect_time_offset);
 
     // Stills composite exactly like footage; they only differ in how they are
     // decoded, which is handled where the decoder is opened.
-    let visible: Vec<&ExportClip> = resolved
-        .iter()
-        .filter(|clip| (clip.kind.is_visual() || clip.kind == ClipKind::Layer) && !clip.hidden)
-        .collect();
+    let visible: Vec<&ExportClip> = resolved.iter().filter(|clip| group::drawn(clip)).collect();
     let audible: Vec<&ExportClip> = resolved
         .iter()
         .filter(|clip| clip.kind == ClipKind::Audio && !clip.muted)
@@ -1339,6 +1374,7 @@ pub fn render_on(
                 frames.clone(),
                 &visible,
                 transitions,
+                &members,
                 &silent,
                 plan.as_ref(),
                 &mut reporter,
@@ -1682,7 +1718,7 @@ fn audio_pieces_of(
 /// cut the picture either way.
 fn filled(
     layer: &PlannedLayer,
-    frame: std::sync::Arc<Frame>,
+    frame: impl Into<Option<std::sync::Arc<Frame>>>,
     track: usize,
     effects: Vec<ShaderPass>,
     geometry: Option<&resolve::PlannedGeometry>,
@@ -1690,7 +1726,7 @@ fn filled(
     stabilized: Option<&resolve::StabilizeJob>,
 ) -> PlannedLayer {
     let mut filled = PlannedLayer {
-        source: Some(frame),
+        source: frame.into(),
         track,
         effects,
         transitions,
@@ -2041,6 +2077,7 @@ fn render_picture(
     frames: std::ops::Range<i64>,
     visible: &[&ExportClip],
     transitions: Vec<TransitionSpan>,
+    members: &group::Members,
     destination: &Path,
     plan: Option<&parts::Plan>,
     reporter: &mut Reporter<'_>,
@@ -2117,7 +2154,18 @@ fn render_picture(
         stabilized,
         highlight: _,
         backdrops,
-    } = build_timeline(request, rate, visible, transitions);
+        groups,
+    } = build_timeline(request, rate, visible, transitions, members.inside());
+    // What the decoders follow: a group has none of its own, and what is in
+    // it is sought frame by frame, since its clock is not the timeline's.
+    let planned = |index: i64| {
+        let mut plan = plan_frame(&timeline, rate.time_of_frame(index));
+        if !groups.is_empty() {
+            plan.layers
+                .retain(|layer| !groups.contains_key(&layer.clip));
+        }
+        plan
+    };
 
     let mut options = EncodeOptions {
         crf: request.crf,
@@ -2308,15 +2356,60 @@ fn render_picture(
             let reading = std::time::Instant::now();
             let time = rate.time_of_frame(index);
             let plan = plan_frame(&timeline, time);
-            feeds.look_ahead(
-                index,
-                total_frames,
-                |ahead| plan_frame(&timeline, rate.time_of_frame(ahead)),
-                paced,
-            )?;
+            feeds.look_ahead(index, total_frames, planned, paced)?;
 
             let mut layers: Vec<PlannedLayer> = Vec::with_capacity(plan.layers.len());
             for layer in &plan.layers {
+                if let Some(group) = groups.get(&layer.clip) {
+                    let seeking = std::time::Instant::now();
+                    let nested = group::nested_at(
+                        group,
+                        layer.source_time,
+                        &sought,
+                        &mut |inner, layer| {
+                            let built = &inner.built;
+                            let (width, height) = built
+                                .decode_sizes
+                                .get(&layer.clip)
+                                .copied()
+                                .unwrap_or((inner.width, inner.height));
+                            spent.sought += 1;
+                            let cutout = built.cutouts.get(&layer.clip);
+                            // As a clip's that no decoder follows, below.
+                            let frame = sought
+                                .frame_at(
+                                    &layer.media,
+                                    layer.source_time,
+                                    width,
+                                    height,
+                                    built.stills.contains(&layer.clip),
+                                    None,
+                                    None,
+                                    built.ranges.get(&layer.clip).copied(),
+                                    cutout.is_none(),
+                                )
+                                .map_err(|error| error.to_string())?;
+                            Ok(Some(
+                                cutout
+                                    .and_then(|job| job.cut(&frame, layer.source_time))
+                                    .map_or(frame, std::sync::Arc::new),
+                            ))
+                        },
+                    )?;
+                    spent.seeking += seeking.elapsed();
+                    let mut drawn = filled(
+                        layer,
+                        None,
+                        tracks.get(&layer.clip).copied().unwrap_or(0),
+                        passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
+                        geometry.get(&layer.clip),
+                        shapes_at(&shapes, layer, time, rate),
+                        None,
+                    );
+                    drawn.nested = Some(std::sync::Arc::new(nested));
+                    layers.push(drawn);
+                    continue;
+                }
                 if !layer.paced {
                     let (decode_width, decode_height) = decode_sizes
                         .get(&layer.clip)
@@ -2505,7 +2598,7 @@ fn render_picture(
 
             // Retire decoders whose run has finished, so a long timeline does
             // not hold a decoder open for every clip it has ever passed.
-            feeds.retire(index, &plan);
+            feeds.retire(index, &planned(index));
             spent.frames = done(index) + 1;
             spent.picture = begun.elapsed();
             spent.encoding = writer.encoding();
@@ -3626,12 +3719,7 @@ impl PreviewSources {
     /// and exported frames follow one another; one drawn alone needs
     /// [`PreviewSources::after`].
     pub fn looks_back(&self) -> bool {
-        self.plan
-            .layers
-            .iter()
-            .flat_map(|layer| &layer.effects)
-            .chain(self.plan.treatments.iter().flat_map(|one| &one.effects))
-            .any(ShaderPass::looks_back)
+        self.plan.looks_back()
             || live_treatments(&self.treatments, self.plan.time)
                 .iter()
                 .flat_map(|one| &one.effects)
@@ -3749,10 +3837,15 @@ pub fn preview_sources(
 fn frame_request(
     plan: &PreviewPlan,
     layer: &concat_render::PlannedLayer,
-    (width, height): (u32, u32),
-    still: bool,
     proxy: bool,
 ) -> concat_media::FrameRequest {
+    let (width, height) = plan
+        .built
+        .decode_sizes
+        .get(&layer.clip)
+        .copied()
+        .unwrap_or((plan.width, plan.height));
+    let still = plan.built.stills.contains(&layer.clip);
     concat_media::FrameRequest::new(&layer.media, layer.source_time, width, height)
         .covering(plan.width.max(width), plan.height.max(height))
         .as_still(still)
@@ -3778,43 +3871,18 @@ pub fn preview_sources_of(
     proxy: bool,
     nearest: bool,
 ) -> Result<PreviewSources, String> {
-    let rate = plan.rate;
     let BuiltTimeline {
         timeline,
-        stills,
-        decode_sizes,
-        tracks,
         treatments,
         transitions,
-        geometry,
-        shapes,
-        ranges: _,
-        chains,
-        reveal_maps,
-        cutouts,
-        stabilized,
-        highlight,
-        backdrops,
+        ..
     } = &plan.built;
-    let highlight = *highlight;
-    let time = quantise(seconds, rate);
-    let plan_at = plan_frame(timeline, time);
-
-    let mut layers: Vec<PlannedLayer> = Vec::with_capacity(plan_at.layers.len());
+    let time = quantise(seconds, plan.rate);
     let mut failures: Vec<String> = Vec::new();
     let mut exact = true;
-    for layer in &plan_at.layers {
-        let (decode_width, decode_height) = decode_sizes
-            .get(&layer.clip)
-            .copied()
-            .unwrap_or((plan.width, plan.height));
-        let request = frame_request(
-            plan,
-            layer,
-            (decode_width, decode_height),
-            stills.contains(&layer.clip),
-            proxy,
-        );
+    let mut frame_plan = group::pictures(plan, time, pool, &mut |plan, layer| {
+        let built = &plan.built;
+        let request = frame_request(plan, layer, proxy);
         let found = if nearest {
             pool.frame_nearest(&request).map(|found| {
                 exact &= found.exact;
@@ -3825,59 +3893,36 @@ pub fn preview_sources_of(
         };
         // A source that fails to decode contributes nothing rather than
         // blanking the monitor - same grace the exporter extends.
-        match found {
+        Ok(match found {
             Ok(frame) => {
-                let highlighted = highlight == Some(layer.clip);
-                let frame = match cutouts.get(&layer.clip).and_then(|job| {
+                let highlighted = built.highlight == Some(layer.clip);
+                let drawn = built.cutouts.get(&layer.clip).and_then(|job| {
                     if highlighted {
                         job.highlight(&frame, layer.source_time)
                     } else {
                         job.cut(&frame, layer.source_time)
                     }
-                }) {
-                    Some(drawn) => std::sync::Arc::new(drawn),
-                    None => frame,
-                };
-                layers.push(filled(
-                    layer,
-                    frame,
-                    tracks.get(&layer.clip).copied().unwrap_or(0),
-                    passes_at(chains, reveal_maps, timeline, layer.clip, time),
-                    geometry.get(&layer.clip),
-                    shapes_at(shapes, layer, time, rate),
-                    stabilized.get(&layer.clip),
-                ))
+                });
+                Some(drawn.map_or(frame, std::sync::Arc::new))
             }
-            Err(error) => failures.push(format!("{}: {error}", layer.media.display())),
-        }
-    }
+            Err(error) => {
+                failures.push(format!("{}: {error}", layer.media.display()));
+                None
+            }
+        })
+    })?;
 
     // Planned layers with nothing decoded is a failed preview, not a black
     // frame: compositing zero sources yields opaque black, and the caller
     // would draw that "truth" over its own perfectly good approximation. An
     // *empty plan* still composites - a gap in the timeline really is black.
-    if layers.is_empty() && !plan_at.layers.is_empty() {
+    if frame_plan.layers.is_empty() && !plan_frame(timeline, time).layers.is_empty() {
         return Err(format!(
             "no layer decoded for the paused preview: {}",
             failures.join(" / ")
         ));
     }
 
-    let mut frame_plan = FramePlan {
-        time,
-        width: plan.width,
-        height: plan.height,
-        canvas: plan_at.canvas,
-        layers: with_backdrops(
-            layers,
-            backdrops,
-            |clip| !stills.contains(&clip) && !cutouts.contains_key(&clip),
-            pool,
-            (plan.width, plan.height),
-        ),
-        treatments: Vec::new(),
-        output: plan.output,
-    };
     // Every live treatment goes into the plan now, so a caller drawing the
     // plan itself has them.
     frame_plan.treatments = treatments
@@ -3932,12 +3977,10 @@ pub fn preview_plan(
     // none; the document opens with a sane rate (VideoSettings::or) anyway.
     let rate = FrameRate::checked(rate_num, rate_den).unwrap_or(FrameRate::THIRTY);
     let mut resolved = clips.to_vec();
+    let members = group::Members::taken_out_of(&mut resolved);
     // A preview is of a whole timeline, its clips' zero at the timeline's.
     let transitions = resolve_transitions(&mut resolved, rate, 0.0);
-    let visible: Vec<&ExportClip> = resolved
-        .iter()
-        .filter(|clip| (clip.kind.is_visual() || clip.kind == ClipKind::Layer) && !clip.hidden)
-        .collect();
+    let visible: Vec<&ExportClip> = resolved.iter().filter(|clip| group::drawn(clip)).collect();
 
     // build_timeline reads only the output format off the request; the shim
     // keeps one conversion path rather than a preview-flavoured copy of it.
@@ -3964,7 +4007,7 @@ pub fn preview_plan(
         resume: None,
     };
     PreviewPlan {
-        built: build_timeline(&shim, rate, &visible, transitions),
+        built: build_timeline(&shim, rate, &visible, transitions, members.inside()),
         rate,
         width,
         height,
@@ -4029,32 +4072,15 @@ pub fn preview_moments(
     frames: u32,
     proxy: bool,
 ) -> Vec<concat_media::Moment> {
-    let rate = plan.rate;
-    let BuiltTimeline {
-        timeline,
-        stills,
-        decode_sizes,
-        ..
-    } = &plan.built;
-    let fps = rate.fps().as_f64();
+    let fps = plan.rate.fps().as_f64();
     (1..=frames)
         .map(|ahead| {
             let time = seconds + f64::from(ahead) / fps;
-            let plan_at = plan_frame(timeline, quantise(time, rate));
-            concat_media::Moment {
-                time,
-                frames: plan_at
-                    .layers
-                    .iter()
-                    .map(|layer| {
-                        let size = decode_sizes
-                            .get(&layer.clip)
-                            .copied()
-                            .unwrap_or((plan.width, plan.height));
-                        frame_request(plan, layer, size, stills.contains(&layer.clip), proxy)
-                    })
-                    .collect(),
-            }
+            let mut frames = Vec::new();
+            group::frames_at(plan, quantise(time, plan.rate), &mut |plan, layer| {
+                frames.push(frame_request(plan, layer, proxy));
+            });
+            concat_media::Moment { time, frames }
         })
         .collect()
 }

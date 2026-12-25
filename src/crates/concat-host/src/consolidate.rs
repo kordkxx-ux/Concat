@@ -152,6 +152,11 @@ impl Consolidation {
             let flattened =
                 concat_export::flatten::clips_of(project, self.sequence, Some(&only), Some(folder));
             for mut clip in flattened {
+                // What is in a group is on the group's own time.
+                if clip.within.is_some() {
+                    clips.push(clip);
+                    continue;
+                }
                 clip.start -= origin;
                 clip.hidden = false;
                 clip.muted = item.sound.muted;

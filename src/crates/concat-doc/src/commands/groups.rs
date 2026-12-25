@@ -15,8 +15,8 @@ use concat_core::rig::Stand;
 use crate::id::TypedId;
 use crate::model::rig::{fitted, home, is_seen};
 use crate::model::{
-    Blend, Content, Entry, Frame, Item, ItemId, LaneId, LinkKind, Model, Nest,
-    Sequence, SequenceId, TimeMap,
+    Blend, Content, Entry, Frame, Item, ItemId, LaneId, LinkKind, Model, Nest, Sequence,
+    SequenceId, TimeMap,
 };
 use crate::time::{Tick, TickDur, TickLen};
 
@@ -165,7 +165,10 @@ impl Ed<'_> {
                 if !on_ground {
                     item.picture.background = None;
                 }
-                if item.heard.is_some_and(|heard| !chosen.contains(&heard.clip)) {
+                if item
+                    .heard
+                    .is_some_and(|heard| !chosen.contains(&heard.clip))
+                {
                     item.heard = None;
                 }
                 for hidden in &mut item.unheard {
@@ -205,21 +208,31 @@ impl Ed<'_> {
         matches!(item.content, Content::Media(_) | Content::Nest(_)) && is_seen(self.d, item)
     }
 
-    /// Holds the transitions of a choice to those that play over the chosen
-    /// clips alone.
+    /// Holds the transitions of a choice to those between the chosen clips:
+    /// something chosen begins or ends under it, and nothing that is left
+    /// outside does. What only runs on beneath one is not part of it.
     fn with_their_transitions(&self, all: &[LaneId], chosen: &mut BTreeSet<ItemId>) {
         let mut over = Vec::new();
         for (at, lane) in all.iter().enumerate() {
             for (id, start, end) in self.d.items.index().transitions_on(*lane) {
-                let mut beneath = all[..at]
+                let (mut ours, mut theirs, mut beneath, mut outside) = (false, false, false, false);
+                for (other, from, to) in all[..at]
                     .iter()
                     .flat_map(|below| self.d.items.index().overlapping(*below, start, end))
-                    .filter(|(other, _, _)| {
-                        self.d.items.get(*other).is_some_and(|i| is_seen(self.d, i))
-                    })
-                    .peekable();
-                if beneath.peek().is_some() && beneath.all(|(other, _, _)| chosen.contains(&other))
                 {
+                    if !self.d.items.get(other).is_some_and(|i| is_seen(self.d, i)) {
+                        continue;
+                    }
+                    let cut = from > start || to < end;
+                    if chosen.contains(&other) {
+                        ours |= cut;
+                        beneath = true;
+                    } else {
+                        theirs |= cut;
+                        outside = true;
+                    }
+                }
+                if !theirs && (ours || (beneath && !outside)) {
                     over.push(id);
                 }
             }
@@ -325,7 +338,9 @@ impl Ed<'_> {
             for now in copies.values() {
                 self.update(*now, |item| {
                     if let Some(rest) = item.link.as_mut().and_then(|link| link.rest.as_mut()) {
-                        *rest = Stand::from(*rest).carried(&Stand::REST, &group, aspect).into();
+                        *rest = Stand::from(*rest)
+                            .carried(&Stand::REST, &group, aspect)
+                            .into();
                     }
                 })?;
             }

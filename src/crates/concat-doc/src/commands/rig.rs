@@ -160,9 +160,10 @@ impl Ed<'_> {
                 continue;
             };
             let copy = self.item(*now)?;
-            let to = copies.get(&parent).copied().or_else(|| {
-                (home(self.d, &copy) == home(self.d, &original)).then_some(parent)
-            });
+            let to = copies
+                .get(&parent)
+                .copied()
+                .or_else(|| (home(self.d, &copy) == home(self.d, &original)).then_some(parent));
             match to {
                 Some(to) => {
                     let link = original.link.clone().map(|link| Link { to, ..link });
@@ -215,12 +216,7 @@ impl Ed<'_> {
 /// Writes a move of the whole picture, `to`, into an item's own placement:
 /// its numbers and every key of them. `to` turns, sizes and shifts what it
 /// is given, the same for any stand.
-pub(super) fn carry(
-    item: &mut Item,
-    size: (f64, f64),
-    aspect: f64,
-    to: impl Fn(Stand) -> Stand,
-) {
+pub(super) fn carry(item: &mut Item, size: (f64, f64), aspect: f64, to: impl Fn(Stand) -> Stand) {
     let base = to(Stand::REST);
     let (grow, turn) = (base.scale, base.rotation);
     let was = item.picture.clone();

@@ -42,7 +42,7 @@ use concat_core::shader::{Lut, RevealMap, ShaderPass, Stage, TransitionPass};
 use concat_core::timeline::Blend;
 
 use crate::compositor::Compositor;
-use crate::plan::{FramePlan, Geometry, PlannedLayer, PlannedTreatment, Shading};
+use crate::plan::{FramePlan, Geometry, Nested, PlannedLayer, PlannedTreatment, Shading};
 
 /// Bytes per row must be a multiple of this for a texture-to-buffer copy.
 const ROW_ALIGN: usize = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
@@ -816,6 +816,25 @@ fn unpremultiplied(colour: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(colour.rgb / colour.a, min(colour.a, 1.0));
 }
 
+// A group's picture as a layer's is held: straight, in the working space.
+// A texel nothing covers takes the light beside it, so that an edge read
+// between two texels is no darker than the picture it is the edge of.
+@fragment
+fn fs_straight(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let here = vec2<i32>(at.xy);
+    let colour = textureLoad(picture, here, 0);
+    if (colour.a > 0.0) {
+        return unpremultiplied(colour);
+    }
+    let most = vec2<i32>(textureDimensions(picture)) - 1;
+    var beside = vec4<f32>(0.0);
+    for (var i = 0; i < 9; i = i + 1) {
+        let step = vec2<i32>(i % 3 - 1, i / 3 - 1);
+        beside = beside + textureLoad(picture, clamp(here + step, vec2<i32>(0), most), 0);
+    }
+    return vec4<f32>(unpremultiplied(beside).rgb, 0.0);
+}
+
 @fragment
 fn fs_resolve_straight(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let colour = unpremultiplied(textureLoad(picture, vec2<i32>(at.xy), 0));
@@ -1432,6 +1451,8 @@ pub struct WgpuCompositor {
     /// The same two for a see-through canvas: the frame handed back with
     /// straight alpha rather than opaque.
     straight_pipelines: [wgpu::RenderPipeline; 2],
+    /// A group's picture made a layer's; see [`WgpuCompositor::straight`].
+    group_pipeline: wgpu::RenderPipeline,
     /// Whether the plan being drawn has a canvas that lets something show
     /// through (`FramePlan::canvas`), so its frame keeps its alpha: taken
     /// up by `prepare`, as `output` is.
@@ -2333,6 +2354,7 @@ impl WgpuCompositor {
             copy_into(wgpu::TextureFormat::Rgba8Unorm, "fs_resolve_tone_mapped");
         let straight_pipelines = ["fs_resolve_straight", "fs_resolve_tone_mapped_straight"]
             .map(|entry| copy_into(wgpu::TextureFormat::Rgba8Unorm, entry));
+        let group_pipeline = copy_into(work, "fs_straight");
         let hdr_pipelines = ["fs_resolve_hlg", "fs_resolve_pq"]
             .map(|entry| copy_into(wgpu::TextureFormat::Rgba16Uint, entry));
         let deep_sdr_pipelines = ["fs_resolve_deep_sdr", "fs_resolve_deep_sdr_tone_mapped"]
@@ -2440,6 +2462,7 @@ impl WgpuCompositor {
             resolve_pipeline,
             tone_mapped_pipeline,
             straight_pipelines,
+            group_pipeline,
             see_through: false,
             output: concat_core::frame::Signal::Sdr,
             hdr_pipelines,
@@ -2728,6 +2751,13 @@ impl WgpuCompositor {
         let now = self.composites;
         self.kept
             .retain(|_, kept| now.saturating_sub(kept.drawn) < KEPT_FOR);
+        self.stack(plan)
+    }
+
+    /// `plan`'s layers and treatments, drawn down to what the last render
+    /// takes: [`Self::prepare`] past what is counted once a composite, so a
+    /// group's stack is drawn by the same lines as the frame's.
+    fn stack(&mut self, plan: &FramePlan) -> (Vec<Draw>, Vec<Vertex>) {
         let (width, height) = (plan.width, plan.height);
         let seconds = plan.seconds();
         let mut treatments: Vec<&PlannedTreatment> = plan.treatments.iter().collect();
@@ -2781,6 +2811,82 @@ impl WgpuCompositor {
         (draws, vertices)
     }
 
+    /// A stack of its own drawn into a pooled texture of its size: the
+    /// picture of a group.
+    fn stacked(&mut self, plan: &FramePlan) -> usize {
+        let (draws, vertices) = self.stack(plan);
+        self.render_pooled(
+            plan.width,
+            plan.height,
+            &draws,
+            &vertices,
+            clear_of(plan.canvas),
+        )
+    }
+
+    /// A drawn stack, whose light is weighed by its coverage, as an
+    /// uploaded picture is held: straight.
+    fn straight(&mut self, width: u32, height: u32, drawn: usize) -> usize {
+        let target = self.claim(width, height);
+        let pool = &self.pool[&(width, height)];
+        let into = pool[target]
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("concat group"),
+            });
+        Self::copy(
+            &mut encoder,
+            &self.group_pipeline,
+            &pool[drawn].bind_group,
+            &into,
+        );
+        self.queue.submit([encoder.finish()]);
+        target
+    }
+
+    /// What a group shows, as a picture to draw a layer of.
+    fn nested(&mut self, nested: &Nested) -> usize {
+        let (from, to, pass, progress) = match nested {
+            Nested::Stack(plan) => {
+                let drawn = self.stacked(plan);
+                return self.straight(plan.width, plan.height, drawn);
+            }
+            Nested::Cut {
+                from,
+                to,
+                pass,
+                progress,
+            } => (from, to, pass, *progress),
+        };
+        let (width, height, time) = (from.width, from.height, from.seconds());
+        let (before, after) = (self.stacked(from), self.stacked(to));
+        if let Some(pass) = pass {
+            let target = self.claim(width, height);
+            let view = |index: usize| {
+                self.pool[&(width, height)][index]
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            let (from_view, to_view, into) = (view(before), view(after), view(target));
+            if let Some(encoder) =
+                self.encode_transition(width, height, time, &from_view, &to_view, pass, &into)
+            {
+                self.queue.submit([encoder.finish()]);
+                return self.straight(width, height, target);
+            }
+        }
+        let before = self.straight(width, height, before);
+        let after = self.straight(width, height, after);
+        let (mut draws, mut vertices) = (Vec::new(), Vec::new());
+        self.push_pooled(&mut draws, &mut vertices, width, height, before, 1.0);
+        self.push_pooled(&mut draws, &mut vertices, width, height, after, progress);
+        let mixed = self.render_pooled(width, height, &draws, &vertices, clear_of(from.canvas));
+        self.straight(width, height, mixed)
+    }
+
     /// One layer's draw: its picture uploaded, made and treated, its quad
     /// placed. The picture the quad samples is the source itself, with the
     /// crop and the flips folded into the texel coordinates, unless the
@@ -2798,21 +2904,19 @@ impl WgpuCompositor {
         if opacity <= 0.0 {
             return;
         }
-        let Some(source) = &layer.source else {
+        let Some(source) = layer.picture_size() else {
             return;
         };
-        let geometry = layer.geometry(source, plan.width, plan.height);
+        let uploaded = match (&layer.nested, &layer.source) {
+            (Some(nested), _) => self.nested(nested),
+            (None, Some(picture)) => self.upload(picture),
+            (None, None) => return,
+        };
+        let geometry = Geometry::of(layer, source.0, source.1, plan.width, plan.height);
         let seconds = plan.seconds();
         let clip_start = layer.clip_start.as_f64() as f32;
         let (size, texture, uvs, flips) = if layer.needs_preparing(&geometry) {
-            let uploaded = self.upload(source);
-            let made = self.make_picture(
-                uploaded,
-                (source.width(), source.height()),
-                &geometry,
-                layer.flip_h,
-                layer.flip_v,
-            );
+            let made = self.make_picture(uploaded, source, &geometry, layer.flip_h, layer.flip_v);
             let treated = self.run_passes(
                 geometry.fitted.0,
                 geometry.fitted.1,
@@ -2828,23 +2932,18 @@ impl WgpuCompositor {
                 (false, false),
             )
         } else {
-            let mut index = self.upload(source);
+            let mut index = uploaded;
             if !layer.effects.is_empty() {
                 index = self.run_passes(
-                    source.width(),
-                    source.height(),
+                    source.0,
+                    source.1,
                     index,
                     &layer.effects,
                     seconds,
                     clip_start,
                 );
             }
-            (
-                (source.width(), source.height()),
-                index,
-                geometry,
-                (layer.flip_h, layer.flip_v),
-            )
+            (source, index, geometry, (layer.flip_h, layer.flip_v))
         };
         let mask = match layer.stack_uniform(&geometry) {
             Some(stack) => self.mask_pass(layer.mask.as_deref(), &stack, &geometry),

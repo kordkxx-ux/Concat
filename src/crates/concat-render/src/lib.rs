@@ -33,8 +33,8 @@ pub use gpu::{ForgedShader, Rung, ShaderForge, WgpuCompositor};
 pub use ladder::{CpuRung, Ladder};
 pub use metrics::ssim;
 pub use plan::{
-    Backdrop, Crop, FramePlan, Geometry, PlannedLayer, PlannedTreatment, Shading, Transition, Warp,
-    detached_clip, plan_frame,
+    Backdrop, Crop, FramePlan, Geometry, Nested, PlannedLayer, PlannedTreatment, Shading,
+    Transition, Warp, detached_clip, plan_frame,
 };
 pub use reference::CpuCompositor;
 /// The wgpu the compositor is built on, for callers that share its device.

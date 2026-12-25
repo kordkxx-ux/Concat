@@ -47,6 +47,7 @@ mod clips;
 pub mod consolidation;
 mod cut_out;
 mod excerpt;
+pub use excerpt::cut_to;
 mod groups;
 mod heard;
 mod look;
@@ -1633,9 +1634,7 @@ impl Ed<'_> {
                 captions,
             } => self.excerpt(*sequence, *span, name, *size, captions.as_ref()),
             C::RemoveTimeline { sequence } => self.remove_timeline(*sequence),
-            C::SetTimelineVideo { sequence, frame } => {
-                self.set_frame(*sequence, frame)
-            }
+            C::SetTimelineVideo { sequence, frame } => self.set_frame(*sequence, frame),
             C::SetTimelineBackground {
                 sequence,
                 background,

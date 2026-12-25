@@ -82,7 +82,7 @@ pub fn kind(doc: &Model, item: &Item) -> Kind {
         Content::Layer => Kind::Layer,
         Content::SoundLayer => Kind::SoundLayer,
         Content::Transition(_) => Kind::Transition,
-        Content::Nest(_) | Content::Unknown { .. } => Kind::Other,
+        Content::Nest(_) | Content::Camera | Content::Unknown { .. } => Kind::Other,
     }
 }
 

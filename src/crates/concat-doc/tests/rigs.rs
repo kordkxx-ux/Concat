@@ -407,7 +407,11 @@ fn a_group_is_one_clip_where_its_clips_were() {
         assert_eq!((item.start, item.len), (secs(2.0), len(4.0)));
         near(e.stands(*id, 3.0), [0.0, 0.0, 1.0, 0.0]);
     }
-    assert_eq!(e.now.sequences.iter().count(), 1, "its timeline went with it");
+    assert_eq!(
+        e.now.sequences.iter().count(),
+        1,
+        "its timeline went with it"
+    );
     assert_eq!(e.now.items.iter().count(), 3);
 }
 

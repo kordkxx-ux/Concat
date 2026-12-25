@@ -241,8 +241,8 @@ pub use ids::{
 pub use index::{Derive, Indexed, ItemIndex, Items, LaneIndex, Lanes, SequenceIndex, Sequences};
 pub use item::{
     Blend, BrushTool, Content, Crop, CutIn, Cutout, CutoutMode, Enhanced, Heard, Item, Link,
-    LinkKind, Loop, MediaCut, Motion, Move, Nest, Picture, Rest, Sound, Stabilize, Stroke, Subject, Take,
-    VoiceKind, VoiceMix,
+    LinkKind, Loop, MediaCut, Motion, Move, Nest, Picture, Rest, Sound, Stabilize, Stroke, Subject,
+    Take, VoiceKind, VoiceMix,
 };
 pub use look::{
     CaptionLook, Gradient, LineHead, ShapeKind, ShapeShadow, ShapeStyle, StrokeAlign, StrokeDash,
