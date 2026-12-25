@@ -92,7 +92,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "project.close" | "project.save" | "export.cancel" | "captions.cancel"
         | "models.delete" | "speech.cancel" | "reverse.cancel" | "smooth.cancel"
         | "cutout.cancel" | "stabilize.cancel" | "heads.cancel" | "track.cancel"
-        | "bridge.cancel" | "voice.cancel" | "sounds.cancel" | "duck.cancel"
+        | "bridge.cancel" | "voice.cancel" | "sounds.cancel" | "duck.cancel" | "hits.cancel"
         | "transcript.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({

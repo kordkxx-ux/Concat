@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,6 +55,7 @@ import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.PackageInfo
 import app.concat.editor.api.ParamInfo
+import app.concat.editor.api.Tied
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.GhostButton
@@ -80,7 +82,7 @@ import org.json.JSONObject
  * the whole stack kept as a preset, sent, or laid on every clip.
  */
 @Composable
-fun LayerStack(clip: Clip?, catalogue: CatalogueViewModel, editor: EditorViewModel, beats: BeatsViewModel, library: Library, opened: String?, modifier: Modifier = Modifier, foot: Dp = 0.dp) {
+fun LayerStack(clip: Clip?, catalogue: CatalogueViewModel, editor: EditorViewModel, beats: BeatsViewModel, onReact: (Clip, Tied, ParamInfo) -> Unit, library: Library, opened: String?, modifier: Modifier = Modifier, foot: Dp = 0.dp) {
     val context = LocalContext.current
     val ui by editor.ui.collectAsStateWithLifecycle()
     var open by remember(clip?.id, opened) { mutableStateOf(clip?.videoEffects?.indexOfLast { it.id == opened }?.takeIf { it >= 0 }?.let { "videoEffects/$it" }) }
@@ -140,6 +142,7 @@ fun LayerStack(clip: Clip?, catalogue: CatalogueViewModel, editor: EditorViewMod
                 open = open == key,
                 onOpen = { open = if (open == key) null else key },
                 onPulse = { knob -> beats.pulse(editor, clip.id, index, knob) },
+                onReact = { knob -> onReact(clip, Tied.at(clip, index, knob.key), knob) },
             )
         }
     }
@@ -178,6 +181,7 @@ private fun StackCard(
     open: Boolean,
     onOpen: () -> Unit,
     onPulse: (ParamInfo) -> Unit,
+    onReact: (ParamInfo) -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Radii.lg)
@@ -227,7 +231,7 @@ private fun StackCard(
                 if (about.isNotBlank()) Text(about, style = ConcatType.caption, color = ConcatColors.fgDim)
                 val knobs = pkg?.params?.filter { it.sliderable }.orEmpty()
                 if (knobs.isEmpty()) PanelLabel(stringResource(R.string.phoneCatalogue_nothingToAdjust), Modifier.padding(vertical = Spacing.sm))
-                for (knob in knobs) KnobRow(clip, field, index, link, knob, editor, position, compact = false, onPulse = if (field == "videoEffects") onPulse else null)
+                for (knob in knobs) KnobRow(clip, field, index, link, knob, editor, position, compact = false, onPulse = if (field == "videoEffects") onPulse else null, onReact = if (field == "videoEffects") onReact else null)
                 Spacer(Modifier.height(6.dp))
             }
         }
@@ -249,7 +253,8 @@ private fun valueAt(link: AppliedEffect, knob: ParamInfo, at: Double): Double {
 /**
  * One knob: a slider, a switch or a choice. A slider's diamond puts a
  * keyframe at the playhead, and once a knob has one every change is a
- * keyframe; its wave makes it jump on the song's beats.
+ * keyframe; its wave ties it to the song: to its beats, or to its drums
+ * and bands.
  */
 @Composable
 fun KnobRow(
@@ -262,6 +267,7 @@ fun KnobRow(
     position: Double,
     compact: Boolean,
     onPulse: ((ParamInfo) -> Unit)?,
+    onReact: ((ParamInfo) -> Unit)? = null,
 ) {
     val at = ((position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
     val keys = link.keys[knob.key].orEmpty()
@@ -318,11 +324,26 @@ fun KnobRow(
                         tint = if (keys.isNotEmpty()) ConcatColors.accent else ConcatColors.fgDim, size = 16.dp, box = 30.dp,
                     )
                     if (onPulse != null) {
-                        IconAction(
-                            ConcatIcons.Waveform, stringResource(R.string.phoneLibrary_pulse),
-                            { if (keys.isNotEmpty()) editor.clearKeys(clip.id, index, knob.key) else onPulse(knob) },
-                            tint = if (keys.size > 2) ConcatColors.accent else ConcatColors.fgDim, size = 16.dp, box = 30.dp,
-                        )
+                        var ways by remember { mutableStateOf(false) }
+                        Box {
+                            IconAction(
+                                ConcatIcons.Waveform, stringResource(R.string.phoneReact_title), { ways = true },
+                                tint = if (keys.size > 2) ConcatColors.accent else ConcatColors.fgDim, size = 16.dp, box = 30.dp,
+                            )
+                            DropdownMenu(expanded = ways, onDismissRequest = { ways = false }) {
+                                @Composable
+                                fun way(name: Int, icon: ImageVector, does: () -> Unit) = DropdownMenuItem(
+                                    text = { Text(stringResource(name)) }, leadingIcon = { ConcatIcon(icon, size = 18.dp) },
+                                    onClick = {
+                                        ways = false
+                                        does()
+                                    },
+                                )
+                                if (onReact != null) way(R.string.phoneReact_way, ConcatIcons.Meter) { onReact(knob) }
+                                way(R.string.phoneLibrary_pulse, ConcatIcons.Waveform) { onPulse(knob) }
+                                if (keys.isNotEmpty()) way(R.string.phoneReact_untie, ConcatIcons.Trash) { editor.clearKeys(clip.id, index, knob.key) }
+                            }
+                        }
                     }
                 }
             }

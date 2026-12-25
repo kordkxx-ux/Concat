@@ -277,6 +277,12 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun beatsFind(path: String, clipId: String, watch: Boolean = false): String =
         (request(method("beats.find").put("path", path).put("clipId", clipId).put("watch", watch)) as JSONObject).getString("job")
 
+    /** Starts listening for a clip's kicks, snares and bands; the job's name. What was heard before comes at once. */
+    suspend fun hitsFind(path: String, clipId: String): String =
+        (request(method("hits.find").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
+
+    suspend fun hitsCancel(job: String) = request(method("hits.cancel").put("job", job))
+
     /** The pictures over the song [clipId] edited to its [beats] as [plan] says, one undo step. */
     suspend fun beatsLay(path: String, clipId: String, beats: JSONArray, plan: JSONObject) = view(
         method("beats.lay").put("path", path).put("clipId", clipId).put("beats", beats).put("plan", plan),

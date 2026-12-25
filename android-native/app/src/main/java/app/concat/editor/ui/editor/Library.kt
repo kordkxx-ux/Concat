@@ -58,6 +58,8 @@ import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.PackageInfo
+import app.concat.editor.api.ParamInfo
+import app.concat.editor.api.Tied
 import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
@@ -201,6 +203,7 @@ fun LibraryScreen(
     catalogue: CatalogueViewModel,
     editor: EditorViewModel,
     beats: BeatsViewModel,
+    onReact: (Clip, Tied, ParamInfo) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     /** What the system takes of the screen's foot: the pictures go under it, the pages' names stay above. */
@@ -265,7 +268,7 @@ fun LibraryScreen(
             DoneButton(onClose)
         }
         if (query.isBlank() && tab == LibraryTab.Layer) {
-            LayerStack(clip, catalogue, editor, beats, library, opened, Modifier.weight(1f), foot = under)
+            LayerStack(clip, catalogue, editor, beats, onReact, library, opened, Modifier.weight(1f), foot = under)
             return@Column
         } else {
             val entries = remember(state.packages, library.own, tab, query, library.hearts, library.recent, category) {

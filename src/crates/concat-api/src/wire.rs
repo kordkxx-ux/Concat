@@ -333,7 +333,7 @@ pub enum KeyProperty {
 }
 
 impl KeyProperty {
-    fn doc(self) -> doc::KeyProperty {
+    pub(crate) fn doc(self) -> doc::KeyProperty {
         match self {
             KeyProperty::Scale => doc::KeyProperty::Scale,
             KeyProperty::OffsetX => doc::KeyProperty::OffsetX,
