@@ -94,6 +94,13 @@ interface PreviewBridge {
     /** Leaves the blur or all the effects out of the preview, for speed. Exports are untouched. */
     fun setShowing(showing: Showing) = Unit
 
+    /**
+     * Until the next [setShowing]: the cutout that starts at [startMs] on
+     * lane [track], counted from the bottom, is shown whole, what it keeps
+     * tinted, for a brush to go over. The rest is drawn as it is.
+     */
+    fun showPainting(track: Int, startMs: Long) = Unit
+
     /** Whether light copies of large videos are made and read while the picture moves. Exports read the videos themselves. */
     fun setCopies(on: Boolean) = Unit
     fun copies(): CopiesAt = CopiesAt(0, 0, 0f)

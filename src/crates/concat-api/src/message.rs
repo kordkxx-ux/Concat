@@ -615,8 +615,46 @@ pub enum Request {
         /// The job.
         job: String,
     },
-    /// Finds the masks the active timeline's cutouts are missing, as a job,
-    /// so the preview cuts them out now and not only the export:
+    /// Paints on a clip's cutout as the preview shows it, one step to undo;
+    /// a clip without one is cut out first. What a smart brush names is
+    /// found by [`Request::CutoutPrepare`], asked for after.
+    #[serde(rename = "cutout.paint")]
+    CutoutPaint {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// The brush.
+        tool: crate::wire::BrushTool,
+        /// How wide it is, a share of the frame's width.
+        size: f64,
+        /// Where it went, in shares of the frame.
+        points: Vec<[f64; 2]>,
+        /// The timeline's second it was painted at.
+        at: f64,
+        /// What a cutout made for it keeps by itself.
+        #[serde(default)]
+        subject: crate::wire::Subject,
+    },
+    /// Changes part of a clip's cutout and leaves the rest of it.
+    #[serde(rename = "cutout.tune")]
+    CutoutTune {
+        /// The project folder.
+        path: String,
+        /// The clip.
+        clip_id: String,
+        /// How many of its strokes stay, the first ones.
+        #[serde(default)]
+        strokes: Option<usize>,
+        /// How far the edge is softened, a share of the picture's width.
+        #[serde(default)]
+        feather: Option<f64>,
+        /// What it keeps by itself.
+        #[serde(default)]
+        subject: Option<crate::wire::Subject>,
+    },
+    /// Finds the masks the active timeline's cutouts are missing, and what
+    /// their smart brushes lie on, as a job, so the preview cuts them out now and not only the export:
     /// [`Event::CutoutProgress`] as it goes, ending in
     /// [`Event::CutoutDone`] or [`Event::CutoutFailed`]. Nothing is changed.
     #[serde(rename = "cutout.prepare")]

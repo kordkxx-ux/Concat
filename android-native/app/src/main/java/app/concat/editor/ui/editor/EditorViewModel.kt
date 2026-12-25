@@ -24,6 +24,7 @@ import app.concat.editor.api.ClipKind
 import app.concat.editor.api.Commands
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.KeyEase
+import app.concat.editor.api.Masks
 import app.concat.editor.api.Placed
 import app.concat.editor.api.Placement
 import app.concat.editor.api.ProjectView
@@ -125,7 +126,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private var pending: Triple<Surface, Int, Int>? = null
     private val edits = Mutex()
     private val seeks = Channel<Double>(Channel.CONFLATED)
-    private val showings = Channel<Showing>(Channel.CONFLATED)
+    private val showings = Channel<(PreviewBridge) -> Unit>(Channel.CONFLATED)
     @Volatile private var scrubbedAt = 0L
     private var closed = false
     /** No screen shows this editor again: a preview still being made for it is let go. On the main thread. */
@@ -228,7 +229,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
         // In turn, so a short press never leaves "before" up.
         viewModelScope.launch(Dispatchers.IO) {
-            for (showing in showings) preview?.setShowing(showing)
+            for (show in showings) preview?.let(show)
         }
         // The playhead, from the engine's clock while it plays.
         viewModelScope.launch {
@@ -271,13 +272,29 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** Leaves the blur or the effects out of the preview, until the project is closed. */
     fun show(showing: Showing) {
         _ui.update { it.copy(showing = showing) }
-        showings.trySend(showing)
+        reshow()
+    }
+
+    /** The lane and the start of the cutout a brush is over. */
+    private var painted: Pair<Int, Long>? = null
+
+    /** [clip] shown whole with what its cutout keeps tinted, for a brush; none for the edit as it is. */
+    fun showPainting(clip: Clip?) {
+        val lane = clip?.let { of -> _ui.value.view?.tracks?.indexOfFirst { it.id == of.trackId } } ?: -1
+        painted = if (clip == null || lane < 0) null else lane to Math.round(clip.start * 1000)
+        reshow()
+    }
+
+    private fun reshow() {
+        val (showing, before) = _ui.value.let { it.showing to it.before }
+        val over = painted
+        showings.trySend { shown -> if (before) shown.setShowing(Showing.NoEffects) else if (over != null) shown.showPainting(over.first, over.second) else shown.setShowing(showing) }
     }
 
     /** The picture without its effects while [held], then as it was. */
     fun showBefore(held: Boolean) {
         _ui.update { it.copy(before = held) }
-        showings.trySend(if (held) Showing.NoEffects else _ui.value.showing)
+        reshow()
     }
 
     fun togglePlay() {
@@ -819,9 +836,37 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /**
+     * A clip's masks as they are to be, whole, and with [chain] the effects
+     * that work inside them. Moves of one [gesture] are one undo step, and
+     * only the last of those not yet done is done.
+     */
+    fun setMasks(clip: Clip, masks: List<JSONObject>, chain: List<JSONObject>? = null, gesture: String? = null) {
+        val commands = Masks.commands(clip, masks, chain)
+        if (gesture == null) send(t(R.string.mask_title), commands) else liveCommands.trySend(commands.single() to gesture)
+    }
+
+    /** One stroke of a brush over a clip's cutout, painted at [at]; see [app.concat.editor.api.ConcatApi.cutoutPaint]. */
+    fun paintCutout(clipId: String, tool: String, size: Double, points: List<Pair<Double, Double>>, at: Double, subject: String) =
+        change(t(R.string.phoneBrush_title)) { api.cutoutPaint(path, clipId, tool, size, points, at, subject).also { prepareCutouts() } }
+
+    /** The strokes after the first [strokes] taken off, another edge, or another [subject] looked for. */
+    fun tuneCutout(clipId: String, strokes: Int? = null, feather: Double? = null, subject: String? = null) =
+        change(t(R.string.phoneBrush_title)) { api.cutoutTune(path, clipId, strokes, feather, subject).also { if (subject != null) prepareCutouts() } }
+
+    /** The clip's effects with another line round its cutout: [chain] whole. */
+    fun putLine(clip: Clip, chain: List<JSONObject>) = change(t(R.string.phoneBrush_line)) { apply(Commands.setChain(clip.id, "videoEffects", chain)) }
+
+    /** Something was cut or painted while the masks before it were being found. */
+    private var moreToCut = false
+    private var cutShownAt = 0L
+
     /** Finds the masks that are missing, so the cutouts show while editing. */
     private fun prepareCutouts() {
-        if (_ui.value.cutting != null) return
+        if (_ui.value.cutting != null) {
+            moreToCut = true
+            return
+        }
         _ui.update { it.copy(cutting = false to 0f) }
         cutouts.expect()
         viewModelScope.launch {
@@ -850,15 +895,29 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     private fun onCutout(event: JSONObject) {
         when (event.optString("event")) {
-            "cutout.progress" -> _ui.update { it.copy(cutting = event.optBoolean("fetching") to event.optDouble("fraction", 0.0).toFloat()) }
+            "cutout.progress" -> {
+                _ui.update { it.copy(cutting = event.optBoolean("fetching") to event.optDouble("fraction", 0.0).toFloat()) }
+                // A stroke's own frame is read first: it is shown long before the last one is.
+                val now = SystemClock.uptimeMillis()
+                if (painted != null && now - cutShownAt > 1_000) {
+                    cutShownAt = now
+                    viewModelScope.launch(Dispatchers.IO) { preview?.refresh() }
+                }
+            }
             "cutout.done" -> {
                 cutouts.stop()
                 _ui.update { it.copy(cutting = null) }
                 viewModelScope.launch(Dispatchers.IO) { preview?.refresh() }
-                say(t(R.string.phoneCutout_done))
+                if (moreToCut) {
+                    moreToCut = false
+                    prepareCutouts()
+                } else if (painted == null) {
+                    say(t(R.string.phoneCutout_done))
+                }
             }
             "cutout.failed" -> {
                 cutouts.stop()
+                moreToCut = false
                 _ui.update { it.copy(cutting = null) }
                 if (!event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
             }

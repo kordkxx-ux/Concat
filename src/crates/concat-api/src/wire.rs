@@ -2369,7 +2369,11 @@ fn share_at(item: &m::Item, share: f64) -> Result<Tick, String> {
     Ok(Tick::new(item.offset.get() + into))
 }
 
-/// Keys at shares of a clip as an animated number's keys.
+/// How many lengths of a clip away from it a key may be.
+const FAR: f64 = 1000.0;
+
+/// Keys at shares of a clip as an animated number's keys. One left beyond
+/// a trim is told by a share outside the clip, and sent back stays there.
 fn keyed(
     item: &m::Item,
     value: f64,
@@ -2377,8 +2381,10 @@ fn keyed(
 ) -> Result<Animated<f64>, String> {
     let mut number = Animated::fixed(value);
     for key in keys.into_iter().flatten() {
+        let share = finite(key.at, "at")?.clamp(-FAR, FAR);
+        let into = (share * item.len.get() as f64).round() as i64;
         number.keys.push(m::Key {
-            at: share_at(item, key.at)?,
+            at: Tick::new(item.offset.get().saturating_add(into)),
             value: finite(key.value, "a key's value")?,
             ease: ease(key.ease),
         });
@@ -2583,7 +2589,7 @@ fn cutout(cutout: &Cutout) -> Result<m::Cutout, String> {
     })
 }
 
-fn subject(subject: Subject) -> m::Subject {
+pub(crate) fn subject(subject: Subject) -> m::Subject {
     match subject {
         Subject::Auto => m::Subject::Auto,
         Subject::Person => m::Subject::Person,
@@ -2591,14 +2597,18 @@ fn subject(subject: Subject) -> m::Subject {
     }
 }
 
+pub(crate) fn brush(tool: BrushTool) -> m::BrushTool {
+    match tool {
+        BrushTool::SmartBrush => m::BrushTool::SmartBrush,
+        BrushTool::Brush => m::BrushTool::Brush,
+        BrushTool::SmartEraser => m::BrushTool::SmartEraser,
+        BrushTool::Eraser => m::BrushTool::Eraser,
+    }
+}
+
 fn stroke(stroke: &Stroke) -> Result<m::Stroke, String> {
     Ok(m::Stroke {
-        tool: match stroke.tool {
-            BrushTool::SmartBrush => m::BrushTool::SmartBrush,
-            BrushTool::Brush => m::BrushTool::Brush,
-            BrushTool::SmartEraser => m::BrushTool::SmartEraser,
-            BrushTool::Eraser => m::BrushTool::Eraser,
-        },
+        tool: brush(stroke.tool),
         size: finite(stroke.size, "size")?,
         points: stroke.points.clone(),
         at: stroke.at.map(|at| place(at, "at")).transpose()?,

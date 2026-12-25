@@ -81,6 +81,8 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "effects.react"
         | "clips.boomerang"
         | "clips.separate"
+        | "cutout.paint"
+        | "cutout.tune"
         | "sounds.place"
         | "duck.lay"
         | "clips.useSmooth"

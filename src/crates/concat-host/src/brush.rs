@@ -28,7 +28,8 @@ use std::sync::{Arc, Mutex};
 use concat_core::Halt;
 use concat_core::frame::Frame;
 use concat_core::time::{FrameRate, Rational};
-use concat_doc::model::{Stroke, Subject};
+use concat_doc::model::{CutoutMode, Model, Stroke, Subject};
+use concat_export::ClipKind;
 use concat_media::{DecodeOptions, Decoder, FrameSource};
 use concat_vision::{
     Brush, Embedding, MASK_RATE, Mask, MaskStore, ModelId, mask_dir, models, region_dir,
@@ -58,6 +59,58 @@ pub struct RegionRequest {
 }
 
 impl RegionRequest {
+    /// Every smart stroke on the active timeline, one request each: two
+    /// clips of one file with the same stroke, as a cut leaves them, share
+    /// its regions, so they share a request that covers what both show.
+    /// Paired with the file's path, as [`crate::Cutouts::requests`] pairs
+    /// its own.
+    pub fn all(project: &Model, project_dir: &Path) -> Vec<(String, RegionRequest)> {
+        let mut wanted: Vec<(PathBuf, String, RegionRequest)> = Vec::new();
+        let Some(sequence) = project.view.showing else {
+            return Vec::new();
+        };
+        for clip in concat_export::flatten::clips(project, sequence, None) {
+            let Some(cutout) = clip.cutout.as_ref() else {
+                continue;
+            };
+            if cutout.mode != CutoutMode::Custom
+                || !matches!(clip.kind, ClipKind::Video | ClipKind::Image)
+            {
+                continue;
+            }
+            let range = (
+                clip.source_start,
+                clip.source_start + clip.duration * clip.speed.max(0.0625),
+            );
+            for stroke in &cutout.strokes {
+                if !concat_vision::strokes::is_smart(stroke) || stroke.at.is_none() {
+                    continue;
+                }
+                let request = RegionRequest {
+                    project: project_dir.to_path_buf(),
+                    media_path: clip.path.clone(),
+                    media_size: (
+                        clip.media_width.unwrap_or(0),
+                        clip.media_height.unwrap_or(0),
+                    ),
+                    still: clip.kind == ClipKind::Image,
+                    subject: cutout.subject.clone(),
+                    ranges: vec![range],
+                    stroke: stroke.clone(),
+                };
+                let dir = request.dir();
+                match wanted.iter_mut().find(|(held, _, _)| *held == dir) {
+                    Some((_, _, held)) => held.ranges.push(range),
+                    None => wanted.push((dir, clip.path.clone(), request)),
+                }
+            }
+        }
+        wanted
+            .into_iter()
+            .map(|(_, path, request)| (path, request))
+            .collect()
+    }
+
     /// Where the regions go.
     pub fn dir(&self) -> PathBuf {
         region_dir(
@@ -190,6 +243,16 @@ impl Brushes {
         request: &RegionRequest,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<(), Halt> {
+        let read = self.reading(request, progress);
+        crate::cutout::written();
+        read
+    }
+
+    fn reading(
+        &self,
+        request: &RegionRequest,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<(), Halt> {
         let job = self.gate.begin("brush reading")?;
         let cancel = job.cancel_handle();
         let Some(at) = request.stroke.at.map(concat_doc::Tick::display_seconds) else {
@@ -233,6 +296,8 @@ impl Brushes {
             let embedding = self.embed(&brush, &request.media_path, seed_ms, &frame)?;
             let region = brush.region(&embedding, &request.stroke.points)?;
             store.put(seed_ms, &region)?;
+            // The frame painted on is right before the rest is followed.
+            crate::cutout::written();
         }
         if request.still {
             progress(Progress::Analysing(1.0));
@@ -258,8 +323,9 @@ impl Brushes {
         let forward: Vec<u64> = wanted.iter().copied().filter(|&m| m > seed_ms).collect();
         for run in runs(&forward, step) {
             let mut decoder = open(run[0], run.len())?;
-            let mut previous = store
-                .mask_at((run[0] - step) as f64 / 1000.0)
+            // The frame before; past a stretch that no clip shows, the
+            // last one known, so the clip after it still has its thing.
+            let mut previous = known_before(&store, run[0], seed_ms, step)
                 .ok_or_else(|| "brush: the region before is missing".to_owned())?;
             for (index, &millis) in run.iter().enumerate() {
                 if stopped() {
@@ -308,7 +374,7 @@ impl Brushes {
                     }
                 }
                 for &(millis, ref frame) in frames.iter().rev() {
-                    let Some(previous) = store.mask_at((millis + step) as f64 / 1000.0) else {
+                    let Some(previous) = known_after(&store, millis, seed_ms, step) else {
                         lost = true;
                         break;
                     };
@@ -339,6 +405,34 @@ impl Brushes {
         }
         progress(Progress::Analysing(1.0));
         Ok(())
+    }
+}
+
+/// The region nearest before `millis`, looking back as far as `seed`.
+fn known_before(store: &MaskStore, millis: u64, seed: u64, step: u64) -> Option<Arc<Mask>> {
+    let mut at = millis.checked_sub(step)?;
+    loop {
+        if let Some(found) = store.mask_at(at as f64 / 1000.0) {
+            return Some(found);
+        }
+        if at <= seed {
+            return None;
+        }
+        at = at.saturating_sub(step);
+    }
+}
+
+/// The region nearest after `millis`, looking on as far as `seed`.
+fn known_after(store: &MaskStore, millis: u64, seed: u64, step: u64) -> Option<Arc<Mask>> {
+    let mut at = millis + step;
+    loop {
+        if let Some(found) = store.mask_at(at as f64 / 1000.0) {
+            return Some(found);
+        }
+        if at >= seed {
+            return None;
+        }
+        at += step;
     }
 }
 

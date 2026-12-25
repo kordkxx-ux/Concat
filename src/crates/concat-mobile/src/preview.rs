@@ -117,7 +117,8 @@ impl Preview {
 
     /// What of the edit the preview draws, from the next frame on: "all",
     /// "no-blur" or "no-effects" - lighter to play, and what a held "before
-    /// and after" shows as before. Exports and the edit are untouched.
+    /// and after" shows as before - or "painting:<track>:<start>", the clip
+    /// under a cutout's brushes; see [`Showing`]. Exports and the edit are untouched.
     pub fn set_showing(&self, showing: String) -> Result<(), MobileError> {
         let showing = Showing::named(&showing).ok_or_else(|| MobileError::Failed {
             reason: format!("a preview cannot show \"{showing}\""),

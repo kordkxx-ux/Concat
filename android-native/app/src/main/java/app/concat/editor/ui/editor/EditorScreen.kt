@@ -164,19 +164,19 @@ private enum class Group(val label: Int) {
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, Track, Script, CaptionList, Steady }
+private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, Track, Script, CaptionList, Steady, Brush }
 
 /** Panels that set something as it is touched, so their cross puts it all back; the others start work of their own. */
 private val SETTINGS = setOf(
     Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.Colour, Panel.Aspect,
-    Panel.Background, Panel.Stickers, Panel.Cover, Panel.Hits, Panel.Remap, Panel.HeadBump, Panel.MotionBlur,
+    Panel.Background, Panel.Stickers, Panel.Cover, Panel.Hits, Panel.Remap, Panel.HeadBump, Panel.MotionBlur, Panel.Brush,
 )
 
 /** One opening of a panel on one clip. */
 private class Opening(var depth: Int)
 
 /** The panels that belong to the selected clip, closed when it is let go. */
-private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap, Panel.Steady, Panel.BeatMarks)
+private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap, Panel.Steady, Panel.BeatMarks, Panel.Brush)
 
 /** The panels made to be read, which take the toolbar's place too. */
 private val TALL_PANELS = setOf(Panel.Script, Panel.CaptionList)
@@ -398,6 +398,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var anchoring by remember { mutableStateOf(false) }
     // And while the head bump is open, the ring on the head.
     var ringing by remember { mutableStateOf(false) }
+    val masking = remember { MaskDesk() }
+    val brushing = remember { BrushDesk() }
     var headAsk by remember { mutableStateOf(org.json.JSONObject().put("preset", "side_to_side")) }
     val view = ui.view
     // Opened for captions on a project with nothing in it to caption (the
@@ -429,6 +431,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             "transform", "curve" -> Panel.Transform
             "stabilize" -> Panel.Steady
             "text" -> Panel.TextEdit
+            "mask" -> Panel.Mask
+            "brush" -> Panel.Brush
             else -> null
         }
         if (startTool == "before") model.show(Showing.NoEffects)
@@ -545,6 +549,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 if (at >= head.start && at < head.end) HeadOverlay(view, head, at, onPlace = { place -> bridge.placeHead(model, head, place, headAsk) })
                             }
                         }
+                        if (panel == Panel.Mask) selected?.let { clip -> AtPlayhead(model) { at -> MaskOverlay(view, clip, at, masking, model) } }
+                        if (panel == Panel.Brush) selected?.let { clip -> AtPlayhead(model) { at -> BrushOverlay(clip, at, brushing, model) } }
                         if (panel == Panel.Track && inlineEdit == null) AtPlayhead(model) { at -> TrackOverlay(track, model, at) }
                         inlineEdit?.let { id ->
                             view.clip(id)?.let { clip ->
@@ -664,7 +670,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Opacity -> selected?.let { OpacityPanel(it, model::setOpacity, { name -> model.setLook(R.string.clipInspector_blend, org.json.JSONObject().put("blend", name)) }, close) }
                                 Panel.Fade -> selected?.let { FadePanel(it, model::setFades, close) }
                                 Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(R.string.clipInspector_crop, patch) }, close) }
-                                Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(R.string.mask_title, patch) }, close) }
+                                Panel.Mask -> selected?.let { clip -> AtPlayhead(model) { at -> MaskPanel(clip, at, masking, model, catalogue, close) } }
+                                Panel.Brush -> selected?.let { clip -> AtPlayhead(model) { at -> BrushPanel(clip, at, brushing, model, close) } }
                                 Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook(R.string.phoneClipLook_animation, patch) }, close) }
                                 Panel.TextNew -> key(shownOpening) { TextStudioPanel(model, null, { studio = it }, close) }
                                 Panel.TextEdit -> selected?.let { key(shownOpening, it.id) { TextStudioPanel(model, it.id, { made -> studio = made }, close) } }
@@ -678,7 +685,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     },
                                     onClose = close,
                                 )
-                                Panel.Cutout -> CutoutPanel(model, bridge, close)
+                                Panel.Cutout -> CutoutPanel(model, bridge, close, onBrush = { panel = Panel.Brush })
                                 Panel.Aspect -> view?.let { v -> AspectPanel(v, { model.setAspect(it.width, it.height) }, close) }
                                 Panel.Background -> BackgroundPanel(model::setBackground, close)
                                 Panel.Cover -> CoverPanel(
@@ -1318,6 +1325,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
     if (selected.isPicture()) {
         val crop = Tool(ConcatIcons.Frame, stringResource(R.string.clipInspector_crop), active = panel == Panel.Crop, onClick = open(Panel.Crop))
         val mask = Tool(ConcatIcons.MaskCircle, stringResource(R.string.mask_title), active = panel == Panel.Mask, onClick = open(Panel.Mask))
+        val brush = Tool(ConcatIcons.Brush, stringResource(R.string.phoneBrush_title), active = panel == Panel.Brush, onClick = open(Panel.Brush))
         val flip = Tool(ConcatIcons.FlipH, stringResource(R.string.motion_flip), active = selected.flipH, onClick = m::flip)
         val freeze = Tool(ConcatIcons.Pause, stringResource(R.string.timelinePane_freeze), onClick = m::freeze)
         val transition = Tool(ConcatIcons.Transition, stringResource(R.string.clipInspector_transition)) { a.library(LibraryTab.Transitions) }
@@ -1325,7 +1333,7 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         return when (group) {
             Group.Main -> listOfNotNull(split, cutLeft, cutRight, over, overCut, effects, onLayer, presets, transform, follow, remap.takeIf { video }, headBump, motionBlur, colour, cutout, delete)
             Group.Edit -> listOf(split, cutLeft, cutRight, delete, pick) + copying + listOfNotNull(slip.takeIf { video }, ripple, shots.takeIf { video }, script.takeIf { video }, duplicate, over, overCut, transform, crop, steady.takeIf { video }, reframe.takeIf { video }, freeze, reverse.takeIf { video }, replace, flip, reset, slot)
-            Group.Look -> listOfNotNull(effects, presets, hits, motionBlur, onLayer, colour, filters, cutout, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
+            Group.Look -> listOfNotNull(effects, presets, hits, motionBlur, onLayer, colour, filters, cutout, brush, transition.takeIf { selected.trackId == mainTrackId }, mask, opacity)
             Group.Move -> listOfNotNull(headBump, follow, steady.takeIf { video }, transform, remap.takeIf { video }, speed, animation, freeze, reverse.takeIf { video }, flip, reset)
             Group.Sound -> if (video) listOf(volume, voice, detach, duck, fade, mute, beatMarks, captions, script) else listOf(captions)
         }

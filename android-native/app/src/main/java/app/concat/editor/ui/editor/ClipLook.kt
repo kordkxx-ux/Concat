@@ -27,8 +27,8 @@ import app.concat.editor.ui.theme.Spacing
 import org.json.JSONObject
 
 /*
- * The clip's look beyond its placement: crop, mask and animation. Each is a
- * field of `updateClip`'s patch (`crop`, `masks`, `motion`), so every
+ * The clip's look beyond its placement: crop and animation. Each is a
+ * field of `updateClip`'s patch (`crop`, `motion`), so every
  * change here is one undo step, sent when a slider is let go or a chip is
  * tapped. JSON `null` takes a crop or the animation off.
  */
@@ -87,65 +87,6 @@ fun CropPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
         ValueSlider(stringResource(R.string.common_right), right, room(left), ::percent, onChange = { right = it }, onDone = ::send)
         ValueSlider(stringResource(R.string.common_top), top, room(bottom), ::percent, onChange = { top = it }, onDone = ::send)
         ValueSlider(stringResource(R.string.common_bottom), bottom, room(top), ::percent, onChange = { bottom = it }, onDone = ::send)
-    }
-}
-
-/** The shapes a mask is drawn from, by the document's names; null is no mask. */
-private val MASK_SHAPES = listOf(null, "linear", "mirror", "circle", "rectangle", "heart", "star")
-
-@Composable
-private fun shapeLabel(shape: String?): String = when (shape) {
-    null -> stringResource(R.string.phoneCommon_none)
-    "linear" -> stringResource(R.string.mediaPane_shapeLine)
-    "mirror" -> stringResource(R.string.phoneClipLook_band)
-    "rectangle" -> stringResource(R.string.phoneClipLook_box)
-    "circle" -> stringResource(R.string.mask_circle)
-    "heart" -> stringResource(R.string.mask_heart)
-    "star" -> stringResource(R.string.mask_star)
-    else -> shape.replaceFirstChar { it.uppercase() }
-}
-
-/**
- * One mask: a shape, how soft its edge is, and whether it
- * keeps the inside or the outside. A clip that already has several keeps
- * the rest; this edits the top one. Its place and size are kept as they
- * were, so a mask moved elsewhere (on the desktop) stays where it is.
- */
-@Composable
-fun MaskPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
-    // One that cuts nothing is an effect's own place, as tracking makes: not this panel's.
-    val first = clip.masks.firstOrNull { it.optString("mode") != "none" }
-    var shape by remember(clip.id) { mutableStateOf(first?.optJSONObject("source")?.optString("shape")?.ifEmpty { null }) }
-    var feather by remember(clip.id) { mutableFloatStateOf(first.number("feather", 0.0).toFloat()) }
-    var invert by remember(clip.id) { mutableStateOf(first?.optBoolean("invert") ?: false) }
-    fun send() {
-        val rest = clip.masks.filter { it !== first }
-        val masks = org.json.JSONArray()
-        val chosen = shape
-        if (chosen != null) {
-            // A new shape is a new mask (its own size); the same shape keeps its numbers.
-            val sameShape = first?.optJSONObject("source")?.optString("shape") == chosen
-            val mask = if (first != null && sameShape) JSONObject(first.toString())
-            else JSONObject().apply { first?.optString("id")?.takeIf { it.isNotEmpty() }?.let { put("id", it) } }
-                .put("source", JSONObject().put("kind", "shape").put("shape", chosen))
-            mask.put("feather", feather.toDouble()).put("invert", invert)
-            masks.put(mask)
-        }
-        rest.forEach { masks.put(it) }
-        onApply(JSONObject().put("masks", masks))
-    }
-    ToolPanel(stringResource(R.string.mask_title), onClose = onClose, onConfirm = onClose) {
-        Chips(MASK_SHAPES, shape, { shapeLabel(it) }) {
-            shape = it
-            send()
-        }
-        if (shape != null) {
-            ValueSlider(stringResource(R.string.clipInspector_feather), feather, 0f..1f, { "${(it * 100).toInt()}%" }, onChange = { feather = it }, onDone = ::send)
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                ChoiceChip(stringResource(R.string.phoneClipLook_keepInside), !invert, onClick = { invert = false; send() })
-                ChoiceChip(stringResource(R.string.phoneClipLook_keepOutside), invert, onClick = { invert = true; send() })
-            }
-        }
     }
 }
 
