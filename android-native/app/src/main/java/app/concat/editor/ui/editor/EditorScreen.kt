@@ -561,11 +561,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     Box(Modifier.size(w, h).background(Color.Black)) {
                         PreviewSurface(model, settled, Modifier.fillMaxSize())
                         if (ui.previewSlower) SlowerPreviewNote(Modifier.align(Alignment.BottomCenter))
+                        // A mask and the brush work on the preview themselves, and the clip's frame would crowd them.
+                        val ownHandles = selected != null && (panel == Panel.Mask && masking.chosen(selected) != null || panel == Panel.Brush && selected.cutout)
                         if (!fullscreen) AtPlayhead(model) { at ->
                             PreviewOverlay(
                                 view = view,
                                 position = at,
-                                selected = if (inlineEdit != null) null else ui.selected,
+                                selected = if (inlineEdit != null || ownHandles) null else ui.selected,
                                 mainTrackId = mainTrackId,
                                 bounds = ui.bounds,
                                 onSelect = {
