@@ -341,7 +341,6 @@
   "export.notOnThisDevice": "此设备不支持",
   "export.nothingTimelineExport": "时间线上没有可导出的内容",
   "export.nothingToExport": "没有可导出的内容",
-  "export.output": "输出",
   "export.playsEverywhere": "随处可播",
   "export.preparing": "正在准备…",
   "export.renderingInSoftware": "正在用较慢的编码器重新渲染",

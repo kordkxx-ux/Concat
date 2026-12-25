@@ -857,7 +857,8 @@ export component DialogRow inherits HorizontalLayout {
     spacing: 10px;
 
     if root.label != "": Text {
-        width: 78px;
+        // "Frame rate" is short, "Частота кадров" and "Bildfrequenz" are not.
+        width: 108px;
         text: root.label;
         color: Theme.fg-muted;
         font-size: Theme.fs;

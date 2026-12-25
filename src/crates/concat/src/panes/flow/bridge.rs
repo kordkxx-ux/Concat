@@ -1216,6 +1216,35 @@ mod tests {
     }
 
     #[test]
+    fn a_football_edit_is_asked_for_as_the_engine_takes_it() {
+        let football = Football {
+            tag: " @me ".to_owned(),
+            length: 20,
+            back: false,
+            ..Football::default()
+        };
+        let ask = serde_json::from_value(football.asked("song")).expect("an action");
+        let concat_api::bridge::Action::Football(ask) = ask else {
+            panic!("not a football edit");
+        };
+        assert_eq!((ask.caption, ask.tag.as_deref()), (None, Some("@me")));
+        assert_eq!((ask.length, ask.no_reverse), (Some(20.0), true));
+        for (zoom, _) in ZOOMS {
+            let ask = Football {
+                zoom: zoom.to_owned(),
+                ..Football::default()
+            };
+            let ask = serde_json::from_value::<concat_api::bridge::Action>(ask.asked("song"));
+            assert!(ask.is_ok(), "{zoom}");
+        }
+        for (name, wide, high) in SHAPES {
+            let ask = json!({ "do": "reframe", "clips": ["a"], "width": wide, "height": high });
+            let ask = serde_json::from_value::<concat_api::bridge::Action>(ask);
+            assert!(ask.is_ok(), "{name}");
+        }
+    }
+
+    #[test]
     fn everything_the_check_finds_has_words() {
         for kind in KINDS {
             for part in ["", "Why", "Fix"] {

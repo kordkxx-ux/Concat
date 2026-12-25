@@ -1134,6 +1134,21 @@ mod tests {
         assert!(!back.click_moves_playhead());
     }
 
+    /// Glass is worn unless the window is drawn on the processor, which
+    /// blurs slowly, and what the person says goes before either.
+    #[test]
+    fn glass_is_left_out_where_it_is_slow_until_the_person_says() {
+        let of = |software, asked| Preferences {
+            software_gpu: software,
+            less_transparency: asked,
+            ..Preferences::default()
+        };
+        assert!(!of(false, None).less_transparency());
+        assert!(of(true, None).less_transparency());
+        assert!(!of(true, Some(false)).less_transparency());
+        assert!(of(false, Some(true)).less_transparency());
+    }
+
     /// The playhead snaps as it is scrubbed until its toolbar button says
     /// otherwise, and the Off is kept.
     #[test]

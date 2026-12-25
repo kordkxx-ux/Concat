@@ -521,6 +521,14 @@ mod saved_tests {
     }
 
     #[test]
+    fn the_overflow_space_is_kept_as_it_was_left() {
+        let space = flow_dock();
+        assert!(space.contains(PaneKind::Flow));
+        let saved = space.to_saved();
+        assert_eq!(Dock::from_saved(&saved).unwrap().to_saved(), saved);
+    }
+
+    #[test]
     fn a_saved_dock_that_does_not_read_is_none() {
         let unknown = SavedDock::Split {
             columns: true,

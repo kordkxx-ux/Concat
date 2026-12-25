@@ -1005,15 +1005,21 @@ component HeadStyles inherits Group {
     }
 }
 
-component Dials inherits VerticalLayout {
+// Knobs in one column, or in two where there are several and room for it.
+component Dials inherits Rectangle {
     in property <[FlowDial]> items;
 
-    spacing: 10px;
+    property <int> columns: root.items.length > 3 && self.width >= 360px ? 2 : 1;
+    property <length> pitch: 58px;
+    height: Math.ceil(root.items.length / root.columns) * root.pitch - 10px;
 
     // A drag writes to the knob's own value, which drops its binding: it is
     // seeded again whenever Rust says another.
-    for dial in root.items: Rectangle {
+    for dial[i] in root.items: Rectangle {
         property <FlowDial> data: dial;
+        x: Math.mod(i, root.columns) * self.width;
+        y: Math.floor(i / root.columns) * root.pitch;
+        width: root.width / root.columns;
         height: knob.preferred-height;
         changed data => { knob.value = self.data.value; }
 
@@ -1038,7 +1044,7 @@ component HeadDials inherits Group {
 
 component HeadPage inherits Page {
     if Flow.working: WorkJob { }
-    if !Flow.working: Outcome { }
+    if !Flow.working && (Flow.work-error != "" || Flow.work-said != ""): Outcome { }
     if !Flow.working && root.two && Flow.head-on: HorizontalLayout {
         spacing: 10px;
         VerticalLayout {

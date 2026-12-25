@@ -341,7 +341,6 @@
   "export.notOnThisDevice": "このデバイスでは使用不可",
   "export.nothingTimelineExport": "タイムラインに書き出すものがありません",
   "export.nothingToExport": "書き出すものがありません",
-  "export.output": "出力",
   "export.playsEverywhere": "どこでも再生可能",
   "export.preparing": "準備中…",
   "export.renderingInSoftware": "低速なエンコーダーで再レンダリング中",

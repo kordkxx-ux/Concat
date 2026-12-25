@@ -5,7 +5,7 @@ import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Button, CopyChip, DialogRow, DialogSection, Field, Progress } from "../primitives/modal.slint";
-import { GlassLight, PageLights } from "../primitives/glass.slint";
+import { PageLights } from "../primitives/glass.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
@@ -727,14 +727,15 @@ component Card inherits VerticalLayout {
 
     Rectangle {
         border-radius: Theme.r-pane;
-        background: Theme.glass;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.rim;
 
         VerticalLayout {
             padding-top: 4px;
             padding-bottom: 12px;
             @children
         }
-        GlassLight { }
     }
 }
 
