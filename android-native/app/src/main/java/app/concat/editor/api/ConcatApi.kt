@@ -394,9 +394,9 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun trackCancel(job: String) = request(method("track.cancel").put("job", job))
 
-    /** The engine's own named actions, tried one by one and done together; how each went. */
-    suspend fun bridgeRun(path: String, actions: JSONArray): JSONObject =
-        request(method("bridge.run").put("path", path).put("actions", actions)) as JSONObject
+    /** The engine's own named actions, tried one by one and done together; how each went. With [dry] only how each would go. */
+    suspend fun bridgeRun(path: String, actions: JSONArray, dry: Boolean = false): JSONObject =
+        request(method("bridge.run").put("path", path).put("actions", actions).put("dryRun", dry)) as JSONObject
 
     /** Starts writing the files [actions] would use if they were there, as a football edit's ways back; the job's name. It ends in `bridge.done`. */
     suspend fun bridgePrepare(path: String, actions: JSONArray): String =

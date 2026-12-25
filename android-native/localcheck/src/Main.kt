@@ -36,6 +36,10 @@ private val ASKS = listOf(
     Ask("сделай хедбамп на выбранном фото", "head_bump on the selected") { _, a -> a.one("head_bump") { it.optString("scope") == "selected" } },
     Ask("собери эдит в стиле mixtape на 15 секунд с вопросом WHO'S THE GOAT?", "mixtape, 15 s, the question") { _, a -> a.one("mixtape") { it.optDouble("length") == 15.0 && "GOAT" in it.optString("question") } },
     Ask("сделай футбольный эдит на 12 секунд", "football, 12 s") { _, a -> a.one("football") { it.optDouble("length") == 12.0 } },
+    Ask("убери тряску камеры на всех видео", "stabilize on all") { _, a -> a.one("stabilize") { it.optString("scope", "all") == "all" } },
+    Ask("вырежи паузы в речи", "cut_speech, pauses") { _, a -> a.one("cut_speech") { it.optBoolean("pauses") } },
+    Ask("убери шум за голосом", "voice, speech without noise") { _, a -> a.one("voice") { it.optString("sound") == "speech" } },
+    Ask("сделай музыку тише, когда я говорю", "duck") { _, a -> a.one("duck") },
     Ask("make everything black and white", "colour, no saturation") { _, a -> a.one("colour") { it.optDouble("saturation", 0.0) <= -80 } || a.one("add_effect") || a.one("add_preset") },
 )
 

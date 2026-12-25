@@ -1646,6 +1646,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /** Waits until every edit asked for so far is made, with the reverse or the slow motion one of them is waiting for. */
+    suspend fun settled() {
+        ui.first { it.reversing == null && it.smoothing == null }
+        // The edit a finished job ends in is asked for just after the job is said to be over.
+        delay(30)
+        edits.withLock { }
+    }
+
     /** Undoes back to where there were [mark] steps to undo: what a panel's cross does. */
     fun takeBack(mark: Int) = change(t(R.string.studio_undo)) {
         // Asked for again: an edit may have landed whose reply nobody waited for.

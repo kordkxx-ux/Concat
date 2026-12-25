@@ -99,6 +99,9 @@ object AppSettings {
     var beatSmart by flag("beatSmart", true)
     var beatFill by flag("beatFill", true)
 
+    /** What the AI proposes is shown before it is done. */
+    var aiPlan by flag("aiPlan", true)
+
     /** Who listens for the video's text: a speech model's id and a language's code, empty for the first there is and for by ear. */
     var scriptModel by words("scriptModel", "")
     var scriptLanguage by words("scriptLanguage", "")
