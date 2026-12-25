@@ -801,6 +801,8 @@
   "phoneFlow.save": "Save",
   "phoneFlow.sendNote": "Copy the preset and send it to the team.",
   "phoneFlow.styleName": "Name of the style",
+  "phoneFlow.trackHead": "Click the head on the monitor, or just press Follow: the largest one is taken.",
+  "phoneFlow.trackPoint": "Click the thing on the monitor or drag the mark onto it, and size the mark by the grip on its side. Something with sharp edges and detail is followed best.",
   "phoneFootball.caption": "Caption: LAST MINUTE, 1-1",
   "phoneFootball.doubles": "Double shots",
   "phoneFootball.early": "Nothing is shown before the drop: the song drops too early, or there are too few clips.",

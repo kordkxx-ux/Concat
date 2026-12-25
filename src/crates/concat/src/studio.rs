@@ -77,7 +77,7 @@ mod edit;
 mod flow;
 pub(crate) use flow::mixtape_heads;
 mod gestures;
-mod heads;
+pub(crate) mod heads;
 mod inspector;
 mod keyboard;
 mod keyframes;
@@ -633,6 +633,14 @@ pub enum Gesture {
         clip: String,
         grip: heads::HeadGrip,
         frame: heads::HeadFrame,
+        from: (f64, f64),
+    },
+    /// The mark over what is to be followed dragged: the mark as the press
+    /// found it, and the press in fractions of the frame. Nothing of the
+    /// document is touched.
+    StageAim {
+        grip: heads::HeadGrip,
+        aim: crate::panes::flow::Aim,
         from: (f64, f64),
     },
     /// A brush on the stage: the stroke so far, in source fractions for

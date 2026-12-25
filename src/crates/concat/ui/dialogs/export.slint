@@ -5,9 +5,11 @@ import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Button, CopyChip, DialogRow, DialogSection, Field, Progress } from "../primitives/modal.slint";
+import { GlassLight, PageLights } from "../primitives/glass.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
-import { Switch } from "../inspector/controls.slint";
+import { SegmentedControl } from "../primitives/segmented-control.slint";
+import { Param, Switch } from "../inspector/controls.slint";
 import { PaneScroll } from "../workspace/pane.slint";
 import { Fmt } from "../util.slint";
 
@@ -94,6 +96,26 @@ export struct ExportData {
     done-mbps: string,
     /// nothing on the timeline to export
     empty: bool,
+    /// What the file is made for: nought for the settings below, then
+    /// TikTok, Reels, Shorts and a GIF. Made for a place, its size, rate
+    /// and bitrate are settled and only said.
+    made-for: int,
+    gif: bool,
+    gif-side: int,
+    gif-sides: [string],
+    gif-rate: int,
+    gif-rates: [string],
+    made-size: string,
+    made-rate: string,
+    made-bitrate: string,
+    /// What stands in its way, or why it cannot be had.
+    notes: [string],
+    refused: bool,
+    /// A stretch of the timeline rather than the whole, `whole` seconds.
+    part: bool,
+    part-from: float,
+    part-to: float,
+    whole: float,
 }
 
 // One tile of the summary block.
@@ -293,6 +315,104 @@ component DestinationSection inherits DialogSection {
     }
 }
 
+// What the file is for, as chips: one press settles the rest.
+component MadeFor inherits HorizontalLayout {
+    in property <int> current;
+    callback changed(index: int);
+
+    spacing: 6px;
+    for name[i] in [I18n.t("phoneExport.own"), "TikTok", "Reels", "Shorts", "GIF"]: chip := Rectangle {
+        property <bool> on: root.current == i;
+        horizontal-stretch: 1;
+        height: 30px;
+        border-radius: self.height / 2;
+        background: self.on ? Theme.accent-soft : touch.has-hover ? Theme.field-hover : Theme.field;
+        border-width: self.on ? 1px : 0px;
+        border-color: Theme.accent;
+
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            Text {
+                text: name;
+                color: chip.on ? Theme.fg : Theme.fg-muted;
+                font-size: Theme.fs;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.changed(i); }
+        }
+    }
+}
+
+// A setting that is said, not chosen.
+component Said inherits DialogRow {
+    in property <string> value;
+    HorizontalLayout {
+        alignment: end;
+        Text {
+            text: root.value;
+            color: Theme.fg;
+            font-family: Theme.font-technical;
+            font-size: Theme.fs;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// How much of the timeline is written.
+component PartSection inherits DialogSection {
+    in property <ExportData> data;
+    callback set(what: string, value: float);
+
+    title: I18n.t("motion.length");
+
+    SegmentedControl {
+        options: [I18n.t("phoneExport.whole"), I18n.t("phoneExport.part")];
+        current: root.data.part ? 1 : 0;
+        changed(at) => { root.set("part", at); }
+    }
+    // A drag writes to the knob's own value, which drops its binding: it is
+    // seeded again whenever Rust says another.
+    if root.data.part: VerticalLayout {
+        property <float> begins: root.data.part-from;
+        property <float> ends: root.data.part-to;
+        changed begins => { from.value = self.begins; }
+        changed ends => { to.value = self.ends; }
+        spacing: 8px;
+
+        from := Param {
+            padding-left: 0px;
+            padding-right: 0px;
+            label: I18n.t("shapePanel.from");
+            rail: true;
+            value: root.data.part-from;
+            minimum: 0;
+            maximum: root.data.whole;
+            step: 0.1;
+            unit: "s";
+            changed(v) => { root.set("from", v); }
+        }
+        to := Param {
+            padding-left: 0px;
+            padding-right: 0px;
+            label: I18n.t("shapePanel.to");
+            rail: true;
+            value: root.data.part-to;
+            minimum: 0;
+            maximum: root.data.whole;
+            default-value: root.data.whole;
+            step: 0.1;
+            unit: "s";
+            changed(v) => { root.set("to", v); }
+        }
+    }
+}
+
 component OutputSection inherits DialogSection {
     in property <ExportData> data;
 
@@ -301,10 +421,45 @@ component OutputSection inherits DialogSection {
     callback codec-changed(index: int);
     callback ten-bit-changed(on: bool);
     callback hdr-changed(on: bool);
+    callback set(what: string, value: float);
 
-    title: I18n.t("export.output");
+    /// The settings are the person's own, not a place's.
+    property <bool> own: root.data.made-for == 0;
 
-    DialogRow {
+    title: I18n.t("phoneExport.madeFor");
+
+    MadeFor {
+        current: root.data.made-for;
+        changed(index) => { root.set("made-for", index); }
+    }
+
+    if !root.own && !root.data.gif: Said { label: I18n.t("export.resolution"); value: root.data.made-size; }
+    if !root.own && !root.data.gif: Said { label: I18n.t("common.frameRate"); value: root.data.made-rate; }
+    if !root.own && !root.data.gif: Said { label: I18n.t("export.bitrate"); value: root.data.made-bitrate; }
+    if root.data.gif: DialogRow {
+        label: I18n.t("export.resolution");
+        Select {
+            current: root.data.gif-side;
+            options: root.data.gif-sides;
+            changed(index) => { root.set("gif-side", index); }
+        }
+    }
+    if root.data.gif: DialogRow {
+        label: I18n.t("common.frameRate");
+        Select {
+            current: root.data.gif-rate;
+            options: root.data.gif-rates;
+            changed(index) => { root.set("gif-rate", index); }
+        }
+    }
+    for note in root.data.notes: Text {
+        text: note;
+        color: root.data.refused ? Theme.danger : Theme.fg-muted;
+        font-size: Theme.fs-prose;
+        wrap: word-wrap;
+    }
+
+    if root.own: DialogRow {
         label: I18n.t("export.resolution");
         // The timeline's own size, which is the size it exports at: a
         // 9:16 edit is 1080 × 1920. A fact, not a choice.
@@ -321,7 +476,7 @@ component OutputSection inherits DialogSection {
         }
     }
 
-    DialogRow {
+    if root.own: DialogRow {
         label: I18n.t("common.frameRate");
         Select {
             current: root.data.rate;
@@ -333,7 +488,7 @@ component OutputSection inherits DialogSection {
 
     // An HDR timeline is written as it is by default, or rolled off
     // to SDR for wherever HDR does not play.
-    if root.data.hdr-timeline && root.data.deep-available: DialogRow {
+    if root.own && root.data.hdr-timeline && root.data.deep-available: DialogRow {
         label: I18n.t("common.color");
         Select {
             current: root.data.hdr ? 0 : 1;
@@ -347,7 +502,7 @@ component OutputSection inherits DialogSection {
     // platform's business, and the Format line says when the hardware
     // one will. H.264 is left out of an HDR file, which it does not
     // carry.
-    if !root.data.hdr: DialogRow {
+    if root.own && !root.data.hdr: DialogRow {
         label: I18n.t("export.codec");
         Select {
             current: root.data.codec;
@@ -365,14 +520,14 @@ component OutputSection inherits DialogSection {
 
     // A transparent timeline in a format that keeps no alpha: said before
     // Export rather than found in the file.
-    if root.data.see-through && !root.data.keeps-alpha: Text {
+    if root.own && root.data.see-through && !root.data.keeps-alpha: Text {
         text: I18n.t("export.noTransparency");
         color: Theme.fg-muted;
         font-size: Theme.fs-prose;
         wrap: word-wrap;
     }
 
-    if root.data.hdr: DialogRow {
+    if root.own && root.data.hdr: DialogRow {
         label: I18n.t("export.codec");
         Select {
             current: root.data.codec - 1;
@@ -391,7 +546,7 @@ component OutputSection inherits DialogSection {
     // typed to another. The encoder holds to it as an average, and comes
     // in under on calm footage, so the size on the Export button is about
     // the most it writes; the done line says what it did write.
-    if root.data.rate-controlled: DialogRow {
+    if root.own && root.data.rate-controlled: DialogRow {
         label: I18n.t("export.bitrate");
         HorizontalLayout {
             alignment: end;
@@ -412,7 +567,7 @@ component OutputSection inherits DialogSection {
     // HDR is ten bits always, so the switch is for SDR alone.
     // The alpha codecs have their depth set: ProRes 4444 is ten bits,
     // VP9 with alpha eight.
-    if !root.data.hdr && root.data.deep-available && !root.data.keeps-alpha: DialogRow {
+    if root.own && !root.data.hdr && root.data.deep-available && !root.data.keeps-alpha: DialogRow {
         label: I18n.t("export.tenBitColour");
         HorizontalLayout {
             alignment: end;
@@ -559,9 +714,27 @@ component ExportFooter inherits VerticalLayout {
             glyph: Glyph.export;
             label: root.data.empty ? I18n.t("export.nothingToExport")
                 : I18n.t("export.exportEstimate") + root.data.size-chosen;
-            enabled: !root.data.empty && root.data.name != "";
+            enabled: !root.data.empty && !root.data.refused && root.data.name != "";
             clicked => { root.begin(); }
         }
+    }
+}
+
+// A column of groups as a pane of glass, as tall as what it holds.
+component Card inherits VerticalLayout {
+    alignment: start;
+    horizontal-stretch: 1;
+
+    Rectangle {
+        border-radius: Theme.r-pane;
+        background: Theme.glass;
+
+        VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 12px;
+            @children
+        }
+        GlassLight { }
     }
 }
 
@@ -604,6 +777,8 @@ export component ExportDialog inherits Rectangle {
     callback ten-bit-changed(on: bool);
     callback hdr-changed(on: bool);
     callback bitrate-changed(mbps: float);
+    /// "made-for", "gif-side", "gif-rate", "part", "from" or "to".
+    callback set(what: string, value: float);
     callback begin();
     callback cancel();
     callback reveal();
@@ -633,6 +808,11 @@ export component ExportDialog inherits Rectangle {
         width: root.width;
         height: root.height;
         background: Theme.panel;
+
+        PageLights {
+            width: 100%;
+            height: 100%;
+        }
 
         // Nothing under the sheet takes a press while it is up.
         TouchArea { }
@@ -721,7 +901,7 @@ export component ExportDialog inherits Rectangle {
                 vertical-stretch: 1;
 
                 Measure {
-                    padding-top: 8px;
+                    padding-top: 14px;
                     padding-bottom: 16px;
 
                     if root.running || root.columns == 1: VerticalLayout {
@@ -738,6 +918,11 @@ export component ExportDialog inherits Rectangle {
                             codec-changed(index) => { root.codec-changed(index); }
                             ten-bit-changed(on) => { root.ten-bit-changed(on); }
                             hdr-changed(on) => { root.hdr-changed(on); }
+                            set(what, value) => { root.set(what, value); }
+                        }
+                        if !root.running: PartSection {
+                            data: root.data;
+                            set(what, value) => { root.set(what, value); }
                         }
                     }
 
@@ -746,9 +931,7 @@ export component ExportDialog inherits Rectangle {
                     if !root.running && root.columns == 2: HorizontalLayout {
                         spacing: 12px;
 
-                        VerticalLayout {
-                            alignment: start;
-                            horizontal-stretch: 1;
+                        Card {
                             PreviewSection {
                                 first: true;
                                 frame: root.preview-frame;
@@ -766,9 +949,7 @@ export component ExportDialog inherits Rectangle {
                             }
                         }
 
-                        VerticalLayout {
-                            alignment: start;
-                            horizontal-stretch: 1;
+                        Card {
                             OutputSection {
                                 first: true;
                                 data: root.data;
@@ -777,6 +958,11 @@ export component ExportDialog inherits Rectangle {
                                 codec-changed(index) => { root.codec-changed(index); }
                                 ten-bit-changed(on) => { root.ten-bit-changed(on); }
                                 hdr-changed(on) => { root.hdr-changed(on); }
+                                set(what, value) => { root.set(what, value); }
+                            }
+                            PartSection {
+                                data: root.data;
+                                set(what, value) => { root.set(what, value); }
                             }
                         }
                     }
@@ -786,9 +972,7 @@ export component ExportDialog inherits Rectangle {
                     if !root.running && root.columns == 3: HorizontalLayout {
                         spacing: 12px;
 
-                        VerticalLayout {
-                            alignment: start;
-                            horizontal-stretch: 1;
+                        Card {
                             PreviewSection {
                                 first: true;
                                 frame: root.preview-frame;
@@ -801,9 +985,7 @@ export component ExportDialog inherits Rectangle {
                             SummarySection { data: root.data; }
                         }
 
-                        VerticalLayout {
-                            alignment: start;
-                            horizontal-stretch: 1;
+                        Card {
                             OutputSection {
                                 first: true;
                                 data: root.data;
@@ -812,12 +994,15 @@ export component ExportDialog inherits Rectangle {
                                 codec-changed(index) => { root.codec-changed(index); }
                                 ten-bit-changed(on) => { root.ten-bit-changed(on); }
                                 hdr-changed(on) => { root.hdr-changed(on); }
+                                set(what, value) => { root.set(what, value); }
+                            }
+                            PartSection {
+                                data: root.data;
+                                set(what, value) => { root.set(what, value); }
                             }
                         }
 
-                        VerticalLayout {
-                            alignment: start;
-                            horizontal-stretch: 1;
+                        Card {
                             DestinationSection {
                                 first: true;
                                 data: root.data;

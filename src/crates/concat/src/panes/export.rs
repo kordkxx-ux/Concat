@@ -13,6 +13,8 @@
 //! pane reads and asks things of but never reaches into for its own
 //! fields.
 
+use concat_api::hands;
+use concat_api::message::{self, ExportPlan, NoteCode};
 use concat_core::Halt;
 use concat_doc::model::{ColorSpace, Frame};
 use concat_host::export::{self, ExportSpec};
@@ -40,6 +42,24 @@ use crate::studio::{AUDIO_BPS, EXPORT_CRF, EXPORT_SHORT_SIDES, RATES, Studio, ho
 use crate::ui::{ExportData, ExportPhase};
 use slint::{ModelRc, SharedString, VecModel};
 
+/// What a file can be made for beside the sheet's own settings: the
+/// engine's name for a place, or for a GIF, and what the sheet calls it.
+const MADE_FOR: [(&str, &str); 4] = [
+    ("tiktok", "TikTok"),
+    ("reels", "Instagram Reels"),
+    ("shorts", "YouTube Shorts"),
+    (GIF, "GIF"),
+];
+const GIF: &str = "gif";
+/// The short sides and the rates a GIF is offered at.
+const GIF_SIDES: [u32; 3] = [320, 480, 720];
+const GIF_RATES: [i64; 3] = [10, 15, 25];
+/// How much of a longer edit a GIF is offered of, in seconds: it is some
+/// thirty times a video's size.
+const GIF_SECONDS: f64 = 4.0;
+/// The shortest stretch the two ends may leave between them.
+const SHORTEST: f64 = 0.1;
+
 /// Everything that can happen to the export sheet.
 #[derive(Clone, Debug)]
 pub enum ExportMsg {
@@ -55,6 +75,16 @@ pub enum ExportMsg {
     HdrChanged(bool),
     /// The target bitrate field, in Mbps: the bitrate becomes a custom one.
     BitrateChanged(f32),
+    /// What the file is for: nought for the sheet's own settings, then
+    /// [`MADE_FOR`].
+    MadeFor(i32),
+    GifSide(i32),
+    GifRate(i32),
+    /// A stretch of the timeline rather than the whole of it.
+    Part(bool),
+    /// Where that stretch starts and ends, in seconds.
+    From(f32),
+    To(f32),
     /// Back to the form after a finished or failed render.
     Again,
     /// Pick the destination folder.
@@ -95,6 +125,14 @@ pub struct ExportPane {
     pub sdr: bool,
     /// The typed bitrate in kbps, the one written when `custom`.
     pub bitrate: u32,
+    /// Into [`MADE_FOR`]; none is the sheet's own settings.
+    made_for: Option<usize>,
+    gif_side: usize,
+    gif_rate: usize,
+    /// The stretch written, in seconds, when it is not the whole.
+    part: Option<(f64, f64)>,
+    /// The person has said how much of it to write.
+    part_chosen: bool,
     pub phase: ExportPhase,
     pub progress: f32,
     pub stage: String,
@@ -104,6 +142,8 @@ pub struct ExportPane {
     /// How big the finished file came out, read off the disk: what the
     /// sheet says was written, never its own estimate.
     written_bytes: u64,
+    /// How long what is written plays, in seconds.
+    written_seconds: f32,
     /// How richly the footage on the timeline was recorded, as the bits
     /// H.264 would give each pixel of a frame to match it: the most of any
     /// one file. Read as the sheet opens; nothing when none can be read.
@@ -125,12 +165,18 @@ impl Default for ExportPane {
             ten_bit: false,
             sdr: false,
             bitrate: 8000,
+            made_for: None,
+            gif_side: 1,
+            gif_rate: 1,
+            part: None,
+            part_chosen: false,
             phase: ExportPhase::Idle,
             progress: 0.0,
             stage: String::new(),
             message: String::new(),
             written: String::new(),
             written_bytes: 0,
+            written_seconds: 0.0,
             footage_bpp: None,
             started_at: None,
         }
@@ -156,6 +202,29 @@ impl ExportPane {
                 self.rate = 0;
                 self.footage_bpp = footage_bpp(studio);
                 self.follow_canvas(studio);
+                self.part = None;
+                self.part_chosen = false;
+                self.offer_part(studio);
+            }
+            ExportMsg::MadeFor(index) => {
+                self.made_for = usize::try_from(index - 1)
+                    .ok()
+                    .filter(|at| *at < MADE_FOR.len());
+                self.offer_part(studio);
+            }
+            ExportMsg::GifSide(index) => {
+                self.gif_side = (index.max(0) as usize).min(GIF_SIDES.len() - 1);
+            }
+            ExportMsg::GifRate(index) => {
+                self.gif_rate = (index.max(0) as usize).min(GIF_RATES.len() - 1);
+            }
+            ExportMsg::Part(on) => {
+                self.part = on.then(|| (0.0, length(studio)));
+                self.part_chosen = true;
+            }
+            ExportMsg::From(at) => self.part = Some(from_at(self.stretch(studio), at.into())),
+            ExportMsg::To(at) => {
+                self.part = Some(to_at(self.stretch(studio), at.into(), length(studio)));
             }
             ExportMsg::Close => self.open = false,
             ExportMsg::NameEdited(name) => self.name = name,
@@ -259,6 +328,63 @@ impl ExportPane {
                 studio.notify(&tf("export.exportFailed", &[&error]), true);
             }
         }
+    }
+
+    /// What of the timeline is written, in seconds: kept inside it, which
+    /// may have been cut shorter since.
+    fn stretch(&self, studio: &Studio) -> (f64, f64) {
+        let end = length(studio);
+        let (from, to) = self.part.unwrap_or((0.0, end));
+        from_at((from, to.min(end)), from)
+    }
+
+    /// A GIF of a long edit is offered a few seconds of it, from the
+    /// playhead on; until the person says how much, a video is the whole.
+    fn offer_part(&mut self, studio: &Studio) {
+        if self.part_chosen {
+            return;
+        }
+        let end = length(studio);
+        self.part = (self.gif() && end > GIF_SECONDS * 1.5).then(|| {
+            let from = f64::from(studio.playhead).clamp(0.0, end - GIF_SECONDS);
+            (from, from + GIF_SECONDS)
+        });
+    }
+
+    fn gif(&self) -> bool {
+        self.made_for.is_some_and(|at| MADE_FOR[at].0 == GIF)
+    }
+
+    /// What a file made for somewhere comes to, and what the renderer is
+    /// handed for it, written to `output`; none for the sheet's own
+    /// settings, and why not when it cannot be had.
+    fn plan(
+        &self,
+        studio: &Studio,
+        output: &str,
+    ) -> Option<Result<(ExportSpec, ExportPlan), String>> {
+        let (name, _) = MADE_FOR[self.made_for?];
+        let part = self.part.map(|_| self.stretch(studio));
+        let mut spec = message::ExportSpec {
+            output: output.to_owned(),
+            preset: Some("veryfast".to_owned()),
+            from: part.map(|part| part.0),
+            to: part.map(|part| part.1),
+            ..message::ExportSpec::default()
+        };
+        if self.gif() {
+            let own = Self::own_short(studio);
+            let (width, height) = Self::frame_for(studio, GIF_SIDES[self.gif_side].min(own));
+            spec.codec = Some(name.to_owned());
+            (spec.width, spec.height) = (Some(width), Some(height));
+            (spec.rate_num, spec.rate_den) = (Some(GIF_RATES[self.gif_rate]), Some(1));
+        } else {
+            spec.target = Some(name.to_owned());
+        }
+        Some(
+            hands::plan_export(&spec, &showing_frame(studio), length(studio))
+                .map_err(|error| error.to_string()),
+        )
     }
 
     /// The resolution ladder for this project: the standard short sides,
@@ -385,7 +511,8 @@ impl ExportPane {
     /// calm to need it, so this is the most it should come to, about.
     pub fn size_bytes(&self, studio: &Studio) -> f32 {
         let video = self.target_kbps(studio) as f32 * 1000.0;
-        (video + AUDIO_BPS) * studio.duration().max(1.0) / 8.0
+        let (from, to) = self.stretch(studio);
+        (video + AUDIO_BPS) * ((to - from) as f32).max(1.0) / 8.0
     }
 
     /// The codec a sheet opens on follows the canvas (#456): a timeline
@@ -477,10 +604,21 @@ impl ExportPane {
             self.message = t("export.nameNeedsToBeAFileName");
             return;
         };
+        let planned = match self.plan(studio, "").transpose() {
+            Ok(planned) => planned,
+            Err(error) => {
+                self.phase = ExportPhase::Failed;
+                self.message = error;
+                return;
+            }
+        };
+        let codec = planned
+            .as_ref()
+            .map_or_else(|| self.codec(studio), |(spec, _)| spec.codec);
         let output = format!(
             "{}/{name}.{}",
             self.folder.trim_end_matches('/'),
-            self.codec(studio).container()
+            codec.container()
         );
         // A file already there is replaced once the person has said so:
         // the confirmation sheet asks, and its answer comes back as
@@ -501,8 +639,8 @@ impl ExportPane {
         let Some(session) = studio.session.as_ref() else {
             return;
         };
-        let spec = ExportSpec {
-            output: output.clone(),
+        let own = |output: String| ExportSpec {
+            output,
             // Unused at an average bitrate; the quality the encoder falls
             // back on were it ever not given one.
             crf: EXPORT_CRF,
@@ -514,7 +652,7 @@ impl ExportPane {
             // Video range, what every player and every platform expects.
             color_range: ColorRange::Limited,
             hdr: self.hdr(studio),
-            span: None,
+            span: self.part.map(|_| self.stretch(studio)),
             fallback: false,
         };
         // What the export's thread needs, taken here and nothing more: a
@@ -528,8 +666,19 @@ impl ExportPane {
         // whose window does not answer a touch for five.
         let project = session.document();
         let project_dir = std::path::PathBuf::from(session.path());
-        let (width, height) = self.size(studio);
-        let (num, den) = self.rate(studio);
+        let (spec, (width, height), (num, den)) = match planned {
+            Some((mut spec, said)) => {
+                spec.output = output;
+                (
+                    spec,
+                    (said.width, said.height),
+                    (said.rate_num, said.rate_den),
+                )
+            }
+            None => (own(output), self.size(studio), self.rate(studio)),
+        };
+        let (from, to) = self.stretch(studio);
+        self.written_seconds = (to - from) as f32;
         let titles = std::sync::Arc::clone(&studio.host.titles);
         let monitor = studio.host.monitor.clone();
 
@@ -649,7 +798,19 @@ impl ExportPane {
             .filter(|(_, item)| doc_view::title(item).is_some())
             .count();
         let frame = showing_frame(studio);
-        let container = self.codec(studio).container();
+        // What it comes to is worked out only while the sheet shows it.
+        let planned = self.open.then(|| self.plan(studio, "")).flatten();
+        let said = planned.as_ref().and_then(|planned| planned.as_ref().ok());
+        let container = said.map_or_else(
+            || self.codec(studio).container(),
+            |(spec, _)| spec.codec.container(),
+        );
+        let (from, to) = self.stretch(studio);
+        let numbers = |numbers: &[String]| -> ModelRc<SharedString> {
+            ModelRc::new(VecModel::from(
+                numbers.iter().map(SharedString::from).collect::<Vec<_>>(),
+            ))
+        };
         ExportData {
             open: self.open,
             name: self.name.as_str().into(),
@@ -660,9 +821,54 @@ impl ExportPane {
                 self.name.trim()
             )
             .into(),
-            format: format!("{width} × {height} · {rate:.2} fps").into(),
+            made_for: self.made_for.map_or(0, |at| at as i32 + 1),
+            gif: self.gif(),
+            gif_side: self.gif_side as i32,
+            gif_sides: numbers(&GIF_SIDES.map(|side| format!("{side}p"))),
+            gif_rate: self.gif_rate as i32,
+            gif_rates: numbers(&GIF_RATES.map(|rate| format!("{rate} fps"))),
+            part: self.part.is_some(),
+            part_from: from as f32,
+            part_to: to as f32,
+            whole: length(studio) as f32,
+            notes: {
+                let place = self.made_for.map_or("", |at| MADE_FOR[at].1);
+                numbers(&match &planned {
+                    None => Vec::new(),
+                    Some(Err(error)) => vec![error.clone()],
+                    Some(Ok((_, said))) => said
+                        .notes
+                        .iter()
+                        .map(|note| words_of(note, place))
+                        .collect(),
+                })
+            },
+            refused: matches!(planned, Some(Err(_))),
+            made_size: said
+                .map(|(_, said)| format!("{} × {}", said.width, said.height))
+                .unwrap_or_default()
+                .into(),
+            made_rate: said
+                .map(|(_, said)| Self::rate_name((said.rate_num, said.rate_den)))
+                .unwrap_or_default()
+                .into(),
+            made_bitrate: said
+                .and_then(|(_, said)| said.video_kbps)
+                .map(|kbps| format!("{:.1} Mbps", f64::from(kbps) / 1000.0))
+                .unwrap_or_default()
+                .into(),
+            format: match said {
+                Some((_, said)) => format!(
+                    "{} × {} · {:.2} fps",
+                    said.width,
+                    said.height,
+                    said.rate_num as f64 / said.rate_den.max(1) as f64
+                ),
+                None => format!("{width} × {height} · {rate:.2} fps"),
+            }
+            .into(),
             duration: {
-                let whole = studio.duration().max(0.0) as i32;
+                let whole = (to - from).max(0.0) as i32;
                 format!("{}:{:02}", whole / 60, whole % 60).into()
             },
             contents: if titles > 0 {
@@ -720,7 +926,9 @@ impl ExportPane {
             }
             .into(),
             target: self.target_kbps(studio) as f32 / 1000.0,
-            encoding: {
+            encoding: if let Some((spec, _)) = said {
+                spec.codec.label().into()
+            } else {
                 // "HEVC 10-bit · hardware": the standard, the depth when it
                 // is the deeper one, and whether the platform's own encoder
                 // will be doing it.
@@ -744,10 +952,13 @@ impl ExportPane {
                 {
                     words.push(format!("· {}", t("export.hardware")));
                 }
-                words.join(" ")
-            }
+                words.join(" ").into()
+            },
+            size_chosen: bytes(match said {
+                Some((_, said)) => said.bytes.unwrap_or(0) as f32,
+                None => self.size_bytes(studio),
+            })
             .into(),
-            size_chosen: bytes(self.size_bytes(studio)).into(),
             phase: self.phase,
             progress: self.progress,
             stage: self.stage.as_str().into(),
@@ -768,7 +979,7 @@ impl ExportPane {
             done_mbps: if self.written_bytes > 0 {
                 format!(
                     "{:.1}",
-                    self.written_bytes as f32 * 8.0 / studio.duration().max(0.001) / 1_000_000.0
+                    self.written_bytes as f32 * 8.0 / self.written_seconds.max(0.001) / 1_000_000.0
                 )
             } else {
                 String::new()
@@ -777,6 +988,37 @@ impl ExportPane {
             empty: clips == 0,
         }
     }
+}
+
+/// How long the timeline is, in seconds.
+fn length(studio: &Studio) -> f64 {
+    f64::from(studio.duration()).max(SHORTEST)
+}
+
+/// A stretch with its start put at a moment, short of its end.
+fn from_at((_, to): (f64, f64), at: f64) -> (f64, f64) {
+    let from = at.clamp(0.0, (to - SHORTEST).max(0.0));
+    (from, to)
+}
+
+/// The same with its end, on a timeline `length` long.
+fn to_at((from, _): (f64, f64), at: f64, length: f64) -> (f64, f64) {
+    (from, at.clamp((from + SHORTEST).min(length), length))
+}
+
+/// What stands in a file's way, in the person's language, `place` being
+/// what it is made for.
+fn words_of(note: &message::ExportNote, place: &str) -> String {
+    let key = match note.code {
+        NoteCode::TooLong => "phoneExport.tooLong",
+        NoteCode::TooShort => "phoneExport.tooShort",
+        NoteCode::LongForReach => "phoneExport.longForReach",
+        NoteCode::TooLarge => "phoneExport.tooLarge",
+        NoteCode::Shape => "phoneExport.shape",
+        NoteCode::ToneMapped => return format!("HDR → SDR ({})", t("export.toneMapped")),
+        NoteCode::CodecFallback => return note.message.clone(),
+    };
+    tf(key, &[&place])
 }
 
 /// The bitrate recommended for a `size` frame at `fps`, in kbps, for a
@@ -920,6 +1162,43 @@ mod tests {
         assert_eq!(codec_factor("hevc"), Some(0.6));
         assert_eq!(codec_factor("prores"), None);
         assert_eq!(codec_factor("rawvideo"), None);
+    }
+
+    /// The two ends of a stretch never meet and never leave the timeline.
+    #[test]
+    fn a_stretch_keeps_its_ends_apart() {
+        assert_eq!(from_at((0.0, 4.0), 1.5), (1.5, 4.0));
+        assert_eq!(from_at((0.0, 4.0), 9.0), (3.9, 4.0));
+        assert_eq!(from_at((1.0, 4.0), -2.0), (0.0, 4.0));
+        assert_eq!(to_at((1.0, 4.0), 9.0, 6.0), (1.0, 6.0));
+        assert_eq!(to_at((1.0, 4.0), 0.0, 6.0), (1.0, 1.1));
+    }
+
+    /// Everything the sheet can make a file for is something the engine
+    /// knows, at every size and rate offered.
+    #[test]
+    fn what_a_file_is_made_for_is_what_the_engine_takes() {
+        let frame = Frame::hd();
+        for (name, _) in MADE_FOR {
+            let mut spec = message::ExportSpec::default();
+            if name == GIF {
+                spec.codec = Some(name.to_owned());
+                (spec.rate_num, spec.rate_den) = (Some(GIF_RATES[2]), Some(1));
+                (spec.width, spec.height) = (Some(1280), Some(GIF_SIDES[2]));
+            } else {
+                spec.target = Some(name.to_owned());
+            }
+            let (host, said) = hands::plan_export(&spec, &frame, 10.0).expect(name);
+            assert_eq!(host.codec.name(), said.codec);
+            for note in &said.notes {
+                assert!(!words_of(note, "X").is_empty());
+            }
+            // A wide timeline does not fill an upright screen.
+            assert_eq!(
+                said.notes.iter().any(|note| note.code == NoteCode::Shape),
+                name != GIF
+            );
+        }
     }
 
     /// A name is a file's or the export does not start: trimmed, never

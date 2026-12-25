@@ -9,16 +9,28 @@ use std::path::Path;
 
 use concat_doc::Document;
 use concat_doc::commands::Command;
-use concat_doc::model::Model;
+use concat_doc::model::{Frame, Model};
 use concat_host::AppDirs;
 use serde_json::Value;
 
 use crate::ApiError;
 pub use crate::beats::{HeardSong, Listening};
 pub use crate::heads::Looking;
-use crate::message::{BeatInfo, BeatPlan, BridgeResult, CurvePoint, PlanEffect, Suggestion};
+use crate::message::{
+    BeatInfo, BeatPlan, BridgeResult, CurvePoint, ExportPlan, ExportSpec, PlanEffect, Suggestion,
+};
 pub use crate::track::Following;
 use crate::wire::{self, Subject};
+
+/// See [`crate::Request::ExportPlan`]: what is said of it, and what the
+/// renderer is handed for exactly that, for a timeline `length` seconds long.
+pub fn plan_export(
+    spec: &ExportSpec,
+    frame: &Frame,
+    length: f64,
+) -> Result<(concat_host::export::ExportSpec, ExportPlan), ApiError> {
+    crate::exports::plan(spec, frame, length).map(|planned| (planned.host, planned.said))
+}
 
 /// See [`crate::Request::ClipsSeparate`].
 pub fn separate(

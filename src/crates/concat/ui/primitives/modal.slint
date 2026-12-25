@@ -632,7 +632,7 @@ export component Progress inherits Rectangle {
         animate width { duration: 280ms; easing: ease-out; }
         height: parent.height;
         border-radius: self.height / 2;
-        background: root.done ? Theme.green : Theme.accent;
+        background: root.done ? Theme.green : Theme.accent-fill;
         clip: true;
 
         if root.live && !root.done: Rectangle {

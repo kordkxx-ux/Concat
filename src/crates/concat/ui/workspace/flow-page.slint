@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Zakk Media
 
 // OverFlow's page: presets, an edit to the beat, Mixtape, Football, Head
-// Bump, Smart Reframe, the cutout, Time Remap, the check, and asking for an
+// Bump, tracking, Smart Reframe, the cutout, Time Remap, the check, and asking for an
 // edit in words. It is a page of the library and, with room for the whole of
 // a style at once, a pane of its own (flow-pane.slint).
 // One global holds what it shows and the four things it can say; see
@@ -13,7 +13,7 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Button, CopyChip, Field, Progress } from "../primitives/modal.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
-import { Note, Param, SearchField, Subhead, SwitchRow } from "../inspector/controls.slint";
+import { Note, Param, ParamFormat, SearchField, Subhead, SwitchRow } from "../inspector/controls.slint";
 import { PaneScroll } from "pane.slint";
 
 /// A card with a picture: the frames of it side by side, each a square.
@@ -40,6 +40,7 @@ export struct FlowDial {
     high: float,
     rest: float,
     unit: string,
+    step: float,
 }
 
 /// One thing the check found: where, what is wrong, why it matters and
@@ -73,6 +74,7 @@ export global Flow {
         { id: "mixtape", label: I18n.t("phoneMixtape.title"), glyph: Glyph.film },
         { id: "football", label: I18n.t("phoneFootball.title"), glyph: Glyph.ball },
         { id: "head", label: I18n.t("phoneHead.title"), glyph: Glyph.user },
+        { id: "track", label: I18n.t("phoneTrack.title"), glyph: Glyph.target },
         { id: "reframe", label: I18n.t("phoneReframe.title"), glyph: Glyph.crop },
         { id: "cutout", label: I18n.t("phoneCutout.title"), glyph: Glyph.sticker },
         { id: "remap", label: "Remap", glyph: Glyph.speed-curve },
@@ -187,6 +189,34 @@ export global Flow {
     in property <bool> foot-look;
     in property <bool> foot-strobe;
     in property <bool> foot-doubles;
+
+    // motion tracking: `track-mode` is "none" with no clip to look at,
+    // "aim" and "fix" while the monitor is pointed on, "found" after
+    in property <string> track-mode: "none";
+    in property <bool> track-on;
+    in property <bool> track-again;
+    in property <bool> track-head;
+    in property <bool> track-working;
+    in property <string> track-note;
+    in property <float> track-done;
+    in property <string> track-said;
+    in property <string> track-error;
+    in property <string> track-seen;
+    in property <bool> track-moved;
+    in property <[FlowChip]> track-films;
+    in property <[FlowChip]> track-gaps;
+    in property <bool> track-casting;
+    in property <[FlowChip]> track-riders;
+    in property <bool> track-rider;
+    in property <bool> track-scale;
+    in property <bool> track-rotation;
+    in property <bool> track-snap;
+    in property <[FlowChip]> track-lost;
+    in property <[FlowChip]> track-spells;
+    in property <bool> track-cast;
+    in property <bool> track-square;
+    in property <bool> track-outside;
+    in property <[FlowDial]> track-dials;
 
     // smart reframe
     in property <[FlowChip]> shapes;
@@ -346,6 +376,7 @@ component Head inherits Text {
 // A group of choices on a pane of its own, with its name over it.
 component Group inherits Rectangle {
     in property <string> title;
+    in property <length> gap: 10px;
 
     border-radius: Theme.r-lg;
     background: Theme.raised;
@@ -355,7 +386,7 @@ component Group inherits Rectangle {
     VerticalLayout {
         padding-top: 10px;
         padding-bottom: 12px;
-        spacing: 10px;
+        spacing: root.gap;
         alignment: start;
 
         if root.title != "": Head { text: root.title; }
@@ -658,17 +689,21 @@ component BeatPage inherits VerticalLayout {
 }
 
 // What came of the last job, or why nothing did.
-component Outcome inherits VerticalLayout {
-    if Flow.work-error != "": VerticalLayout {
-        padding-left: Theme.pad;
-        padding-right: Theme.pad;
-        Text {
-            text: Flow.work-error;
-            color: Theme.danger;
-            font-size: Theme.fs-prose;
-            wrap: word-wrap;
-        }
+component Wrong inherits VerticalLayout {
+    in property <string> text;
+
+    padding-left: Theme.pad;
+    padding-right: Theme.pad;
+    Text {
+        text: root.text;
+        color: Theme.danger;
+        font-size: Theme.fs-prose;
+        wrap: word-wrap;
     }
+}
+
+component Outcome inherits VerticalLayout {
+    if Flow.work-error != "": Wrong { text: Flow.work-error; }
     if Flow.work-said != "": Note { text: Flow.work-said; }
 }
 
@@ -701,7 +736,7 @@ component Page inherits VerticalLayout {
 component MixWords inherits Group {
     title: I18n.t("phoneMixtape.title");
     Note { text: I18n.t("phoneMixtape.note"); }
-    Songs { }
+    if Flow.mix-songs.length != 1: Songs { }
     Row {
         Field {
             value: Flow.mix-question;
@@ -751,6 +786,7 @@ component MixRhythm inherits Group {
 }
 
 component MixLook inherits Group {
+    gap: 2px;
     SwitchRow {
         label: I18n.t("phoneMixtape.cutouts");
         checked: Flow.mix-cutouts;
@@ -816,7 +852,7 @@ component MixtapePage inherits Page {
 component FootWords inherits Group {
     title: I18n.t("phoneFootball.title");
     Note { text: I18n.t("phoneFootball.note"); }
-    Songs { }
+    if Flow.mix-songs.length != 1: Songs { }
     Row {
         Field {
             horizontal-stretch: 2;
@@ -860,6 +896,7 @@ component FootRhythm inherits Group {
 }
 
 component FootLook inherits Group {
+    gap: 2px;
     SwitchRow {
         label: I18n.t("phoneFootball.intro");
         checked: Flow.foot-intro;
@@ -968,10 +1005,14 @@ component HeadStyles inherits Group {
     }
 }
 
-component HeadDials inherits Group {
+component Dials inherits VerticalLayout {
+    in property <[FlowDial]> items;
+
+    spacing: 10px;
+
     // A drag writes to the knob's own value, which drops its binding: it is
     // seeded again whenever Rust says another.
-    for dial in Flow.head-dials: Rectangle {
+    for dial in root.items: Rectangle {
         property <FlowDial> data: dial;
         height: knob.preferred-height;
         changed data => { knob.value = self.data.value; }
@@ -984,9 +1025,15 @@ component HeadDials inherits Group {
             maximum: dial.high;
             default-value: dial.rest;
             unit: dial.unit;
+            fmt: ParamFormat.plain;
+            step: dial.step;
             changed(v) => { Flow.set(dial.id, v); }
         }
     }
+}
+
+component HeadDials inherits Group {
+    Dials { items: Flow.head-dials; }
 }
 
 component HeadPage inherits Page {
@@ -1009,6 +1056,141 @@ component HeadPage inherits Page {
     }
     if !Flow.working && !(root.two && Flow.head-on): HeadStyles { }
     if !Flow.working && !root.two && Flow.head-on: HeadDials { }
+}
+
+// What to follow, shown on the monitor, or what was found.
+component TrackThing inherits Group {
+    title: I18n.t("phoneTrack.title");
+    if Flow.track-films.length > 1: Chips {
+        items: Flow.track-films;
+        least: 118px;
+        picked(id) => { Flow.act("track-film", id); }
+    }
+    if Flow.track-mode == "aim": Row {
+        SegmentedControl {
+            options: [I18n.t("phoneTrack.point"), I18n.t("phoneTrack.head")];
+            current: Flow.track-head ? 1 : 0;
+            changed(at) => { Flow.act("track-head", at == 1 ? "head" : ""); }
+        }
+    }
+    if Flow.track-mode == "found": Note { text: Flow.track-seen; }
+    if Flow.track-mode == "found" && Flow.track-moved: Note { text: I18n.t("phoneTrack.moved"); }
+    if Flow.track-mode != "found": Note {
+        text: !Flow.track-on ? I18n.t("phoneTrack.noFilm")
+            : Flow.track-mode == "fix" ? I18n.t("phoneTrack.fixNote")
+            : Flow.track-head ? I18n.t("phoneFlow.trackHead") : I18n.t("phoneFlow.trackPoint");
+    }
+    if Flow.track-mode == "aim": Dials { items: Flow.track-dials; }
+    if Flow.track-mode == "found" && Flow.track-gaps.length > 0: Chips {
+        items: Flow.track-gaps;
+        least: 118px;
+        picked(id) => { Flow.act("track-gap", id); }
+    }
+    if Flow.track-mode == "found": Row {
+        if !Flow.track-moved: Button {
+            block: true;
+            label: I18n.t("phoneTrack.fix");
+            enabled: Flow.track-on;
+            clicked => { Flow.act("track-fix", ""); }
+        }
+        Button {
+            block: true;
+            label: I18n.t("phoneTrack.afresh");
+            clicked => { Flow.act("track-afresh", ""); }
+        }
+    }
+}
+
+// What goes along with it, or an effect that works only there.
+component TrackUse inherits Group {
+    Row {
+        SegmentedControl {
+            options: [I18n.t("phoneTrack.attach"), I18n.t("common.effects")];
+            current: Flow.track-casting ? 1 : 0;
+            changed(at) => { Flow.act("track-casting", at == 1 ? "effects" : ""); }
+        }
+    }
+    if !Flow.track-casting: Note {
+        text: Flow.track-riders.length == 0 ? I18n.t("phoneTrack.nothingOver")
+            : I18n.t("phoneTrack.attachNote");
+    }
+    if Flow.track-casting: Note { text: I18n.t("phoneTrack.castNote"); }
+    if !Flow.track-casting && Flow.track-riders.length > 0: Chips {
+        items: Flow.track-riders;
+        least: 118px;
+        picked(id) => { Flow.act("track-rider", id); }
+    }
+    if Flow.track-casting: Chips {
+        items: Flow.track-spells;
+        least: 104px;
+        picked(id) => { Flow.act("track-spell", id); }
+    }
+    if !Flow.track-casting && Flow.track-rider: VerticalLayout {
+        spacing: 2px;
+        SwitchRow {
+            label: I18n.t("common.size");
+            checked: Flow.track-scale;
+            toggled => { Flow.act("track-scale", ""); }
+        }
+        SwitchRow {
+            label: I18n.t("common.rotation");
+            checked: Flow.track-rotation;
+            toggled => { Flow.act("track-rotation", ""); }
+        }
+        SwitchRow {
+            label: I18n.t("phoneTrack.snap");
+            checked: Flow.track-snap;
+            toggled => { Flow.act("track-snap", ""); }
+        }
+    }
+    if Flow.track-casting && Flow.track-cast: Row {
+        SegmentedControl {
+            options: [I18n.t("mask.circle"), I18n.t("mask.rectangle")];
+            current: Flow.track-square ? 1 : 0;
+            changed(at) => { Flow.act("track-square", at == 1 ? "rectangle" : ""); }
+        }
+    }
+    if Flow.track-casting && Flow.track-cast: SwitchRow {
+        label: I18n.t("phoneTrack.outside");
+        checked: Flow.track-outside;
+        toggled => { Flow.act("track-outside", ""); }
+    }
+    if Flow.track-casting ? Flow.track-cast : Flow.track-rider: Dials { items: Flow.track-dials; }
+    if Flow.track-lost.length > 0 && (Flow.track-casting ? Flow.track-cast : Flow.track-rider): VerticalLayout {
+        spacing: 6px;
+        Note { text: I18n.t("phoneTrack.whenLost"); }
+        Chips {
+            items: Flow.track-lost;
+            picked(id) => { Flow.act("track-lost", id); }
+        }
+    }
+    if Flow.track-casting && Flow.track-cast: Row {
+        Button {
+            block: true;
+            label: I18n.t("phoneTrack.another");
+            clicked => { Flow.act("track-another", ""); }
+        }
+    }
+}
+
+component TrackPage inherits Page {
+    if root.two && Flow.track-mode == "found": HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            TrackThing { }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            TrackUse { }
+        }
+    }
+    if !(root.two && Flow.track-mode == "found"): TrackThing { }
+    if !root.two && Flow.track-mode == "found": TrackUse { }
 }
 
 component ReframePage inherits Page {
@@ -1455,6 +1637,58 @@ component FootballFoot inherits VerticalLayout {
     }
 }
 
+component TrackFoot inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 8px;
+
+    if Flow.track-working: Job {
+        note: Flow.track-note;
+        done: Flow.track-done;
+        stop => { Flow.act("track-stop", ""); }
+    }
+    if !Flow.track-working && Flow.track-error != "": Wrong { text: Flow.track-error; }
+    if !Flow.track-working && Flow.track-said != "": Note { text: Flow.track-said; }
+    if !Flow.track-working && (Flow.track-mode == "aim" || Flow.track-mode == "fix"): Row {
+        Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.target;
+            label: I18n.t("phoneTrack.go");
+            enabled: Flow.track-on;
+            clicked => { Flow.act("track-go", ""); }
+        }
+        if Flow.track-again: Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            label: I18n.t("phoneCommon.back");
+            clicked => { Flow.act("track-back", ""); }
+        }
+    }
+    if !Flow.track-working && Flow.track-mode == "found" && !Flow.track-casting: Row {
+        Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            label: I18n.t("phoneTrack.attach");
+            enabled: Flow.track-rider;
+            clicked => { Flow.act("track-attach", ""); }
+        }
+        Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            glyph: Glyph.plus;
+            label: I18n.t("phonePanels.addText");
+            clicked => { Flow.act("track-words", ""); }
+        }
+    }
+}
+
 component ReframeFoot inherits VerticalLayout {
     padding-top: 10px;
     padding-bottom: 10px;
@@ -1557,9 +1791,9 @@ export component FlowPage inherits Rectangle {
 
     property <bool> railed: root.width >= 470px;
     property <length> rail: root.railed ? 148px : 0px;
-    property <length> strip-w: (root.width - 16px) / 5;
+    property <length> strip-w: (root.width - 16px) / 4;
     property <length> top: root.railed ? 0px
-        : 12px + Math.ceil(Flow.tabs.length / 5) * 44px;
+        : 12px + Math.ceil(Flow.tabs.length / 4) * 44px;
     property <length> w: root.width - root.rail;
     /// Two columns where each is as wide as the library's one.
     property <bool> two: root.w >= 560px;
@@ -1599,8 +1833,8 @@ export component FlowPage inherits Rectangle {
         height: root.top;
 
         for tab[i] in Flow.tabs: TabButton {
-            x: 8px + Math.mod(i, 5) * root.strip-w;
-            y: 6px + Math.floor(i / 5) * 44px;
+            x: 8px + Math.mod(i, 4) * root.strip-w;
+            y: 6px + Math.floor(i / 4) * 44px;
             width: root.strip-w - 2px;
             height: 42px;
             stacked: true;
@@ -1620,6 +1854,7 @@ export component FlowPage inherits Rectangle {
         if Flow.page == "mixtape": MixtapePage { two: root.two; }
         if Flow.page == "football": FootballPage { two: root.two; }
         if Flow.page == "head": HeadPage { two: root.two; }
+        if Flow.page == "track": TrackPage { two: root.two; }
         if Flow.page == "reframe": ReframePage { two: root.two; }
         if Flow.page == "cutout": CutoutPage { }
         if Flow.page == "remap": RemapPage { }
@@ -1644,6 +1879,7 @@ export component FlowPage inherits Rectangle {
             if Flow.page == "beat": BeatFoot { }
             if Flow.page == "mixtape": MixtapeFoot { }
             if Flow.page == "football": FootballFoot { }
+            if Flow.page == "track": TrackFoot { }
             if Flow.page == "reframe": ReframeFoot { }
             if Flow.page == "cutout": CutoutFoot { }
         }

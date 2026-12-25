@@ -202,6 +202,11 @@ impl Studio {
         let ringed = (self.flow_up() && self.flow.bridge.rings())
             .then(|| self.flow_head_clip())
             .flatten();
+        let aimed = self.stage_aiming();
+        let traced = self
+            .flow_tracking()
+            .then(|| self.flow.track.trace(self))
+            .flatten();
         self.stage_clips()
             .into_iter()
             .map(|(id, clip)| {
@@ -284,9 +289,40 @@ impl Studio {
                     (item.head_nx, item.head_ny) = grips[1];
                     (item.head_sx, item.head_sy) = grips[2];
                 }
+                // The mark over what is to be followed, or where what was
+                // followed is and goes.
+                if let Some((film, aim)) = &aimed
+                    && *film == id
+                    && aim.drawn()
+                {
+                    let frame = self.output_size();
+                    item.aim = true;
+                    item.head = true;
+                    item.head_path = aim.outline(frame).into();
+                    let grips = aim.grips(frame);
+                    (item.head_cx, item.head_cy) = grips[0];
+                    (item.head_sx, item.head_sy) = grips[1];
+                }
+                if let Some((film, path)) = &traced
+                    && *film == id
+                {
+                    item.trace = path.as_str().into();
+                }
                 item
             })
             .collect()
+    }
+
+    fn flow_tracking(&self) -> bool {
+        self.flow_up() && self.flow.bridge.tracks()
+    }
+
+    /// The clip and the mark a press on the monitor points with, while the
+    /// tracking page asks what to follow.
+    fn stage_aiming(&self) -> Option<(String, crate::panes::flow::Aim)> {
+        self.flow_tracking()
+            .then(|| self.flow.track.aiming(self))
+            .flatten()
     }
 
     /// The clip's mask placed in the frame at the playhead, its keyed
@@ -550,6 +586,17 @@ impl Studio {
             return;
         }
         let (x, y) = (f64::from(x), f64::from(y));
+        // Asked what to follow, a press shows it.
+        if !additive && let Some((_, aim)) = self.stage_aiming() {
+            let aim = aim.at(x, y);
+            self.flow.track.aim(aim);
+            self.gesture = Gesture::StageAim {
+                grip: HeadGrip::Head,
+                aim,
+                from: (x, y),
+            };
+            return;
+        }
         // As on the lanes: what the inspector holds for the current
         // selection lands before the selection changes under it - and a
         // press on the floor, which clears it, is the commonest way out of
@@ -687,6 +734,14 @@ impl Studio {
     /// A press on a grip of `id`'s box: a corner scales, the handle above
     /// turns. Both work about the picture's centre, in frame pixels.
     pub fn stage_grip_pressed(&mut self, id: &str, grip: i32, x: f32, y: f32) {
+        if let (Some(grip), Some((_, aim))) = (HeadGrip::of(grip), self.stage_aiming()) {
+            self.gesture = Gesture::StageAim {
+                grip,
+                aim,
+                from: (f64::from(x), f64::from(y)),
+            };
+            return;
+        }
         let Some(clip) = self.clip(id).cloned() else {
             return;
         };
@@ -850,6 +905,12 @@ impl Studio {
         }
         let (x, y) = (f64::from(x), f64::from(y));
         let (width, height) = self.output_size();
+        if let Gesture::StageAim { grip, aim, from } = &gesture {
+            let next = aim.dragged(*grip, *from, (x, y), (width, height));
+            self.flow.track.aim(next);
+            self.gesture = gesture;
+            return;
+        }
         let playhead = self.playhead;
         match &gesture {
             Gesture::StageMove {
@@ -1230,6 +1291,7 @@ impl Studio {
             | Gesture::StageHead { clip, .. }
             | Gesture::TextWidth { clip, .. }
             | Gesture::TextHeight { clip, .. } => vec![clip],
+            Gesture::StageAim { .. } => return,
             Gesture::Paint {
                 clip,
                 tool,

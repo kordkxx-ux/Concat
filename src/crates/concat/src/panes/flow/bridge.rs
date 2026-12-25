@@ -303,6 +303,11 @@ impl BridgePane {
         self.page == "head"
     }
 
+    /// Whether the monitor is for showing what to follow.
+    pub fn tracks(&self) -> bool {
+        self.page == "track"
+    }
+
     /// The clip's head was put there by hand.
     pub fn place(&mut self, clip: &str, place: HeadPlace) {
         self.placed.insert(clip.to_owned(), place);
@@ -964,6 +969,7 @@ impl BridgePane {
                         high: *high,
                         rest: *rest as f32,
                         unit: (*unit).into(),
+                        step: 1.0,
                     }
                 })
                 .collect();
@@ -977,6 +983,7 @@ impl BridgePane {
                 high: 100.0,
                 rest: own as f32,
                 unit: "%".into(),
+                step: 1.0,
             });
             sync(&models.dials, dials);
         }

@@ -2626,6 +2626,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_export_codec_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Export(ExportMsg::CodecChanged(index)));
     }));
+    app.on_export_set(on_window!(|state, what: SharedString, value: f32| {
+        let index = value as i32;
+        state.handle(Msg::Export(match what.as_str() {
+            "made-for" => ExportMsg::MadeFor(index),
+            "gif-side" => ExportMsg::GifSide(index),
+            "gif-rate" => ExportMsg::GifRate(index),
+            "part" => ExportMsg::Part(index == 1),
+            "from" => ExportMsg::From(value),
+            _ => ExportMsg::To(value),
+        }));
+    }));
     app.on_export_hdr_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Export(ExportMsg::HdrChanged(on)));
     }));
