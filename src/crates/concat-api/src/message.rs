@@ -456,6 +456,12 @@ pub enum Request {
         /// The clip whose sound is heard: a song, or a video with one.
         clip_id: String,
     },
+    /// Stops a [`Request::HitsFind`].
+    #[serde(rename = "hits.cancel")]
+    HitsCancel {
+        /// The job.
+        job: String,
+    },
     /// Makes one knob of a clip's effect follow the sound over it, by keys
     /// that can then be moved by hand; those there before go. The sound has
     /// to have been heard with [`Request::HitsFind`]. `edit.apply` with

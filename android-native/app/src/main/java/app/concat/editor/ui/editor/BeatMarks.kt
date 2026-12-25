@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
@@ -35,6 +36,7 @@ import app.concat.editor.api.Clip
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.Marker
 import app.concat.editor.api.ProjectView
+import app.concat.editor.api.SoundPart
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.objects
 import app.concat.editor.concat
@@ -142,8 +144,9 @@ private val CHOICES = listOf(
 
 /** Which beats of the clip's file show on the timeline, for clips and edges to hold on to. */
 @Composable
-fun BeatMarksPanel(clip: Clip, view: ProjectView, marks: BeatMarksViewModel, editor: EditorViewModel, onClose: () -> Unit) {
+fun BeatMarksPanel(clip: Clip, view: ProjectView, marks: BeatMarksViewModel, drums: ReactViewModel, editor: EditorViewModel, onClose: () -> Unit) {
     val heard by marks.ui.collectAsStateWithLifecycle()
+    val struck by drums.ui.collectAsStateWithLifecycle()
     val chosen = BeatMarks.of(view.mediaOf(clip)?.beats)
     ToolPanel(stringResource(R.string.phoneTimeline_beats), onClose = onClose, onConfirm = onClose) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -166,6 +169,17 @@ fun BeatMarksPanel(clip: Clip, view: ProjectView, marks: BeatMarksViewModel, edi
             chosen != null && clip.speedCurve.isNotEmpty() -> PanelLabel(stringResource(R.string.phoneTimeline_beatsBent))
             else -> PanelLabel(stringResource(R.string.phoneTimeline_beatsHint))
         }
+        val shown = clip.mediaId in struck.marked
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            ChoiceChip(stringResource(R.string.phoneReact_drums), selected = shown, onClick = { drums.mark(clip, !shown) })
+            val hits = struck.drawn[clip.mediaId]
+            if (hits != null) {
+                Text("\u25CF ${stringResource(R.string.phoneReact_kick)} ${hits.kicks.size}", style = ConcatType.label, color = partColour(SoundPart.Kick))
+                Text("\u25CF ${stringResource(R.string.phoneReact_snare)} ${hits.snares.size}", style = ConcatType.label, color = partColour(SoundPart.Snare))
+            }
+        }
+        struck.listening?.takeIf { it.first == clip.mediaId }?.let { (_, fraction) -> LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth()) }
+        if (shown) struck.error?.let { Text(it, style = ConcatType.label, color = ConcatColors.warn) }
     }
 }
 

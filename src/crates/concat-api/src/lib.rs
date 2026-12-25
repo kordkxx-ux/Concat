@@ -794,7 +794,8 @@ impl Api {
             | Request::StabilizeCancel { job }
             | Request::VoiceCancel { job }
             | Request::SoundsCancel { job }
-            | Request::DuckCancel { job } => {
+            | Request::DuckCancel { job }
+            | Request::HitsCancel { job } => {
                 self.stop(&job)?;
                 Ok(Reply::Done(Done {}))
             }
@@ -7046,5 +7047,40 @@ mod tests {
         let values = || knob.keys.iter().map(|key| key.value);
         assert!(values().all(|value| (-1.0..=1.0).contains(&value)));
         assert!(values().fold(1.0, f64::min) < -0.8 && values().fold(-1.0, f64::max) > 0.95);
+
+        // The clip itself: a quarter larger on the kick, and as it was once
+        // the keys are off. An effect's knob and the clip's own at once is
+        // neither.
+        let report = run(
+            &mut api,
+            json!([
+                { "do": "react", "clip": clip, "property": "scale", "strength": 100.0 },
+                { "do": "react", "clip": clip, "property": "scale", "index": 0, "param": "stops" },
+                { "do": "react", "clip": clip },
+                { "do": "react", "clip": clip, "property": "opacity", "to": 1.5 }
+            ]),
+        );
+        let went: Vec<bool> = report.actions.iter().map(|one| one.ok).collect();
+        assert_eq!(went, [true, false, false, false], "{:?}", report.actions);
+        let (_, item) = &of(&api, &picture)[0];
+        let scale = &item.picture.scale;
+        let at = |key: &dm::Key<f64>| secs(item.start) + (key.at - item.offset).display_seconds();
+        near(
+            scale
+                .keys
+                .iter()
+                .filter(|key| key.value > 1.1)
+                .map(at)
+                .collect(),
+            &inside(&[2.0, 3.0, 4.5, 5.5, 6.5, 7.5]),
+        );
+        assert!(
+            scale
+                .keys
+                .iter()
+                .all(|key| (1.0..=1.25).contains(&key.value))
+        );
+        assert!(scale.keys.iter().any(|key| key.value > 1.2));
+        assert_eq!(scale.value, 1.0);
     }
 }

@@ -34,6 +34,7 @@ val MAIN_TOOLS: List<MainTool> = listOf(
     MainTool("football", ConcatIcons.Reverse, R.string.phoneFootball_title, Section.Beat),
     MainTool("headbump", ConcatIcons.MirrorRotate, R.string.phoneHead_title, Section.Beat),
     MainTool("hits", ConcatIcons.Curves, R.string.phoneHits_title, Section.Beat),
+    MainTool("react", ConcatIcons.Meter, R.string.phoneReact_title, Section.Beat),
     MainTool("effects", ConcatIcons.Brush, R.string.common_effects, Section.Effects),
     MainTool("presets", ConcatIcons.Sun, R.string.phoneLibrary_presets, Section.Effects),
     MainTool("transitions", ConcatIcons.Transition, R.string.mediaPane_transitions, Section.Effects),

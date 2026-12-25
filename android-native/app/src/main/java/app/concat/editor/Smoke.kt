@@ -8,11 +8,15 @@ import app.concat.editor.api.AppliedEffect
 import app.concat.editor.api.CaptionEdits
 import app.concat.editor.api.CaptionSegment
 import app.concat.editor.api.Clip
+import app.concat.editor.api.ClipKind
 import app.concat.editor.api.Commands
+import app.concat.editor.api.Drums
 import app.concat.editor.api.Hearing
 import app.concat.editor.api.KeyEase
 import app.concat.editor.api.PauseLength
+import app.concat.editor.api.React
 import app.concat.editor.api.Reframe
+import app.concat.editor.api.TRICKS
 import app.concat.editor.api.Steady
 import app.concat.editor.api.captions
 import app.concat.editor.api.captionsEdit
@@ -182,8 +186,9 @@ object Smoke {
      */
     private suspend fun panels(app: ConcatApplication, path: String) {
         spoken(app, path)
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "football", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export.line", "export", "export.own", "before", "editor", "marks", "export.gif", "pick", "ai.plan", "ai.done")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "football", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export.line", "export", "export.own", "before", "editor", "marks", "react", "export.gif", "pick", "ai.plan", "ai.done")) {
             if (tool == "marks") song(app, path)
+            if (tool == "react") struck(app, path)
             // The line as the exports before left it, then the settings three
             // ways; the GIF's after the song, which makes the edit long
             // enough to be offered a part of.
@@ -271,8 +276,8 @@ object Smoke {
     /**
      * A song under the picture, its beats marked, with two marks of the
      * person's own and the top lane hidden: what the timeline
-     * shows of all that. The song is a click every half second, the first
-     * of four higher.
+     * shows of all that. The song is a kick and a snare in turn, one every half
+     * second.
      */
     private suspend fun song(app: ConcatApplication, path: String) {
         try {
@@ -280,10 +285,18 @@ object Smoke {
             val sound = java.nio.ByteBuffer.allocate(44 + rate * 12 * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             sound.put("RIFF".toByteArray()).putInt(36 + rate * 12 * 2).put("WAVEfmt ".toByteArray()).putInt(16)
                 .putShort(1).putShort(1).putInt(rate).putInt(rate * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(rate * 12 * 2)
+            val noise = kotlin.random.Random(7)
             for (i in 0 until rate * 12) {
                 val into = (i % (rate / 2)) / rate.toDouble()
-                val pitch = if (i / (rate / 2) % 4 == 0) 1_600 else 900
-                sound.putShort((kotlin.math.sin(2 * Math.PI * pitch * into) * kotlin.math.exp(-into * 40) * 26_000).toInt().toShort())
+                val beat = i / (rate / 2) % 4
+                val sounded = if (beat % 2 == 0) {
+                    // A kick: a low tone that falls.
+                    kotlin.math.sin(2 * Math.PI * (50 * into + 4 * (1 - kotlin.math.exp(-into * 30)))) * kotlin.math.exp(-into * 12)
+                } else {
+                    // A snare: noise over a short body.
+                    (noise.nextDouble(-1.0, 1.0) * 0.8 + kotlin.math.sin(2 * Math.PI * 190 * into) * 0.4) * kotlin.math.exp(-into * 18)
+                }
+                sound.putShort((sounded * (if (beat == 0) 30_000 else 24_000)).toInt().coerceIn(-32_000, 32_000).toShort())
             }
             val file = File(app.filesDir, "smoke-song.wav").apply { writeBytes(sound.array()) }
             val media = app.api.import(path, file.absolutePath).media.first { it.path == file.absolutePath }
@@ -297,6 +310,34 @@ object Smoke {
             Log.i(TAG, "smoke: note: song: ${view.markers.size} marks, beats ${view.media.first { it.id == media.id }.beats}, top lane shown: ${view.tracks.last().visible}")
         } catch (error: Exception) {
             Log.w(TAG, "smoke: note: the song did not work: ${error.message}")
+        }
+    }
+
+    /**
+     * The first picture under the song's drums, as the panel's one tap does
+     * it: listened to, then its size on the kick and a flash on the snare.
+     * Said, never a failure of the run.
+     */
+    private suspend fun struck(app: ConcatApplication, path: String) {
+        try {
+            val view = app.api.get(path)
+            val song = view.clips.first { it.kind == ClipKind.Audio }
+            val clip = view.clips.first { it.kind == ClipKind.Video && it.start < song.end }
+            val event = coroutineScope {
+                val ended = async(start = CoroutineStart.UNDISPATCHED) { withTimeoutOrNull(60_000) { app.api.rawEvents.first { it.optString("event") in setOf("hits.done", "hits.failed") } } }
+                app.api.hitsFind(path, song.id)
+                ended.await()
+            }
+            val drums = Drums.from(event ?: JSONObject())
+            for (trick in TRICKS.filter { it.name == "Zoom" || it.name == "Flash" }) {
+                val report = app.api.bridgeRun(path, React.actions(listOf(app.api.get(path).clip(clip.id)!!), trick.tied, song.id, trick.ask, trick.with))
+                Log.i(TAG, "smoke: note: ${trick.name} on ${drums.kicks.size} kicks and ${drums.snares.size} snares: $report, ${React.keysOf(app.api.get(path).clip(clip.id)!!, trick.tied).size} keys")
+            }
+            // The panel opens knowing whose hits the timeline shows.
+            app.getSharedPreferences("drums", android.content.Context.MODE_PRIVATE).edit().putStringSet(path, setOf(song.mediaId)).apply()
+            app.api.save(path)
+        } catch (error: Exception) {
+            Log.w(TAG, "smoke: note: the drums did not work: ${error.message}")
         }
     }
 

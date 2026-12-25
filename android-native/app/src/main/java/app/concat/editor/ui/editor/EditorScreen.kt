@@ -172,19 +172,19 @@ private enum class Group(val label: Int) {
 internal val QUALITIES = listOf(R.string.phonePreview_full, R.string.phonePreview_half, R.string.phonePreview_third, R.string.phonePreview_quarter)
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, Track, Script, CaptionList, Steady }
+private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, React, Track, Script, CaptionList, Steady }
 
 /** Panels that set something as it is touched, so their cross puts it all back; the others start work of their own. */
 private val SETTINGS = setOf(
     Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.Colour, Panel.Aspect,
-    Panel.Background, Panel.Stickers, Panel.Cover, Panel.Hits, Panel.Remap, Panel.HeadBump, Panel.MotionBlur, Panel.Steady, Panel.BeatMarks,
+    Panel.Background, Panel.Stickers, Panel.Cover, Panel.Hits, Panel.Remap, Panel.HeadBump, Panel.MotionBlur, Panel.Steady, Panel.BeatMarks, Panel.React,
 )
 
 /** One opening of a panel on one clip. */
 private class Opening(var depth: Int)
 
 /** The panels that belong to the selected clip, closed when it is let go. */
-private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap, Panel.Steady, Panel.BeatMarks)
+private val CLIP_PANELS = setOf(Panel.Transform, Panel.Speed, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Hits, Panel.Remap, Panel.Steady, Panel.BeatMarks, Panel.React)
 
 /** The panels made to be read, which take the toolbar's place too. */
 private val TALL_PANELS = setOf(Panel.Script, Panel.CaptionList)
@@ -227,6 +227,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         key = "$path#$session#marks",
         factory = viewModelFactory { initializer { BeatMarksViewModel(application, path) } },
     )
+    val react: ReactViewModel = viewModel(
+        key = "$path#$session#react",
+        factory = viewModelFactory { initializer { ReactViewModel(application, path) } },
+    )
     val bridge: BridgeViewModel = viewModel(
         key = "$path#$session#bridge",
         factory = viewModelFactory { initializer { BridgeViewModel(application, path) } },
@@ -267,6 +271,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     )
     val ui by model.ui.collectAsStateWithLifecycle()
     val heard by marks.ui.collectAsStateWithLifecycle()
+    val struck by react.ui.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     var panel by remember {
         mutableStateOf(
@@ -432,6 +437,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         val wanted = when (startTool) {
             "remap" -> Panel.Remap
             "hits" -> Panel.Hits
+            "react" -> Panel.React
             "speed" -> Panel.Speed
             "transform", "curve" -> Panel.Transform
             "stabilize" -> Panel.Steady
@@ -468,6 +474,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         if (selected != null && panel == Panel.TextNew && selected.id != studio?.clipId) panel = null
         if (selected?.id != slipping) slipping = null
     }
+    LaunchedEffect(view, struck.listening == null) { react.follow(view) }
     LaunchedEffect(view) { marks.follow(view) }
     val workers = remember(model) { Workers(model, captions, script, speech, sound, beats, marks, bridge, steady, track, ai) }
     CaptionsReady(captions, model, seen = panel == Panel.Captions) { panel = Panel.Captions }
@@ -672,6 +679,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             onPick = model::pick,
                             onMovePicked = model::movePicked,
                             beats = heard.beats,
+                            drums = struck.drawn,
                             ripple = AppSettings.rippleTrim,
                             slipping = slipping != null,
                             onSlip = model::slip,
@@ -731,7 +739,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                     onAddSong = { pickAudio.launch(arrayOf("audio/*")) },
                                     onClose = close,
                                 )
-                                Panel.BeatMarks -> selected?.let { clip -> view?.let { v -> BeatMarksPanel(clip, v, marks, model, close) } }
+                                Panel.BeatMarks -> selected?.let { clip -> view?.let { v -> BeatMarksPanel(clip, v, marks, react, model, close) } }
+                                Panel.React -> ReactPanel(react, model, catalogue, { model.position }, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.HeadBump -> HeadBumpPanel(bridge, model, headAsk, { headAsk = it }, { ringing = it }, close)
                                 Panel.MotionBlur -> MotionBlurPanel(bridge, model, close)
                                 Panel.Reframe -> ReframePanel(bridge, model, close)
@@ -841,7 +850,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             enter = slideInVertically(Motion.tweenMedium()) { it } + fadeIn(Motion.tweenShort()),
             exit = slideOutVertically(Motion.tweenShort()) { it } + fadeOut(Motion.tweenShort()),
         ) {
-            LibraryScreen(shownLibrary, catalogue, model, beats, onClose = { library = null }, modifier = Modifier.fillMaxSize(), foot = foot)
+            LibraryScreen(shownLibrary, catalogue, model, beats, onReact = { clip, tied, knob ->
+                react.choose(clip, tied, knob)
+                library = null
+                panel = Panel.React
+            }, onClose = { library = null }, modifier = Modifier.fillMaxSize(), foot = foot)
         }
 
         // What the editor has to say, for a moment, over the bottom of the preview.
@@ -1335,6 +1348,7 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
                 "stickers" -> (panel == Panel.Stickers) to open(Panel.Stickers)
                 "filters" -> false to onClip { a.library(LibraryTab.Filters) }
                 "hits" -> (panel == Panel.Hits) to onClip(open(Panel.Hits))
+                "react" -> (panel == Panel.React) to onClip(open(Panel.React))
                 "reframe" -> (panel == Panel.Reframe) to open(Panel.Reframe)
                 "stabilize" -> (panel == Panel.Steady) to onClip(open(Panel.Steady))
                 "track" -> (panel == Panel.Track) to open(Panel.Track)
@@ -1391,6 +1405,7 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
     val steady = Tool(ConcatIcons.Hand, stringResource(R.string.clipInspector_stabilize), active = panel == Panel.Steady || selected.steady != null, onClick = open(Panel.Steady))
     val follow = Tool(ConcatIcons.Pointer, stringResource(R.string.phoneTrack_title), active = panel == Panel.Track, onClick = open(Panel.Track))
     val hits = Tool(ConcatIcons.Curves, stringResource(R.string.phoneHits_title), active = panel == Panel.Hits, onClick = open(Panel.Hits))
+    val react = Tool(ConcatIcons.Meter, stringResource(R.string.phoneReact_title), active = panel == Panel.React, onClick = open(Panel.React))
     val remap = Tool(ConcatIcons.SpeedCurve, stringResource(R.string.phoneRemap_title), active = panel == Panel.Remap, onClick = open(Panel.Remap))
     val speed = Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed))
     val animation = Tool(ConcatIcons.Wand, stringResource(R.string.phoneClipLook_animation), active = panel == Panel.Animation, onClick = open(Panel.Animation))
@@ -1427,7 +1442,7 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
         val mute = Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute)
         return when (group) {
             Group.Edit -> listOfNotNull(split, cutLeft, cutRight, delete, duplicate, over, overCut, pick) + copying + listOfNotNull(slip.takeIf { video }, ripple, freeze, reverse.takeIf { video }, shots.takeIf { video }, script.takeIf { video }, replace, slot)
-            Group.Look -> listOfNotNull(effects, onLayer.takeIf { laid > 0 }, presets, hits, colour, filters, motionBlur, transition.takeIf { selected.trackId == mainTrackId }, opacity)
+            Group.Look -> listOfNotNull(effects, onLayer.takeIf { laid > 0 }, presets, hits, react, colour, filters, motionBlur, transition.takeIf { selected.trackId == mainTrackId }, opacity)
             Group.Move -> listOfNotNull(remap.takeIf { video }, speed, headBump, animation, follow)
             Group.Frame -> listOfNotNull(transform, crop, cutout, mask, steady.takeIf { video }, reframe.takeIf { video }, flip, reset)
             Group.Sound -> if (video) listOf(volume, mute, fade, voice, duck, detach, beatMarks, captions) else listOf(captions)
@@ -1447,6 +1462,7 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
         add(effects)
         if (laid > 0) add(onLayer)
         if (!audio) add(presets)
+        if (!audio) add(react)
         if (audio) add(remap)
         if (selected.kind != ClipKind.Text) add(speed)
         if (audio) add(volume)

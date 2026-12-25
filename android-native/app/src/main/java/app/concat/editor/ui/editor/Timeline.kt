@@ -60,8 +60,12 @@ import androidx.compose.ui.unit.sp
 import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
+import app.concat.editor.api.DrumHit
+import app.concat.editor.api.Drums
 import app.concat.editor.api.Marker
 import app.concat.editor.api.ProjectView
+import app.concat.editor.api.React
+import app.concat.editor.api.SoundPart
 import app.concat.editor.api.shareAt
 import app.concat.editor.media.MediaCache
 import app.concat.editor.media.StripKey
@@ -204,6 +208,8 @@ fun Timeline(
     onMovePicked: (GroupShift) -> Unit = {},
     /** The beats heard in each file, by its id. */
     beats: Map<String, List<Beat>> = emptyMap(),
+    /** The kicks and snares heard in the files that show them, by the file's id. */
+    drums: Map<String, Drums> = emptyMap(),
     /** A trimmed edge takes the rest of its lane along. */
     ripple: Boolean = false,
     slipping: Boolean = false,
@@ -257,6 +263,8 @@ fun Timeline(
     val moveMarker by rememberUpdatedState(onMoveMarker)
     val lines = remember(view, beats) { BeatLines(view, beats) }
     val currentLines by rememberUpdatedState(lines)
+    val struck = remember(view, drums) { DrumLines(view, drums) }
+    val currentStruck by rememberUpdatedState(struck)
 
     // The selection fades in; the playhead's knob springs while a finger is down.
     val selection = remember { Animatable(1f) }
@@ -303,7 +311,8 @@ fun Timeline(
                 fun holds(moving: Set<String>, scale: Float, playhead: Double, own: Boolean = false): List<Double> {
                     val view = currentView
                     val drawn = currentLines.at(scale.toDouble(), apart).filterKeys { own || it !in moving }.values.flatten().map { it.time }
-                    return snapPoints(view, playhead, moving, drawn + view.markers.map { it.time })
+                    val hits = currentStruck.at(scale.toDouble(), apart).filterKeys { own || it !in moving }.values.flatten().map { it.second.time }
+                    return snapPoints(view, playhead, moving, drawn + hits + view.markers.map { it.time })
                 }
 
                 awaitEachGesture {
@@ -617,6 +626,7 @@ fun Timeline(
         val moving = drag
         val together = group
         val drawn = lines.at(scale.toDouble(), LEAST_GAP.toPx().toDouble())
+        val hits = struck.at(scale.toDouble(), LEAST_GAP.toPx().toDouble())
 
         clipRect(top = RULER.toPx()) {
             // Lanes, then their clips.
@@ -639,6 +649,7 @@ fun Timeline(
                         alpha = if (beingMoved || !track.visible || (track.muted && clip.kind == ClipKind.Audio)) 0.3f else 1f,
                     )
                     if (!beingMoved) drawn[clip.id]?.let { drawBeats(it, row, ::x) }
+                    if (!beingMoved) hits[clip.id]?.let { drawDrums(it, row, ::x) }
                     if (!beingMoved && clip.tracks.isNotEmpty()) {
                         drawKeys(clip, Rect(x(clip.start), row.top, x(clip.end), row.bottom), now, if (clip.id == selected) 1f else 0.55f)
                     }
@@ -735,6 +746,24 @@ private class BeatLines(view: ProjectView, heard: Map<String, List<Beat>>) {
     fun at(scale: Double, apart: Double): Map<String, List<Beat>> {
         if (scale != this.scale) {
             shown = placed.mapValues { (_, beats) -> thinned(beats, scale, apart) }
+            this.scale = scale
+        }
+        return shown
+    }
+}
+
+/** The kicks and snares drawn on each song, by the clip's id: worked out once for a project and a zoom. */
+private class DrumLines(view: ProjectView, heard: Map<String, Drums>) {
+    private val placed: Map<String, List<Pair<SoundPart, List<DrumHit>>>> = view.clips.mapNotNull { clip ->
+        val drums = heard[clip.mediaId] ?: return@mapNotNull null
+        clip.id to listOf(SoundPart.Kick, SoundPart.Snare).map { it to React.placed(clip, drums.hits(it)) }
+    }.toMap()
+    private var scale = 0.0
+    private var shown: Map<String, List<Pair<SoundPart, DrumHit>>> = emptyMap()
+
+    fun at(scale: Double, apart: Double): Map<String, List<Pair<SoundPart, DrumHit>>> {
+        if (scale != this.scale) {
+            shown = placed.mapValues { (_, parts) -> parts.flatMap { (part, hits) -> React.roomy(hits, scale, apart).map { part to it } } }
             this.scale = scale
         }
         return shown
@@ -946,6 +975,16 @@ private fun DrawScope.drawBeats(beats: List<Beat>, row: LaneRow, x: (Double) -> 
             if (beat.bar) ConcatColors.accentHover else Color.White.copy(alpha = 0.85f),
             Offset(at, floor - tall), Offset(at, floor), strokeWidth = (if (beat.bar) 2f else 1.5f).dp.toPx(), cap = StrokeCap.Round,
         )
+    }
+}
+
+/** A song's drums hanging from its top edge, each in its colour and as long as it is hard. */
+private fun DrawScope.drawDrums(hits: List<Pair<SoundPart, DrumHit>>, row: LaneRow, x: (Double) -> Float) {
+    val top = row.top + 2.dp.toPx()
+    for ((part, hit) in hits) {
+        val at = x(hit.time)
+        if (at < 0f || at > size.width) continue
+        drawLine(partColour(part), Offset(at, top), Offset(at, top + (4 + 9 * hit.force.toFloat()).dp.toPx()), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
     }
 }
 
