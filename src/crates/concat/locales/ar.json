@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "الخروج من ملء الشاشة",
   "phoneEditor.move": "نقل",
   "phoneEditor.moveInsideToFreeze": "حرّك رأس التشغيل إلى داخل المقطع لتجميده.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "تراكب",
   "phoneEditor.reverseNotStarted": "لم يبدأ العكس.",
   "phoneEditor.reverseRunning": "هناك عملية عكس قيد التشغيل بالفعل.",

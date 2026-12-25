@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "退出全屏",
   "phoneEditor.move": "移动",
   "phoneEditor.moveInsideToFreeze": "将播放头移到片段内部即可定格。",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "叠加",
   "phoneEditor.reverseNotStarted": "倒放未能开始。",
   "phoneEditor.reverseRunning": "已有倒放正在进行。",

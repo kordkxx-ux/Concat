@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "Leave full screen",
   "phoneEditor.move": "Move",
   "phoneEditor.moveInsideToFreeze": "Move the playhead inside the clip to freeze it.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Overlay",
   "phoneEditor.reverseNotStarted": "The reverse did not start.",
   "phoneEditor.reverseRunning": "A reverse is already running.",

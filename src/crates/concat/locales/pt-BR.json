@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "Sair da tela cheia",
   "phoneEditor.move": "Mover",
   "phoneEditor.moveInsideToFreeze": "Mova o cursor para dentro do clipe para congelá-lo.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Sobreposição",
   "phoneEditor.reverseNotStarted": "A reversão não iniciou.",
   "phoneEditor.reverseRunning": "Uma reversão já está em andamento.",

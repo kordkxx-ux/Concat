@@ -273,7 +273,8 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
             for (clip in pictures.take(if (ask.optBoolean("second_wave")) 4 else 3)) heads(clip)
         }
         val report = editor.bridge(JSONArray().put(JSONObject(ask.toString()).put("do", "mixtape")), insteadOfLast = again)
-        made = null
+        // Refused, the last one is still there to be replaced.
+        made = editor.ui.value.view.takeIf { again }
         errorsOf(report).firstOrNull()?.let { throw IOException(it) }
         made = editor.ui.value.view
         val shots = editor.ui.value.view?.clips.orEmpty().count { it.isPicture() }
@@ -294,7 +295,8 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
         // It goes first, since which ways back are needed is told by the
         // clips as they were before it.
         val now = editor.ui.value.view
-        val again = now != null && (now === kicked || now === made)
+        val football = now != null && now === kicked
+        val again = football || now != null && now === made
         if (again) editor.takeBack()
         kicked = null
         made = null
@@ -315,7 +317,11 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
             ).joinToString(" ")
         } finally {
             // Stopped or refused: the edit that was there comes back.
-            if (again && !laid) editor.redo()
+            if (again && !laid) withContext(NonCancellable) {
+                runCatching { editor.putBack() }
+                // And the next one takes its place, as this one would have.
+                if (football) kicked = editor.ui.value.view else made = editor.ui.value.view
+            }
         }
     }
 }

@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "فل اسکرین سے نکلیں",
   "phoneEditor.move": "منتقل کریں",
   "phoneEditor.moveInsideToFreeze": "فریز کرنے کے لیے پلے ہیڈ کو کلپ کے اندر لے جائیں۔",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "اوورلے",
   "phoneEditor.reverseNotStarted": "ریورس شروع نہیں ہوا۔",
   "phoneEditor.reverseRunning": "ایک ریورس پہلے ہی چل رہا ہے۔",

@@ -48,7 +48,11 @@ class ConcatApi(val engine: EngineBridge) {
         reply.opt("result") ?: JSONObject()
     }
 
-    private suspend fun view(request: JSONObject) = ProjectView.from(request(request) as JSONObject)
+    /** The project a reply carries, read off the main thread: a long edit is a lot of it. */
+    private suspend fun view(request: JSONObject): ProjectView {
+        val reply = request(request) as JSONObject
+        return withContext(Dispatchers.Default) { ProjectView.from(reply) }
+    }
 
     suspend fun listProjects(): List<ProjectInfo> =
         (request(method("project.list")) as? JSONArray)?.objects()?.map(ProjectInfo::from) ?: emptyList()

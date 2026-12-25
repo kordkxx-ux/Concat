@@ -71,10 +71,12 @@ import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -290,9 +292,15 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
             // Nothing done since the last one: this one takes its place,
             // rather than cutting its pieces up again.
             val before = last
-            if (before != null && editor.ui.value.view === before) api.undo(path)
-            last = null
-            val made = api.beatsLay(path, clip.id, song.beats, plan)
+            val again = before != null && editor.ui.value.view === before
+            if (again) api.undo(path)
+            val made = try {
+                api.beatsLay(path, clip.id, song.beats, plan)
+            } catch (error: Exception) {
+                // Nothing took the last one's place: it stays.
+                if (again) withContext(NonCancellable) { api.redo(path) }
+                throw error
+            }
             last = made
             made
         }

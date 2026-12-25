@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "फ़ुल स्क्रीन से निकलें",
   "phoneEditor.move": "हिलाएं",
   "phoneEditor.moveInsideToFreeze": "फ़्रीज़ करने के लिए प्लेहेड को क्लिप के अंदर ले जाएं।",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "ओवरले",
   "phoneEditor.reverseNotStarted": "उल्टा करना शुरू नहीं हुआ।",
   "phoneEditor.reverseRunning": "उल्टा करना पहले से चल रहा है।",

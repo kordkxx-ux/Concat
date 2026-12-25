@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "Tam ekrandan çıx",
   "phoneEditor.move": "Köçür",
   "phoneEditor.moveInsideToFreeze": "Dondurmaq üçün oxutma başlığını klipin içinə gətir.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Üstlük",
   "phoneEditor.reverseNotStarted": "Tərsinə çevirmə başlamadı.",
   "phoneEditor.reverseRunning": "Tərsinə çevirmə artıq işləyir.",

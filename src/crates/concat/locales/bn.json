@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "ফুল স্ক্রিন থেকে বের হন",
   "phoneEditor.move": "সরান",
   "phoneEditor.moveInsideToFreeze": "ফ্রিজ করতে প্লেহেড ক্লিপের ভেতরে নিন।",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "ওভারলে",
   "phoneEditor.reverseNotStarted": "রিভার্স শুরু হয়নি।",
   "phoneEditor.reverseRunning": "একটি রিভার্স আগেই চলছে।",

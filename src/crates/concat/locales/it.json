@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "Esci dallo schermo intero",
   "phoneEditor.move": "Sposta",
   "phoneEditor.moveInsideToFreeze": "Sposta la testina dentro la clip per bloccarla.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Overlay",
   "phoneEditor.reverseNotStarted": "L'inversione non è partita.",
   "phoneEditor.reverseRunning": "Un'inversione è già in corso.",

@@ -748,6 +748,7 @@
   "phoneEditor.leaveFullScreen": "خروج از تمام‌صفحه",
   "phoneEditor.move": "جابه‌جایی",
   "phoneEditor.moveInsideToFreeze": "برای ثابت کردن، نشانگر پخش را داخل کلیپ ببر.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "رویه",
   "phoneEditor.reverseNotStarted": "معکوس‌سازی شروع نشد.",
   "phoneEditor.reverseRunning": "یک معکوس‌سازی از قبل در حال اجراست.",
