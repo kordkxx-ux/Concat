@@ -231,17 +231,11 @@ impl Preview {
     /// Takes the ANativeWindow of the preview's Surface (from
     /// `ConcatNative.windowFromSurface`, whose reference this now owns) and
     /// draws on it: `mode` "vulkan" (falling back to OpenGL ES), "gl" or
-    /// "cpu". Which renderer took it.
-    pub fn attach_surface(
-        &self,
-        window: u64,
-        width: u32,
-        height: u32,
-        mode: String,
-    ) -> Result<String, MobileError> {
-        let described = self.renderer.attach(window, width, height, &mode)?;
+    /// "cpu". Returns at once: the render thread takes it after the frame it
+    /// is on, and the log says which renderer took it.
+    pub fn attach_surface(&self, window: u64, width: u32, height: u32, mode: String) {
+        self.renderer.attach_soon(window, width, height, &mode);
         self.renderer.seek(self.playback.position_now());
-        Ok(described)
     }
 
     /// Lets the Surface go; returns once nothing draws on it, as

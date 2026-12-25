@@ -871,7 +871,7 @@ private fun markerAt(view: ProjectView, at: Offset, x: (Double) -> Float, densit
 private val CUT_BUTTON = 22.dp
 private val PLUS = 40.dp
 
-private fun ruleStyle() = TextStyle(color = ConcatColors.fgDim, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum")
+private fun ruleStyle() = TextStyle(color = ConcatColors.fgDim, fontSize = 11.sp, fontFamily = Inter, fontFeatureSettings = "tnum")
 
 /** Time along the top: a labelled tick every so often and dots between. */
 private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale: Float, centre: Float) {
@@ -1092,7 +1092,7 @@ private fun DrawScope.drawClip(
         if (room > 12.dp.toPx()) {
             val laid = measurer.measure(
                 clip.name.ifBlank { clip.kind.name },
-                TextStyle(color = Color.White.copy(alpha = if (sound) 0.85f * alpha else alpha), fontSize = if (sound) 9.sp else 11.sp, fontFamily = Inter),
+                TextStyle(color = Color.White.copy(alpha = if (sound) 0.85f * alpha else alpha), fontSize = if (sound) 10.sp else 12.sp, fontFamily = Inter),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 constraints = Constraints(maxWidth = room),
@@ -1119,7 +1119,7 @@ private fun DrawScope.drawClip(
 
 /** A small dark pill with white text; its width. */
 private fun DrawScope.drawBadge(measurer: TextMeasurer, text: String, at: Offset, background: Color = Color.Black.copy(alpha = 0.6f)): Float {
-    val laid = measurer.measure(text, TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
+    val laid = measurer.measure(text, TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
     val pad = 4.dp.toPx()
     val w = laid.size.width + pad * 2
     drawRoundRect(background, at, Size(w, laid.size.height + 2.dp.toPx()), CornerRadius(7.dp.toPx()))
@@ -1208,7 +1208,7 @@ private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Fl
 
     // The duration badge, at the bottom left inside the clip (on screen).
     if (right - left > 34.dp.toPx()) {
-        val laid = measurer.measure(secondsLabel(clip.duration), TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
+        val laid = measurer.measure(secondsLabel(clip.duration), TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
         val pad = 4.dp.toPx()
         val bx = max(left + 9.dp.toPx(), 4.dp.toPx()).coerceAtMost(right - laid.size.width - pad * 2 - 4.dp.toPx())
         val by = row.bottom - laid.size.height - 7.dp.toPx()
@@ -1263,7 +1263,7 @@ private fun DrawScope.drawMainExtras(
             drawRect(Color.Black.copy(alpha = 0.72f), Offset(rect.left, rect.bottom - 16.dp.toPx()), Size(rect.width, 16.dp.toPx()))
         }
         drawRoundRect(ConcatColors.lineStrong, rect.topLeft, rect.size, CornerRadius(12.dp.toPx()), style = Stroke(1.dp.toPx()))
-        val laid = measurer.measure(words.cover, TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter))
+        val laid = measurer.measure(words.cover, TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = Inter))
         drawText(laid, topLeft = Offset(rect.center.x - laid.size.width / 2f, rect.bottom - 8.dp.toPx() - laid.size.height / 2f))
 
         // The main track's own sound: on or off.

@@ -522,8 +522,91 @@ impl Api {
     /// Runs one request. The response is what the request is worth; a job
     /// it begins reports through the sink from then on.
     pub fn dispatch(&mut self, request: Request) -> Response {
+        match self.begin(request) {
+            Begun::Ended(response) => response,
+            Begun::Rest(rest) => rest(),
+        }
+    }
+
+    /// [`Api::dispatch`] for an embedder that shares one API between
+    /// threads behind a lock. A request that only reads a file or draws a
+    /// frame can take seconds; it comes back as [`Begun::Rest`], to be done
+    /// with the API already let go, so an edit never waits behind the
+    /// timeline's pictures. Every other request is done here.
+    pub fn begin(&mut self, request: Request) -> Begun {
         self.jobs.reap(&self.book);
-        self.run(request).into()
+        if !stands_apart(&request) {
+            return Begun::Ended(self.run(request).into());
+        }
+        match self.apart(request) {
+            Ok(work) => Begun::Rest(Box::new(move || work().into())),
+            Err(error) => Begun::Ended(Response::Error(error)),
+        }
+    }
+
+    /// What is left of a request that [`stands_apart`] once the API has said
+    /// what it knows: work that owns all it needs.
+    fn apart(&self, request: Request) -> Result<Work, ApiError> {
+        Ok(match request {
+            Request::MediaProbe { path } => {
+                Box::new(move || Ok(Reply::Media(media::probe(&path).map_err(ApiError::failed)?)))
+            }
+            Request::MediaFilmstrip {
+                file,
+                from,
+                to,
+                count,
+                height,
+            } => Box::new(move || Ok(Reply::Picture(filmstrip(&file, from, to, count, height)?))),
+            Request::MediaPeaks {
+                path,
+                file,
+                stream,
+                per_second,
+            } => {
+                let project = match path.as_deref() {
+                    Some(path) => Some(self.session(path)?.path().to_owned()),
+                    None => None,
+                };
+                Box::new(move || {
+                    Ok(Reply::Peaks(peaks(
+                        &file,
+                        stream,
+                        project.as_deref(),
+                        per_second,
+                    )?))
+                })
+            }
+            Request::PreviewFrame {
+                path,
+                time,
+                output,
+                width,
+                height,
+            } => {
+                let size = width.zip(height);
+                match output {
+                    Some(output) => {
+                        let work = self.frame_work(&path, time, output, size)?;
+                        Box::new(move || Ok(Reply::Written(work()?)))
+                    }
+                    None => {
+                        let shot = self.shot(&path, time, size)?;
+                        Box::new(move || Ok(Reply::Picture(shot.picture()?)))
+                    }
+                }
+            }
+            Request::ProjectCover {
+                path,
+                output,
+                width,
+                height,
+            } => {
+                let work = self.cover_work(&path, output, width.zip(height))?;
+                Box::new(move || Ok(Reply::Written(work()?)))
+            }
+            _ => return Err(ApiError::failed("this request is not one to do apart")),
+        })
     }
 
     fn run(&mut self, request: Request) -> Result<Reply, ApiError> {
@@ -572,9 +655,6 @@ impl Api {
                 session.redo();
                 view(view_of(session, None))
             }
-            Request::MediaProbe { path } => {
-                Ok(Reply::Media(media::probe(&path).map_err(ApiError::failed)?))
-            }
             Request::MediaImport { path, file } => view(self.import(&path, &file)?),
             Request::CatalogueList { kind } => Ok(Reply::Packages(catalogue(kind.as_deref())?)),
             Request::TemplateList => Ok(Reply::Templates(templates::list(&self.dirs.config))),
@@ -595,16 +675,6 @@ impl Api {
             }
             Request::ProjectCheck { path } => Ok(Reply::Suggestions(self.check(&path)?)),
             Request::ClipsBounds { path } => Ok(Reply::Bounds(self.bounds(&path)?)),
-            Request::ProjectCover {
-                path,
-                output,
-                width,
-                height,
-            } => Ok(Reply::Written(self.cover(
-                &path,
-                &output,
-                width.zip(height),
-            )?)),
             Request::TemplateInstantiate {
                 template,
                 location,
@@ -846,30 +916,6 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::ModelsList => Ok(Reply::Models(self.models()?)),
-            Request::MediaFilmstrip {
-                file,
-                from,
-                to,
-                count,
-                height,
-            } => Ok(Reply::Picture(filmstrip(&file, from, to, count, height)?)),
-            Request::MediaPeaks {
-                path,
-                file,
-                stream,
-                per_second,
-            } => {
-                let project = match path.as_deref() {
-                    Some(path) => Some(self.session(path)?.path().to_owned()),
-                    None => None,
-                };
-                Ok(Reply::Peaks(peaks(
-                    &file,
-                    stream,
-                    project.as_deref(),
-                    per_second,
-                )?))
-            }
             Request::ModelsDownload { kind, id } => {
                 Ok(Reply::Started(self.download_model(&kind, id)?))
             }
@@ -920,19 +966,11 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::ExportStatus { job } => Ok(Reply::Job(self.job_status(&job)?)),
-            Request::PreviewFrame {
-                path,
-                time,
-                output,
-                width,
-                height,
-            } => {
-                let size = width.zip(height);
-                match output {
-                    Some(output) => Ok(Reply::Written(self.frame(&path, time, &output, size)?)),
-                    None => Ok(Reply::Picture(self.picture(&path, time, size)?)),
-                }
-            }
+            request @ (Request::MediaProbe { .. }
+            | Request::MediaFilmstrip { .. }
+            | Request::MediaPeaks { .. }
+            | Request::PreviewFrame { .. }
+            | Request::ProjectCover { .. }) => self.apart(request)?(),
         }
     }
 
@@ -1400,13 +1438,21 @@ impl Api {
         output: &str,
         size: Option<(u32, u32)>,
     ) -> Result<Written, ApiError> {
-        self.writable(output)?;
-        let (width, height, pixels) = self.pixels(path, time, size)?;
-        write_png(Path::new(output), width, height, &pixels)?;
-        Ok(Written {
-            path: output.to_owned(),
-            width,
-            height,
+        self.frame_work(path, time, output.to_owned(), size)?()
+    }
+
+    fn frame_work(
+        &self,
+        path: &str,
+        time: f64,
+        output: String,
+        size: Option<(u32, u32)>,
+    ) -> Result<impl FnOnce() -> Result<Written, ApiError> + Send + 'static, ApiError> {
+        self.writable(&output)?;
+        let shot = self.shot(path, time, size)?;
+        Ok(move || {
+            let pixels = shot.pixels()?;
+            written(output, shot.spec.width, shot.spec.height, &pixels)
         })
     }
 
@@ -1417,40 +1463,48 @@ impl Api {
         output: &str,
         size: Option<(u32, u32)>,
     ) -> Result<Written, ApiError> {
-        self.writable(output)?;
+        self.cover_work(path, output.to_owned(), size)?()
+    }
+
+    fn cover_work(
+        &self,
+        path: &str,
+        output: String,
+        size: Option<(u32, u32)>,
+    ) -> Result<impl FnOnce() -> Result<Written, ApiError> + Send + 'static, ApiError> {
+        /// What the cover is made of.
+        enum Of {
+            Picture(String),
+            Frame(Shot),
+        }
+        self.writable(&output)?;
         let session = self.session(path)?;
         let frame = session.frame();
         let (width, height) = size.unwrap_or((frame.width.get(), frame.height.get()));
         let (width, height) = checked_size(width, height)?;
         let document = session.document();
         let length = document.showing_end().display_seconds();
-        let pixels = match document.cover.clone() {
-            Some(dm::Cover::Picture { media }) => {
-                let file = document
+        let of = match document.cover.clone() {
+            Some(dm::Cover::Picture { media }) => Of::Picture(
+                document
                     .media
                     .get(media)
                     .map(|media| media.path.clone())
-                    .ok_or_else(|| ApiError::failed("the cover's picture is not in the bin"))?;
-                picture_cover(&file, width, height)?
-            }
-            Some(dm::Cover::Frame { into }) => {
-                self.pixels(
-                    path,
-                    into.display_seconds().min(length),
-                    Some((width, height)),
-                )?
-                .2
-            }
-            _ => {
-                self.pixels(path, early_frame(length), Some((width, height)))?
-                    .2
-            }
+                    .ok_or_else(|| ApiError::failed("the cover's picture is not in the bin"))?,
+            ),
+            Some(dm::Cover::Frame { into }) => Of::Frame(self.shot(
+                path,
+                into.display_seconds().min(length),
+                Some((width, height)),
+            )?),
+            _ => Of::Frame(self.shot(path, early_frame(length), Some((width, height)))?),
         };
-        write_png(Path::new(output), width, height, &pixels)?;
-        Ok(Written {
-            path: output.to_owned(),
-            width,
-            height,
+        Ok(move || {
+            let pixels = match of {
+                Of::Picture(file) => picture_cover(&file, width, height)?,
+                Of::Frame(shot) => shot.pixels()?,
+            };
+            written(output, width, height, &pixels)
         })
     }
 
@@ -1461,24 +1515,23 @@ impl Api {
         time: f64,
         size: Option<(u32, u32)>,
     ) -> Result<Picture, ApiError> {
-        let (width, height, pixels) = self.pixels(path, time, size)?;
-        let mut png = Vec::new();
-        encode_png(&mut png, width, height, &pixels)
-            .map_err(|error| ApiError::failed(format!("could not encode the frame: {error}")))?;
-        Ok(Picture {
-            width,
-            height,
-            png: base64::engine::general_purpose::STANDARD.encode(png),
-        })
+        self.shot(path, time, size)?.picture()
     }
 
     /// The composited RGBA frame at `time`.
+    #[cfg(test)]
     fn pixels(
-        &mut self,
+        &self,
         path: &str,
         time: f64,
         size: Option<(u32, u32)>,
     ) -> Result<(u32, u32, Vec<u8>), ApiError> {
+        let shot = self.shot(path, time, size)?;
+        Ok((shot.spec.width, shot.spec.height, shot.pixels()?))
+    }
+
+    /// The frame at `time` as the edit is now, to be drawn whenever.
+    fn shot(&self, path: &str, time: f64, size: Option<(u32, u32)>) -> Result<Shot, ApiError> {
         let session = self.session(path)?;
         let settings = session.frame();
         let (width, height) = size.unwrap_or((settings.width.get(), settings.height.get()));
@@ -1487,29 +1540,26 @@ impl Api {
         // Painted at the timeline's size in memory, whatever size this
         // frame is: the compositor scales them as it scales any picture.
         clips.extend(self.title_pictures(path)?);
-        let pixels = self
-            .monitor
-            .frame(
-                Arc::new(clips),
-                &settings,
-                FrameSpec {
-                    time,
-                    width,
-                    height,
-                    moving: false,
-                    proxy: false,
-                    color_space: concat_export::ColorSpace::of(&settings.color),
-                    canvas: [
-                        settings.canvas.r,
-                        settings.canvas.g,
-                        settings.canvas.b,
-                        settings.canvas.a,
-                    ],
-                    nearest: false,
-                },
-            )
-            .map_err(ApiError::failed)?;
-        Ok((width, height, pixels))
+        Ok(Shot {
+            monitor: self.monitor.clone(),
+            clips: Arc::new(clips),
+            spec: FrameSpec {
+                time,
+                width,
+                height,
+                moving: false,
+                proxy: false,
+                color_space: concat_export::ColorSpace::of(&settings.color),
+                canvas: [
+                    settings.canvas.r,
+                    settings.canvas.g,
+                    settings.canvas.b,
+                    settings.canvas.a,
+                ],
+                nearest: false,
+            },
+            settings,
+        })
     }
 
     fn session(&self, path: &str) -> Result<&Session, ApiError> {
@@ -2311,6 +2361,74 @@ impl Api {
             .get_mut(&key_of(path))
             .ok_or_else(|| not_open(path))
     }
+}
+
+/// What [`Api::begin`] came to.
+// One is made per request and taken apart at once: a box around the answer
+// would only be one more allocation.
+#[allow(clippy::large_enum_variant)]
+pub enum Begun {
+    /// Done: its answer.
+    Ended(Response),
+    /// The rest of it, which needs the API no more.
+    Rest(Box<dyn FnOnce() -> Response + Send>),
+}
+
+/// The part of a request that is done without the API.
+type Work = Box<dyn FnOnce() -> Result<Reply, ApiError> + Send>;
+
+/// Whether a request changes nothing of the API's and takes its time over a
+/// file or a drawing: the ones [`Api::apart`] knows.
+fn stands_apart(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::MediaProbe { .. }
+            | Request::MediaFilmstrip { .. }
+            | Request::MediaPeaks { .. }
+            | Request::PreviewFrame { .. }
+            | Request::ProjectCover { .. }
+    )
+}
+
+/// One frame of an edit as it was when asked for, not drawn yet.
+struct Shot {
+    monitor: Monitor,
+    clips: Arc<Vec<ExportClip>>,
+    settings: dm::Frame,
+    spec: FrameSpec,
+}
+
+impl Shot {
+    /// The composited RGBA frame.
+    fn pixels(&self) -> Result<Vec<u8>, ApiError> {
+        self.monitor
+            .frame(Arc::clone(&self.clips), &self.settings, self.spec)
+            .map_err(ApiError::failed)
+    }
+
+    /// The frame as a PNG, inline.
+    fn picture(&self) -> Result<Picture, ApiError> {
+        let (width, height) = (self.spec.width, self.spec.height);
+        let pixels = self.pixels()?;
+        let mut png = Vec::new();
+        encode_png(&mut png, width, height, &pixels)
+            .map_err(|error| ApiError::failed(format!("could not encode the frame: {error}")))?;
+        Ok(Picture {
+            width,
+            height,
+            png: base64::engine::general_purpose::STANDARD.encode(png),
+        })
+    }
+}
+
+/// `pixels` written to `output` as a PNG.
+fn written(output: String, width: u32, height: u32, pixels: &[u8]) -> Result<Written, ApiError> {
+    write_png(Path::new(&output), width, height, pixels)?;
+    Ok(Written {
+        path: output,
+        width,
+        height,
+    })
 }
 
 /// [`Request::MediaFilmstrip`].
@@ -4448,6 +4566,72 @@ mod tests {
             assert_eq!(frames[4], frames[5], "{name}: and has settled");
             ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         }
+    }
+
+    /// The phone shares one API between its threads: a request that reads a
+    /// file or draws lets it go first, and an edit made meanwhile goes in.
+    #[test]
+    fn an_edit_goes_in_while_a_picture_is_still_to_be_drawn() {
+        let (mut api, scratch, _) = api();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: scratch.path().to_string_lossy().into_owned(),
+            name: "Apart".to_owned(),
+            video: None,
+        }));
+        let path = scratch.path().join("Apart").to_string_lossy().into_owned();
+        let missing = scratch
+            .path()
+            .join("none.mp4")
+            .to_string_lossy()
+            .into_owned();
+        let output = scratch.path().join("cover.png");
+        let cover = api.begin(Request::ProjectCover {
+            path: path.clone(),
+            output: output.to_string_lossy().into_owned(),
+            width: Some(32),
+            height: Some(18),
+        });
+        let strip = api.begin(Request::MediaFilmstrip {
+            file: missing.clone(),
+            from: None,
+            to: None,
+            count: 4,
+            height: 32,
+        });
+        let peaks = api.begin(Request::MediaPeaks {
+            path: Some(path.clone()),
+            file: missing,
+            stream: None,
+            per_second: None,
+        });
+        // The edit, and the project closed, with all three still to do.
+        assert!(matches!(
+            api.begin(Request::EditUndo { path: path.clone() }),
+            Begun::Ended(Response::Result(_))
+        ));
+        api.close(&path, true).expect("closes");
+        for rest in [strip, peaks] {
+            let Begun::Rest(rest) = rest else {
+                panic!("a file is read with the API let go");
+            };
+            err(rest());
+        }
+        let Begun::Rest(cover) = cover else {
+            panic!("a cover is drawn with the API let go");
+        };
+        ok(cover());
+        assert!(output.is_file());
+        // What it needs of a project is asked at once.
+        assert!(matches!(
+            api.begin(Request::PreviewFrame {
+                path,
+                time: 0.0,
+                output: None,
+                width: None,
+                height: None,
+            }),
+            Begun::Ended(Response::Error(_))
+        ));
     }
 
     #[test]

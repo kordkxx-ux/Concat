@@ -411,7 +411,7 @@ fun BeatsPanel(beats: BeatsViewModel, editor: EditorViewModel, preferClip: Strin
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for ((value, name) in PACES) ChoiceChip(stringResource(name), selected = style.pace == value, onClick = { beats.changeStyle { it.copy(pace = value) } })
         }
-        ValueSlider("Velocity", style.velocity.toFloat(), 0f..100f, { "%.0f%%".format(it) }, onChange = { value -> beats.changeStyle { it.copy(velocity = value.toDouble()) } })
+        ValueSlider(stringResource(R.string.phoneBeats_velocity), style.velocity.toFloat(), 0f..100f, { "%.0f%%".format(it) }, onChange = { value -> beats.changeStyle { it.copy(velocity = value.toDouble()) } })
         ValueSlider(stringResource(R.string.phoneHits_strength), ui.strength, 0f..150f, { "%.0f%%".format(it) }, onChange = beats::setStrength)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ChoiceChip(stringResource(R.string.phoneBeats_smart), selected = ui.smart, onClick = { beats.setSmart(!ui.smart) })
