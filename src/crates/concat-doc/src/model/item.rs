@@ -245,6 +245,11 @@ pub enum Content {
     /// picture into the incoming one; over one shot, the package played
     /// over that shot. The effect is its package and its knobs.
     Transition(Effect),
+    /// A camera: what is on the lanes beneath it is seen through it for as
+    /// long as it runs. Its picture's offsets are where it looks, its
+    /// scale its zoom, its rotation its turn. It has no picture of its
+    /// own.
+    Camera,
     /// A kind of item this build does not know: its name, and the text of
     /// everything in it this build could not place.
     Unknown {
@@ -344,6 +349,10 @@ pub struct Picture {
     pub anchor_x: f64,
     /// The same down, as a share of its fitted height.
     pub anchor_y: f64,
+    /// How far behind the plane a camera's numbers are of it is, for the
+    /// cameras over it: at 0 it moves as the camera says, at 1 half as
+    /// much, and below 0 more. Nothing while no camera is over it.
+    pub depth: f64,
     /// How strongly it covers what is beneath, 0 to 1.
     pub opacity: Animated<f64>,
     /// Mirrored left to right.
@@ -376,6 +385,7 @@ impl Default for Picture {
             stretch_y: Animated::fixed(1.0),
             anchor_x: 0.0,
             anchor_y: 0.0,
+            depth: 0.0,
             opacity: Animated::fixed(1.0),
             flip_h: false,
             flip_v: false,
@@ -628,6 +638,23 @@ pub struct Link {
     pub to: ItemId,
     /// How.
     pub kind: LinkKind,
+    /// For a child, where its parent stood when the two were tied: the
+    /// child moves as the parent moves from there.
+    pub rest: Option<Rest>,
+}
+
+/// Where a parent stood when something was tied to it, with whatever it
+/// was itself tied to counted in.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Rest {
+    /// Its picture's centre, across from the frame's, in frame widths.
+    pub x: f64,
+    /// Down from it, in frame heights.
+    pub y: f64,
+    /// Its size over the fitted one; above zero.
+    pub scale: f64,
+    /// Its turn, in degrees clockwise.
+    pub rotation: f64,
 }
 
 /// Where a caption was heard: the clip, and the source ticks of the
@@ -651,6 +678,9 @@ pub enum LinkKind {
     /// that plays the whole of it. Several may be detached from one, as
     /// splitting a detached sound makes.
     SoundOf,
+    /// This item is moved by `to`: it goes where `to` goes, turns about it
+    /// and grows with it, from where the two were when they were tied.
+    ChildOf,
     /// A tie this build does not know.
     Unknown(Raw),
 }
@@ -700,7 +730,7 @@ impl Weigh for Item {
             Content::Title(title) => title.content.len() + title.runs.len() * 64,
             Content::Transition(effect) => effect_weight(effect),
             Content::Unknown { kind, raw } => kind.len() + raw.0.len(),
-            Content::Shape(_) | Content::Layer | Content::SoundLayer => 0,
+            Content::Shape(_) | Content::Layer | Content::SoundLayer | Content::Camera => 0,
         };
         let strokes = picture.cutout.as_ref().map_or(0, |cutout| {
             cutout

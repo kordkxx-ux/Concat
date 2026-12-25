@@ -11,6 +11,7 @@
 //! first and everything after it draws on top.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::animate::Animation;
 use crate::animate::RidingMask;
@@ -18,6 +19,7 @@ use crate::arena::{Arena, Id};
 use crate::mask::MaskStack;
 use crate::motion::{Motion, Pose};
 use crate::retime::SpeedCurve;
+use crate::rig::Rig;
 use crate::time::{FrameRate, Rational, TimeRange};
 
 /// Handle to a [`Track`].
@@ -104,6 +106,16 @@ pub struct Clip {
     /// extends at its cut; read at its own time, the stand-in replayed the
     /// clip's moves and keys squeezed into the transition.
     pub frozen: Option<Frozen>,
+    /// For a piece of a longer clip - one shown through the window of the
+    /// group it is in - the clip its moves are timed by: an exit at the
+    /// whole's end does not play at a cut before it. See [`Whole`].
+    pub whole: Option<Whole>,
+    /// What moves it from outside: the clips it is tied to and the cameras
+    /// over it. None for a clip on its own.
+    pub rig: Option<Arc<Rig>>,
+    /// The picture's fitted size in frames, across and down, which its rig
+    /// needs for a picture that turns about a point off its centre.
+    pub fitted: (f64, f64),
     /// How the clip's colour meets what is beneath it.
     pub blend: Blend,
     /// One frame, held: every instant of the clip maps to `source_start`,
@@ -339,6 +351,16 @@ pub struct Frozen {
     pub length: f64,
 }
 
+/// The clip a piece is cut from: the piece starts `lead` seconds into it,
+/// and it runs for `length`. See [`Clip::whole`].
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Whole {
+    /// How far into the whole the piece starts, in seconds.
+    pub lead: f64,
+    /// How long the whole runs.
+    pub length: f64,
+}
+
 impl Frozen {
     /// Where the moment falls in the clip, `0..=1`.
     pub fn fraction(self) -> f64 {
@@ -367,6 +389,9 @@ impl Clip {
             animation: None,
             motion: None,
             frozen: None,
+            whole: None,
+            rig: None,
+            fitted: (1.0, 1.0),
             blend: Blend::Normal,
             hold: false,
             repeat: None,
@@ -394,7 +419,7 @@ impl Clip {
             Some(animation) => animation.transform_at(self.transform, self.fraction_at(time)),
             None => self.transform,
         };
-        match self.pose_at(time) {
+        let placed = match self.pose_at(time) {
             Some(pose) => Transform {
                 scale: (keyed.scale * pose.scale).max(0.001),
                 offset_x: keyed.offset_x + pose.dx,
@@ -405,6 +430,10 @@ impl Clip {
                 ..keyed
             },
             None => keyed,
+        };
+        match &self.rig {
+            Some(rig) => rig.apply(placed, self.fitted, time),
+            None => placed,
         }
     }
 
@@ -413,7 +442,13 @@ impl Clip {
         let motion = self.motion.as_ref().filter(|motion| !motion.is_empty())?;
         Some(match self.frozen {
             Some(frozen) => motion.pose_at(frozen.local, frozen.length),
-            None => motion.pose_at((time - self.start).as_f64(), self.duration.as_f64()),
+            None => {
+                let local = (time - self.start).as_f64();
+                match self.whole {
+                    Some(whole) => motion.pose_at(whole.lead + local, whole.length),
+                    None => motion.pose_at(local, self.duration.as_f64()),
+                }
+            }
         })
     }
 

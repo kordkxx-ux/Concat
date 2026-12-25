@@ -33,7 +33,7 @@ use crate::model::{
     Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId, Enhanced,
     Entry, Font, Frame, Gradient, GraphFault, Heard, HeldId, Item, ItemId, Key, Lane, LaneId,
     LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape,
-    MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey,
+    MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey, Rest,
     Param, Picture, Raw, Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size,
     Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash,
     Subject, Take, TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
@@ -499,7 +499,7 @@ names!(BrushTool {
     Eraser = "eraser",
 });
 names!(VoiceKind { Vocals = "vocals", Speech = "speech" });
-names!(LinkKind { SoundOf = "sound_of" });
+names!(LinkKind { SoundOf = "sound_of", ChildOf = "child_of" });
 names!(MaskMode { Add = "add", Subtract = "subtract", Intersect = "intersect", None = "none" });
 names!(MaskShape {
     Linear = "linear",
@@ -870,6 +870,7 @@ impl Form for Content {
             Content::Shape(shape) => put_choice(out, "shape", |out| shape.put(out)),
             Content::Layer => out.string("layer"),
             Content::SoundLayer => out.string("sound_layer"),
+            Content::Camera => out.string("camera"),
             Content::Transition(effect) => put_choice(out, "transition", |out| effect.put(out)),
             Content::Unknown { kind, raw } if raw.as_str().is_empty() => out.string(kind),
             Content::Unknown { kind, raw } => put_choice(out, kind, |out| out.raw(raw.as_str())),
@@ -881,6 +882,7 @@ impl Form for Content {
             return match kind {
                 "layer" => Ok(Content::Layer),
                 "sound_layer" => Ok(Content::SoundLayer),
+                "camera" => Ok(Content::Camera),
                 kind if DATA.contains(&kind) => wrong("is a kind with no settings"),
                 kind => Ok(Content::Unknown {
                     kind: kind.to_owned(),
@@ -900,7 +902,7 @@ impl Form for Content {
             "title" => read(cx, |v, cx| Title::get(v, cx).map(Content::Title)),
             "shape" => read(cx, |v, cx| ShapeStyle::get(v, cx).map(Content::Shape)),
             "transition" => read(cx, |v, cx| Effect::get(v, cx).map(Content::Transition)),
-            "layer" | "sound_layer" => wrong("is a kind with no settings"),
+            "layer" | "sound_layer" | "camera" => wrong("is a kind with no settings"),
             kind => Ok(Content::Unknown {
                 kind: kind.to_owned(),
                 raw: cx.raw(value),
@@ -1102,7 +1104,13 @@ part!(VoiceMix {
     background
 });
 part!(CutIn { effect, len });
-part!(Link { to, kind });
+part!(Link { to, kind, rest = None });
+part!(Rest {
+    x,
+    y,
+    scale,
+    rotation
+});
 part!(Heard { clip, from, to });
 part!(Enhanced {
     copy,
@@ -1180,7 +1188,7 @@ part!(SoundStream {
 over!(Motion = Motion::default(); enter, exit, repeat);
 over!(Sound = Sound::default(); volume, fade_in, fade_out, muted, keep_pitch, voice);
 over!(Picture = Picture::default();
-    offset_x, offset_y, scale, rotation, stretch_x, stretch_y, anchor_x, anchor_y, opacity, flip_h, flip_v, blend,
+    offset_x, offset_y, scale, rotation, stretch_x, stretch_y, anchor_x, anchor_y, depth, opacity, flip_h, flip_v, blend,
     crop, cutout, stabilize, background, motion);
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,

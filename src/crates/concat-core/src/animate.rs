@@ -164,6 +164,15 @@ impl Track {
         whole.slice(0.0, 1.0)
     }
 
+    /// The keys given, sorted, with those outside the clip kept where they
+    /// are: for a ride read past the clip's ends, as a rig reads its
+    /// parent's.
+    pub fn unclipped(mut keys: Vec<Key>) -> Track {
+        keys.retain(|key| key.at.is_finite() && key.value.is_finite());
+        keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+        Track { keys }
+    }
+
     /// The keys, sorted.
     pub fn keys(&self) -> &[Key] {
         &self.keys

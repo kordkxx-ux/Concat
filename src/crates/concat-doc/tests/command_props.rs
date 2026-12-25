@@ -60,6 +60,10 @@ enum Op {
     Select(Index),
     RemoveTimeline(Index),
     CutOut(Index, Vec<(u8, u8)>),
+    Parent(Index, Option<Index>, u8),
+    Camera(u8, u8),
+    Group(Index, Index),
+    Ungroup(Index),
     Undo,
 }
 
@@ -91,6 +95,10 @@ fn op() -> impl Strategy<Value = Op> {
         1 => (i(), any::<Option<(u8, u8)>>(), any::<bool>()).prop_map(|(a, b, c)| Op::Excerpt(a, b, c)),
         1 => i().prop_map(Op::Select),
         1 => i().prop_map(Op::RemoveTimeline),
+        4 => (i(), prop::option::weighted(0.8, i()), 0..40u8).prop_map(|(a, b, c)| Op::Parent(a, b, c)),
+        1 => (0..40u8, 1..20u8).prop_map(|(a, b)| Op::Camera(a, b)),
+        3 => (i(), i()).prop_map(|(a, b)| Op::Group(a, b)),
+        2 => i().prop_map(Op::Ungroup),
         1 => Just(Op::Undo),
     ]
 }
@@ -296,6 +304,35 @@ fn command(m: &Model, op: &Op) -> Option<Command> {
         Op::RemoveTimeline(s) => Command::RemoveTimeline {
             sequence: pick(&sequences(m), s)?,
         },
+        Op::Parent(item, parent, at) => Command::SetClipParent {
+            items: vec![pick(&items(m), item)?],
+            parent: match parent {
+                Some(parent) => Some(pick(&items(m), parent)?),
+                None => None,
+            },
+            at: q(*at),
+        },
+        Op::Camera(at, n) => Command::AddCamera {
+            start: q(*at),
+            len: Some(qlen(*n)),
+            name: "Camera".into(),
+            lane: None,
+        },
+        Op::Group(a, b) => Command::GroupClips {
+            items: vec![pick(&items(m), a)?, pick(&items(m), b)?],
+            name: String::new(),
+        },
+        Op::Ungroup(item) => {
+            let groups: Vec<ItemId> = m
+                .items
+                .iter()
+                .filter(|(_, item)| item.nests().is_some())
+                .map(|(id, _)| id)
+                .collect();
+            Command::UngroupClips {
+                item: pick(&groups, item)?,
+            }
+        }
         Op::Undo => return None,
     })
 }
@@ -349,6 +386,15 @@ proptest! {
                                 if what == "content.time.drawn"
                         ));
                         prop_assert!(!timing, "{:?}: {}", command, error);
+                        // Nor does any command tie a knot or lose a sequence.
+                        let ours = matches!(
+                            command,
+                            Command::SetClipParent { .. }
+                                | Command::GroupClips { .. }
+                                | Command::UngroupClips { .. }
+                                | Command::AddCamera { .. }
+                        );
+                        prop_assert!(!ours, "{:?}: {}", command, error);
                     }
                 }
             }

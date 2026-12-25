@@ -78,6 +78,11 @@ pub fn consolidation(model: &Model, items: &[ItemId]) -> Result<Vec<ItemId>, Str
                     .is_some_and(|link| link.to == *id && link.kind == LinkKind::SoundOf)
             })
         });
+        let family = model.items.index().tied_to(*id).next().is_some()
+            || model.items.get(*id).is_some_and(|item| item.link.is_some());
+        if family && !detached {
+            return refuse("Untie the clips before merging them.");
+        }
         if detached {
             return refuse("Reattach detached audio before merging its video clips.");
         }

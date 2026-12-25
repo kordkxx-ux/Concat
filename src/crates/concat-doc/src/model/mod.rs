@@ -215,6 +215,7 @@
 mod check;
 mod index;
 mod order;
+pub mod rig;
 mod timing;
 
 pub mod animated;
@@ -240,7 +241,7 @@ pub use ids::{
 pub use index::{Derive, Indexed, ItemIndex, Items, LaneIndex, Lanes, SequenceIndex, Sequences};
 pub use item::{
     Blend, BrushTool, Content, Crop, CutIn, Cutout, CutoutMode, Enhanced, Heard, Item, Link,
-    LinkKind, Loop, MediaCut, Motion, Move, Nest, Picture, Sound, Stabilize, Stroke, Subject, Take,
+    LinkKind, Loop, MediaCut, Motion, Move, Nest, Picture, Rest, Sound, Stabilize, Stroke, Subject, Take,
     VoiceKind, VoiceMix,
 };
 pub use look::{

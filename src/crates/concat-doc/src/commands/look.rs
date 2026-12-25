@@ -276,6 +276,9 @@ impl Ed<'_> {
                 item.picture.anchor_x = x.clamp(-1.0, 1.0);
                 item.picture.anchor_y = y.clamp(-1.0, 1.0);
             }
+            if let Some(depth) = p.depth.filter(|depth| depth.is_finite()) {
+                item.picture.depth = depth.clamp(-0.9, 10.0);
+            }
             if let Some(crop) = p.crop {
                 item.picture.crop = crop;
             }

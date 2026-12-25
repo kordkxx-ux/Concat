@@ -116,7 +116,7 @@ fn source_length(m: &Model, item: &Item) -> Option<Option<TickLen>> {
             }
             Some(file.length)
         }
-        Content::Nest(_) => Some(None),
+        Content::Nest(nest) => Some(super::groups::extent(m, nest.sequence)),
         _ => None,
     }
 }
@@ -642,6 +642,9 @@ impl Ed<'_> {
         let Some((from, span)) = covered(&item) else {
             return Ok(());
         };
+        if item.nests().is_some() && curve.is_some() {
+            return super::refuse("A group plays at one speed.");
+        }
         let drawn = curve.map(kept).unwrap_or_default();
         let Some((knots, smooth)) = tidy(&drawn) else {
             // A constant pace at the mean, the length kept.

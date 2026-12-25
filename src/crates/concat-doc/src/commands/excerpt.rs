@@ -103,6 +103,7 @@ impl Ed<'_> {
             for id in there {
                 let item = self.item(id)?;
                 let mut piece = self.copy_of(&item)?;
+                self.own_group(&mut piece)?;
                 if !cut_to(&mut piece, from, to) {
                     continue;
                 }
@@ -143,6 +144,7 @@ impl Ed<'_> {
                 })?;
             }
         }
+        self.tie_copies(&copies)?;
         if reshaped {
             for now in copies.values() {
                 let item = self.item(*now)?;
