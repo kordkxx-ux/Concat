@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "Keluar dari layar penuh",
   "phoneEditor.move": "Pindah",
   "phoneEditor.moveInsideToFreeze": "Geser playhead ke dalam klip untuk membekukannya.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Overlay",
   "phoneEditor.reverseNotStarted": "Pembalikan tidak dapat dimulai.",
   "phoneEditor.reverseRunning": "Pembalikan sedang berjalan.",

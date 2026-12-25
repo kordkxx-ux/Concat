@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "Выйти из полноэкранного режима",
   "phoneEditor.move": "Переместить",
   "phoneEditor.moveInsideToFreeze": "Переместите курсор внутрь клипа, чтобы заморозить его.",
+  "phoneEditor.notSaved": "Проект не удалось сохранить: последние правки пока только в памяти. Проверьте, есть ли место на телефоне. Если нажать «Назад» ещё раз, проект закроется как есть.",
   "phoneEditor.overlay": "Наложение",
   "phoneEditor.reverseNotStarted": "Реверс не запустился.",
   "phoneEditor.reverseRunning": "Реверс уже выполняется.",

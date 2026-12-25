@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "전체 화면 종료",
   "phoneEditor.move": "이동",
   "phoneEditor.moveInsideToFreeze": "정지하려면 재생 헤드를 클립 안으로 옮기세요.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "오버레이",
   "phoneEditor.reverseNotStarted": "역재생을 시작하지 못했습니다.",
   "phoneEditor.reverseRunning": "역재생이 이미 진행 중입니다.",

@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "Wyjdź z pełnego ekranu",
   "phoneEditor.move": "Przenieś",
   "phoneEditor.moveInsideToFreeze": "Przesuń głowicę odtwarzania do wnętrza klipu, aby go zamrozić.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Nakładka",
   "phoneEditor.reverseNotStarted": "Odwracanie nie ruszyło.",
   "phoneEditor.reverseRunning": "Odwracanie już trwa.",

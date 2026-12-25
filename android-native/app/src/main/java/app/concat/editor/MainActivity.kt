@@ -36,6 +36,7 @@ import app.concat.editor.engine.Wakefulness
 import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.EngineFailedScreen
 import app.concat.editor.ui.editor.EditorScreen
+import app.concat.editor.ui.editor.OwnModels
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.settings.SettingsScreen
 import app.concat.editor.ui.settings.AppLanguage
@@ -144,10 +145,12 @@ class MainActivity : ComponentActivity() {
                 } else {
                     // Another opening is another screen: nothing of the last one's stays up.
                     key(session) {
-                        EditorScreen(path, session, onClosed = {
-                            open = null
-                            tool = null
-                        }, startTool = tool)
+                        OwnModels(session) {
+                            EditorScreen(path, session, onClosed = {
+                                open = null
+                                tool = null
+                            }, startTool = tool)
+                        }
                     }
                 }
                 Box(Modifier.fillMaxSize()) { CopyingCard(concat.storage, Modifier.align(Alignment.TopCenter)) }

@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "全画面を終了",
   "phoneEditor.move": "移動",
   "phoneEditor.moveInsideToFreeze": "フリーズするには、再生ヘッドをクリップの内側に動かしてください。",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "オーバーレイ",
   "phoneEditor.reverseNotStarted": "逆再生を開始できませんでした。",
   "phoneEditor.reverseRunning": "逆再生はすでに実行中です。",

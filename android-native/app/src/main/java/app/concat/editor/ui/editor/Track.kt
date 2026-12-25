@@ -221,8 +221,10 @@ class TrackViewModel(application: Application, private val path: String) : Andro
         do {
             again = false
             val one = last?.invoke() ?: return
-            val report = editor.bridge(JSONArray().put(one), insteadOfLast = held(editor))
-            made = null
+            val instead = held(editor)
+            val report = editor.bridge(JSONArray().put(one), insteadOfLast = instead)
+            // Refused, the last one is still there to be replaced.
+            made = editor.ui.value.view.takeIf { instead }
             firstError(report)?.let { throw IOException(it) }
             made = editor.ui.value.view
         } while (again)

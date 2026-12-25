@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "Salir de pantalla completa",
   "phoneEditor.move": "Mover",
   "phoneEditor.moveInsideToFreeze": "Mueve el cabezal dentro del clip para congelarlo.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Superposición",
   "phoneEditor.reverseNotStarted": "La inversión no se inició.",
   "phoneEditor.reverseRunning": "Ya hay una inversión en curso.",

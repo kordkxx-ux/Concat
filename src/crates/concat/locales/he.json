@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "יציאה ממסך מלא",
   "phoneEditor.move": "הזזה",
   "phoneEditor.moveInsideToFreeze": "הזז את ראש ההשמעה לתוך הקליפ כדי להקפיא אותו.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "שכבת-על",
   "phoneEditor.reverseNotStarted": "ההיפוך לא התחיל.",
   "phoneEditor.reverseRunning": "היפוך כבר רץ.",

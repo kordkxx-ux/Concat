@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "ออกจากเต็มจอ",
   "phoneEditor.move": "ย้าย",
   "phoneEditor.moveInsideToFreeze": "เลื่อนหัวอ่านเข้าไปในคลิปเพื่อหยุดเฟรม",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "โอเวอร์เลย์",
   "phoneEditor.reverseNotStarted": "เริ่มย้อนกลับไม่ได้",
   "phoneEditor.reverseRunning": "กำลังย้อนกลับอยู่แล้ว",

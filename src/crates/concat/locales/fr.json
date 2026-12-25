@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "Quitter le plein écran",
   "phoneEditor.move": "Déplacer",
   "phoneEditor.moveInsideToFreeze": "Placez la tête de lecture dans le clip pour le figer.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Incrustation",
   "phoneEditor.reverseNotStarted": "L'inversion n'a pas démarré.",
   "phoneEditor.reverseRunning": "Une inversion est déjà en cours.",

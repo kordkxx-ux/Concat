@@ -750,6 +750,7 @@
   "phoneEditor.leaveFullScreen": "Izađi iz cijelog zaslona",
   "phoneEditor.move": "Pomakni",
   "phoneEditor.moveInsideToFreeze": "Pomakni glavu za reprodukciju unutar klipa da ga zamrziš.",
+  "phoneEditor.notSaved": "The project could not be saved: the last edits are only in memory. Check that there is room on the phone. Going back once more closes it as it is.",
   "phoneEditor.overlay": "Preklapanje",
   "phoneEditor.reverseNotStarted": "Obrtanje se nije pokrenulo.",
   "phoneEditor.reverseRunning": "Obrtanje je već u tijeku.",

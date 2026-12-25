@@ -472,6 +472,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             edits.withLock {
                 _ui.update { it.copy(busy = true) }
                 try {
+                    catchUp()
                     val view = body()
                     if (view != null) {
                         withContext(Dispatchers.IO) { preview?.refresh() }
@@ -500,6 +501,28 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private suspend fun apply(command: JSONObject, gesture: String? = null) = api.apply(path, command, gesture)
 
     /**
+     * What a finger moved last and no edit has taken yet, before the edit
+     * asked for after it: left where it was, it came after that edit and put
+     * back the chain from before it - an effect just taken off among it.
+     */
+    private suspend fun catchUp() {
+        val moves = listOfNotNull(
+            liveChains.tryReceive().getOrNull()?.let { (clipId, field, chain) -> Commands.setChain(clipId, field, chain) to null },
+            liveCommands.tryReceive().getOrNull(),
+        )
+        for ((command, gesture) in moves) {
+            try {
+                val view = apply(command, gesture)
+                _ui.update { it.copy(view = view) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "a live edit failed", error)
+            }
+        }
+    }
+
+    /**
      * Named actions done by the engine as one undo step, in turn with every
      * other edit; how each went. What it refuses is in the report, not thrown.
      * With [insteadOfLast] the last edit is taken back first.
@@ -507,8 +530,16 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     suspend fun bridge(actions: JSONArray, insteadOfLast: Boolean = false): JSONObject = edits.withLock {
         _ui.update { it.copy(busy = true) }
         try {
+            catchUp()
             if (insteadOfLast) api.undo(path)
-            val report = api.bridgeRun(path, actions)
+            val report = try {
+                api.bridgeRun(path, actions)
+            } catch (error: Exception) {
+                if (insteadOfLast) withContext(NonCancellable) { api.redo(path) }
+                throw error
+            }
+            // Refused, so nothing took the last edit's place: it stays.
+            if (insteadOfLast && !report.optBoolean("changed")) api.redo(path)
             if (insteadOfLast || report.optBoolean("changed")) {
                 val view = api.get(path)
                 withContext(Dispatchers.IO) { preview?.refresh() }
@@ -527,8 +558,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** The last edit taken back, in turn with every other, for one made afresh in its place. */
-    suspend fun takeBack() = edits.withLock {
-        val view = api.undo(path)
+    suspend fun takeBack() = step { api.undo(path) }
+
+    /** What [takeBack] took, back again when nothing came in its place. */
+    suspend fun putBack() = step { api.redo(path) }
+
+    private suspend fun step(body: suspend () -> ProjectView) = edits.withLock {
+        val view = body()
         withContext(Dispatchers.IO) { preview?.refresh() }
         _ui.update { ui -> ui.copy(view = view, selected = ui.selected?.takeIf { view.clip(it) != null }, picked = ui.picked.filterTo(HashSet()) { view.clip(it) != null }) }
         playhead.doubleValue = position.coerceAtMost(view.duration)
@@ -615,8 +651,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
         val clip = selectedClip() ?: return say(t(R.string.phoneEditor_selectClipFirst))
         val field = if (kind == "audio") "filters" else "videoEffects"
-        val chain = (if (kind == "audio") clip.filters else clip.videoEffects).map { it.raw }
-        change(name) { apply(Commands.setChain(clip.id, field, chain + AppliedEffect.fresh(packageId))) }
+        rechain(name, listOf(clip.id), field) { chainOf(it, field) + AppliedEffect.fresh(packageId) }
     }
 
     private val liveChains = Channel<Triple<String, String, List<JSONObject>>>(Channel.CONFLATED)
@@ -711,6 +746,17 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private fun chainOf(clip: Clip, field: String): MutableList<JSONObject> =
         (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }.toMutableList()
 
+    /**
+     * Where a link that was at [index] is in [chain] now: still there, moved
+     * by an edit since, or none when it is gone. A second tap on the same
+     * cross finds it gone, and takes nothing else off.
+     */
+    private fun placeOf(link: JSONObject, index: Int, chain: List<JSONObject>): Int? {
+        val same = link.toString()
+        if (chain.getOrNull(index)?.toString() == same) return index
+        return chain.indexOfFirst { it.toString() == same }.takeIf { it >= 0 }
+    }
+
     /** A link drawn later (over more of the others) or earlier. */
     fun moveLink(clipId: String, field: String, from: Int, to: Int) {
         val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, field)
@@ -720,10 +766,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     fun duplicateLink(clipId: String, field: String, index: Int) {
-        val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, field)
-        if (index !in chain.indices) return
-        chain.add(index + 1, JSONObject(chain[index].toString()))
-        change(t(R.string.studio_duplicate)) { apply(Commands.setChain(clipId, field, chain)) }
+        val link = _ui.value.view?.clip(clipId)?.let { chainOf(it, field).getOrNull(index) } ?: return
+        rechain(t(R.string.studio_duplicate), listOf(clipId), field) { clip ->
+            chainOf(clip, field).also { chain -> placeOf(link, index, chain)?.let { chain.add(it + 1, JSONObject(chain[it].toString())) } }
+        }
     }
 
     /** The clip's whole stack on every picture of its track, in place of theirs. */
@@ -760,11 +806,11 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * edit's turn comes: worked out when it was asked for, the second of two
      * in a row was made of the chain before the first and took it off again.
      */
-    private fun rechain(name: String, clipIds: List<String>, chain: (Clip) -> List<JSONObject>) {
+    private fun rechain(name: String, clipIds: List<String>, field: String = "videoEffects", chain: (Clip) -> List<JSONObject>) {
         if (clipIds.isEmpty()) return
         change(name) {
             val view = _ui.value.view
-            val commands = clipIds.mapNotNull { view?.clip(it) }.map { Commands.setChain(it.id, "videoEffects", chain(it)) }
+            val commands = clipIds.mapNotNull { view?.clip(it) }.map { Commands.setChain(it.id, field, chain(it)) }
             if (commands.isEmpty()) null else apply(if (commands.size == 1) commands[0] else Commands.batch(commands))
         }
     }
@@ -875,7 +921,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** A ready colour on the selected clip, in place of another one put on the same way. */
     fun putLook(name: String, links: List<JSONObject>) {
         val clip = pictures(false).firstOrNull() ?: return say(t(R.string.phoneEditor_selectClipFirst))
-        change(name) { apply(Commands.setChain(clip.id, "videoEffects", clip.videoEffects.filter { it.id !in LOOKS_BY_ID }.map { it.raw } + links)) }
+        rechain(name, listOf(clip.id)) { now -> now.videoEffects.filter { it.id !in LOOKS_BY_ID }.map { it.raw } + links }
     }
 
     // -- colour taken from a picture --
@@ -915,24 +961,24 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     fun removeLink(clipId: String, field: String, index: Int) {
-        val clip = _ui.value.view?.clip(clipId) ?: return
-        val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }.toMutableList()
-        if (index !in chain.indices) return
-        chain.removeAt(index)
-        change(t(R.string.common_remove)) { apply(Commands.setChain(clipId, field, chain)) }
+        removeLinks(clipId, listOf(field to index))
     }
 
     /** Several links off one clip at once, (field, index) each: one undo step. */
     fun removeLinks(clipId: String, links: List<Pair<String, Int>>) {
         val clip = _ui.value.view?.clip(clipId) ?: return
         if (links.isEmpty()) return
-        val commands = listOf("videoEffects", "filters").mapNotNull { field ->
-            val gone = links.filter { it.first == field }.map { it.second }.toSet()
-            if (gone.isEmpty()) return@mapNotNull null
-            val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }
-            Commands.setChain(clipId, field, chain.filterIndexed { i, _ -> i !in gone })
+        // Known by what they are: an edit before this one may have moved them.
+        val chosen = links.mapNotNull { (field, index) -> chainOf(clip, field).getOrNull(index)?.let { Triple(field, index, it) } }
+        change(t(R.string.common_remove)) {
+            val now = _ui.value.view?.clip(clipId) ?: return@change null
+            val commands = listOf("videoEffects", "filters").mapNotNull { field ->
+                val chain = chainOf(now, field)
+                val gone = chosen.filter { it.first == field }.mapNotNull { (_, index, link) -> placeOf(link, index, chain) }.toSet()
+                if (gone.isEmpty()) null else Commands.setChain(clipId, field, chain.filterIndexed { i, _ -> i !in gone })
+            }
+            if (commands.isEmpty()) null else apply(commands.singleOrNull() ?: Commands.batch(commands))
         }
-        change(t(R.string.common_remove)) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
     /**
@@ -948,17 +994,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         } else {
             listOf(clip)
         }
-        val commands = clips.map { one ->
+        rechain(hit.name, clips.map { it.id }) { one ->
             val chain = one.videoEffects.filter { it.id != hit.id }.map { it.raw }.toMutableList()
             if (!off) {
                 val params = JSONObject().put("amount", amount)
                 hit.with.forEach { (key, value) -> params.put(key, value) }
                 chain += again(one, hit.id, params)
             }
-            Commands.setChain(one.id, "videoEffects", chain)
+            chain
         }
-        if (commands.isEmpty()) return
-        change(hit.name) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
     /** The clips an edit asked for in words is about: the selected one, or every picture of the main lane. */
@@ -1829,14 +1873,48 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         app.scope.launch(Dispatchers.IO) {
             try {
                 api.save(path)
+                unsaved = false
             } catch (error: Exception) {
                 Log.w(TAG, "save failed", error)
+                // Said once, and again after one that went well.
+                if (!unsaved) say(t(R.string.phoneEditor_notSaved))
+                unsaved = true
             }
         }
     }
 
-    /** Back: save, close the project, let the preview go, then [done]. */
+    /** The last write failed, and the person was told. */
+    @Volatile private var unsaved = false
+
+    /** The project is being written before it closes. */
+    private var closing = false
+
+    /**
+     * Back: save, close the project, let the preview go, then [done]. An edit
+     * that would not be written is not closed over in silence: the person is
+     * told and stays; asked once more, it closes.
+     */
     fun close(done: () -> Unit) {
+        if (closed || unsaved || _ui.value.view == null) return shut(done)
+        if (closing) return
+        closing = true
+        viewModelScope.launch {
+            try {
+                api.save(path)
+                shut(done)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "save before closing failed", error)
+                unsaved = true
+                say(t(R.string.phoneEditor_notSaved))
+            } finally {
+                closing = false
+            }
+        }
+    }
+
+    private fun shut(done: () -> Unit) {
         if (closed) return done()
         closed = true
         left = true
@@ -1895,6 +1973,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun leave() {
         left = true
+        // Edits waiting for their pause are written now: nothing waits for them after this.
+        if (saving?.isActive == true) save()
         val shown = preview ?: return
         preview = null
         // At once: the surface goes with the screen.
