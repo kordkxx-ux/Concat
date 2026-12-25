@@ -113,6 +113,13 @@ object AppSettings {
         get() = hiddenText.split(',').filter { it.isNotEmpty() }.toSet()
         set(value) { hiddenText = value.joinToString(",") }
 
+    /** The main menu's page last open, by its section's name, and the tools last used, the newest first. */
+    var menuSection by words("menuSection", "")
+    private var recentText by words("toolsRecent", "")
+    var toolsRecent: List<String>
+        get() = recentText.split(',').filter { it.isNotEmpty() }
+        set(value) { recentText = value.joinToString(",") }
+
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         store = prefs

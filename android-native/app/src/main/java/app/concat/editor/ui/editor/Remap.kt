@@ -286,7 +286,7 @@ private fun RampGraph(points: List<SpeedPoint>, playhead: Double?, onChange: (Li
             val y = place(0.0, speed).y
             drawLine(if (speed == 1.0) ConcatColors.lineStrong else ConcatColors.line, Offset(pad, y), Offset(size.width - pad, y), 1f)
             if (speed == 4.0 || speed == 1.0 || speed == 0.25) {
-                drawText(measurer, name, Offset(pad + 2f, y - 14.sp.toPx()), TextStyle(color = ConcatColors.fgDim, fontSize = 9.sp))
+                drawText(measurer, name, Offset(pad + 2f, y - 14.sp.toPx()), TextStyle(color = ConcatColors.fgDim, fontSize = 11.sp))
             }
         }
         for (i in 1..3) {
@@ -353,7 +353,7 @@ fun RemapPanel(clip: Clip, ui: EditorUi, editor: EditorViewModel, onClose: () ->
         editor.setSpeedGraph(graph, keepLength, everywhere)
     }
 
-    ToolPanel("Time Remap", onClose = onClose, onConfirm = onClose) {
+    ToolPanel(stringResource(R.string.phoneRemap_title), onClose = onClose, onConfirm = onClose) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for (ramp in Ramps.all) {
                 RampTile(ramp, onClick = {
@@ -393,7 +393,7 @@ fun RemapPanel(clip: Clip, ui: EditorUi, editor: EditorViewModel, onClose: () ->
                 LinearProgressIndicator(progress = { turning.second }, modifier = Modifier.fillMaxWidth())
                 GhostButton(stringResource(R.string.common_cancel), editor::cancelReverse, modifier = Modifier.fillMaxWidth())
             } else {
-                AccentButton("Reverse Remap", { editor.reverse(thereAndBack = true) }, enabled = !ui.busy, icon = ConcatIcons.Reverse, modifier = Modifier.fillMaxWidth())
+                AccentButton(stringResource(R.string.phoneRemap_back), { editor.reverse(thereAndBack = true) }, enabled = !ui.busy, icon = ConcatIcons.Reverse, modifier = Modifier.fillMaxWidth())
             }
             val smoothing = ui.smoothing
             if (smoothing != null) {

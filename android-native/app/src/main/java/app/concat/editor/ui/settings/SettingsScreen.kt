@@ -94,6 +94,9 @@ import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.editor.ModelFacts
 import app.concat.editor.ui.editor.STYLES
 import app.concat.editor.ui.editor.StyleStore
+import app.concat.editor.ui.editor.QUALITIES
+import app.concat.editor.ui.editor.Section
+import app.concat.editor.ui.editor.movedTool
 import app.concat.editor.ui.editor.orderedTools
 import app.concat.editor.ui.glass.AlertDialog
 import app.concat.editor.ui.glass.GlassChoice
@@ -465,7 +468,7 @@ private fun EditingPage() {
         Group {
             PickRow(stringResource(R.string.phoneSettings_newAspect), Aspect.entries, Aspect.entries.firstOrNull { it.name == AppSettings.newAspect } ?: Aspect.Portrait, { it.label }) { AppSettings.newAspect = it.name }
             PickRow(stringResource(R.string.phoneSettings_newRate), listOf(24, 25, 30, 50, 60), AppSettings.newRate, { "$it" }) { AppSettings.newRate = it }
-            PickRow(stringResource(R.string.phonePreview_quality), listOf(1, 2, 3, 4), AppSettings.quality, { if (it == 1) "Full" else "1/$it" }) { AppSettings.quality = it }
+            PickRow(stringResource(R.string.phonePreview_quality), listOf(1, 2, 3, 4), AppSettings.quality, { stringResource(QUALITIES[it - 1]) }) { AppSettings.quality = it }
         }
         Heading(stringResource(R.string.beats_title))
         Group {
@@ -482,25 +485,28 @@ private fun EditingPage() {
 @Composable
 private fun ToolsPage() {
     val order = orderedTools(AppSettings.toolOrder)
-    fun move(from: Int, to: Int) {
-        if (to !in order.indices) return
-        AppSettings.toolOrder = order.map { it.id }.toMutableList().apply { add(to, removeAt(from)) }
-    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Note(stringResource(R.string.phoneSettings_toolsAbout))
-        Group {
-            for ((i, tool) in order.withIndex()) {
-                if (i > 0) Rule()
-                val shown = tool.id !in AppSettings.toolsHidden
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ConcatIcon(tool.icon, tint = if (shown) ConcatColors.accent else ConcatColors.fgDim, size = 22.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Text(stringResource(tool.label), style = ConcatType.body, color = if (shown) ConcatColors.fg else ConcatColors.fgDim, modifier = Modifier.weight(1f))
-                    IconAction(ConcatIcons.ChevronUp, stringResource(R.string.phoneLibrary_up), { move(i, i - 1) }, enabled = i > 0, size = 18.dp, box = 38.dp)
-                    IconAction(ConcatIcons.ChevronDown, stringResource(R.string.phoneLibrary_down), { move(i, i + 1) }, enabled = i < order.size - 1, size = 18.dp, box = 38.dp)
-                    IconAction(if (shown) ConcatIcons.Eye else ConcatIcons.EyeOff, stringResource(R.string.phoneLibrary_onOff), {
-                        AppSettings.toolsHidden = if (shown) AppSettings.toolsHidden + tool.id else AppSettings.toolsHidden - tool.id
-                    }, size = 20.dp, box = 38.dp, tint = if (shown) ConcatColors.fg else ConcatColors.fgDim)
+        for (section in Section.entries) {
+            val tools = order.filter { it.section == section }
+            Heading(stringResource(section.label))
+            Group {
+                for ((i, tool) in tools.withIndex()) {
+                    if (i > 0) Rule()
+                    val shown = tool.id !in AppSettings.toolsHidden
+                    fun move(by: Int) {
+                        AppSettings.toolOrder = movedTool(AppSettings.toolOrder, tool.id, by)
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        ConcatIcon(tool.icon, tint = if (shown) ConcatColors.accent else ConcatColors.fgDim, size = 22.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Text(stringResource(tool.label), style = ConcatType.body, color = if (shown) ConcatColors.fg else ConcatColors.fgDim, modifier = Modifier.weight(1f))
+                        IconAction(ConcatIcons.ChevronUp, stringResource(R.string.phoneLibrary_up), { move(-1) }, enabled = i > 0, size = 18.dp, box = 44.dp)
+                        IconAction(ConcatIcons.ChevronDown, stringResource(R.string.phoneLibrary_down), { move(1) }, enabled = i < tools.size - 1, size = 18.dp, box = 44.dp)
+                        IconAction(if (shown) ConcatIcons.Eye else ConcatIcons.EyeOff, stringResource(R.string.phoneLibrary_onOff), {
+                            AppSettings.toolsHidden = if (shown) AppSettings.toolsHidden + tool.id else AppSettings.toolsHidden - tool.id
+                        }, size = 20.dp, box = 44.dp, tint = if (shown) ConcatColors.fg else ConcatColors.fgDim)
+                    }
                 }
             }
         }

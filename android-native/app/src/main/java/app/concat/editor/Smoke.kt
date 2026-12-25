@@ -52,6 +52,9 @@ object Smoke {
     /** The project and the tool the activity is to open; none closes the editor. */
     val show = MutableStateFlow<Pair<String, String>?>(null)
 
+    /** Whether the activity is to hold the screen on its side. */
+    val sideways = MutableStateFlow(false)
+
     /** Once a process, from the activity's first start. */
     fun run(app: ConcatApplication) {
         if (!BuildConfig.SMOKE || ran) return
@@ -198,6 +201,7 @@ object Smoke {
             delay(4_000)
             if (tool == "stabilize") Log.i(TAG, "smoke: note: stabilized: ${runCatching { app.api.stabilizeStatus(path) }}")
         }
+        shapes(path)
         for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "settings.Storage", "home")) {
             show.value = "" to page
             delay(2_000)
@@ -206,6 +210,29 @@ object Smoke {
         }
         show.value = null
         delay(1_000)
+    }
+
+    /**
+     * The same screens on other screens: a phone on its side, and a tablet
+     * both ways, which the script makes of this one at its line.
+     */
+    private suspend fun shapes(path: String) {
+        suspend fun shot(name: String, tool: String) {
+            show.value = (if (tool == "home" || tool.startsWith("settings")) "" else path) to tool
+            delay(3_500)
+            Log.i(TAG, "smoke: shot: $name")
+            delay(4_000)
+        }
+        shot("full", "full")
+        sideways.value = true
+        for (tool in listOf("editor", "transform", "library", "mixtape", "export", "home", "settings")) shot("side.$tool", tool)
+        Log.i(TAG, "smoke: size: 1600x2560 320")
+        delay(8_000)
+        for (tool in listOf("editor", "transform", "library", "home")) shot("tablet.side.$tool", tool)
+        sideways.value = false
+        for (tool in listOf("editor", "mixtape")) shot("tablet.$tool", tool)
+        Log.i(TAG, "smoke: size: reset reset")
+        delay(8_000)
     }
 
     /**

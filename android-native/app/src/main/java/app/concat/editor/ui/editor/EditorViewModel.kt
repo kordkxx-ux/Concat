@@ -64,6 +64,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** What can be done about a message, on a button beside it. */
+class Offer(@StringRes val label: Int, val act: () -> Unit)
+
 data class EditorUi(
     val view: ProjectView? = null,
     val selected: String? = null,
@@ -78,10 +81,14 @@ data class EditorUi(
     val previewSlower: Boolean = false,
     val busy: Boolean = false,
     val message: String? = null,
+    /** What the message offers to do about it. */
+    val offer: Offer? = null,
     /** The clip a reverse is being written for, and how far it is (0..1). */
     val reversing: Pair<String, Float>? = null,
     /** The clip a copy with the frames between is being written for, and how far it is. */
     val smoothing: Pair<String, Float>? = null,
+    /** A video is being looked through for its changes of shot. */
+    val searching: Boolean = false,
     /** Characters being cut out: whether the model is still being fetched, and how far it is. */
     val cutting: Pair<Boolean, Float>? = null,
     /** What the preview's size is divided by: 1 full, 2 half, 3 a third, 4 a quarter. */
@@ -860,7 +867,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             "cutout.failed" -> {
                 cutouts.stop()
                 _ui.update { it.copy(cutting = null) }
-                if (!event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+                if (!event.wasCancelled()) sayFailed(event) { prepareCutouts() }
             }
         }
     }
@@ -1003,7 +1010,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** A speed graph by its shape for the clip, or for all. */
     fun shapeSpeeds(points: List<SpeedPoint>, everywhere: Boolean) {
         val ids = pictures(everywhere).filter { it.kind == ClipKind.Video }.map { it.id }
-        if (ids.isNotEmpty()) change("Time Remap") { api.clipsShapeSpeed(path, ids, points) }
+        if (ids.isNotEmpty()) change(t(R.string.phoneRemap_title)) { api.clipsShapeSpeed(path, ids, points) }
     }
 
     /** Chooses the clip an edit is about when none is; whether there is one. */
@@ -1030,7 +1037,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val main = mainLane()
         val commands = clips.groupBy { it.trackId == main }.map { (onMain, some) -> Commands.removeClips(some.map { it.id }, ripple = onMain) }
         select(null)
-        change(t(R.string.common_delete)) { apply(commands.singleOrNull() ?: Commands.batch(commands)) }
+        change(t(R.string.common_delete)) { apply(commands.singleOrNull() ?: Commands.batch(commands)).also { sayDone(t(R.string.phoneTasks_deleted, clips.size.toString()), it) } }
     }
 
     /**
@@ -1098,6 +1105,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private val smooths = JobTracker("smooth", ::onSmooth)
     private val scenes = JobTracker("scenes", ::onScenes)
 
+    /** The clip looked through for its shots. */
+    private var scenesOf: String? = null
+
     /** The reverse being written is the way back of a Reverse Remap. */
     private var returning = false
 
@@ -1154,15 +1164,17 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
                 if (returning) {
-                    change("Reverse Remap") { api.clipsBoomerang(path, event, Ramps.fastSlow, Ramps.slowFast) }
+                    change(t(R.string.phoneRemap_back)) { api.clipsBoomerang(path, event, Ramps.fastSlow, Ramps.slowFast) }
                 } else {
                     change(t(R.string.common_reverse)) { api.clipsUseReversed(path, event) }
                 }
             }
             "reverse.failed" -> {
                 reverses.stop()
+                val clip = _ui.value.reversing?.first
+                val back = returning
                 _ui.update { it.copy(reversing = null) }
-                if (!event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+                if (!event.wasCancelled()) sayFailed(event, again(clip) { reverse(back) })
             }
         }
     }
@@ -1194,8 +1206,10 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** Cuts the selected video up where its footage changes shot by itself. */
     fun splitScenes() {
         val clip = selectedClip()?.takeIf { it.kind == ClipKind.Video } ?: return
-        if (scenes.job != null) return
+        if (_ui.value.searching) return
+        scenesOf = clip.id
         say(t(R.string.phoneScenes_looking))
+        _ui.update { it.copy(searching = true) }
         scenes.expect()
         viewModelScope.launch {
             try {
@@ -1204,6 +1218,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 throw error
             } catch (error: Exception) {
                 scenes.stop()
+                _ui.update { it.copy(searching = false) }
                 say(error.message ?: t(R.string.phoneJobs_didNotWork))
             }
         }
@@ -1213,17 +1228,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         when (event.optString("event")) {
             "scenes.done" -> {
                 scenes.stop()
+                _ui.update { it.copy(searching = false) }
                 val clipId = event.optString("clipId")
                 val cuts = event.optJSONArray("cuts")?.let { list -> (0 until list.length()).map(list::getDouble) }.orEmpty()
                 if (cuts.isEmpty()) return say(t(R.string.phoneScenes_none))
                 change(t(R.string.phoneScenes_title)) {
                     // From the last to the first: what is left of a cut keeps the clip's id.
-                    apply(Commands.batch(cuts.sortedDescending().map { Commands.splitClips(listOf(clipId), it) })).also { say(t(R.string.phoneScenes_done, (cuts.size + 1).toString())) }
+                    apply(Commands.batch(cuts.sortedDescending().map { Commands.splitClips(listOf(clipId), it) })).also { sayDone(t(R.string.phoneScenes_done, (cuts.size + 1).toString()), it) }
                 }
             }
             "scenes.failed" -> {
                 scenes.stop()
-                say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+                _ui.update { it.copy(searching = false) }
+                sayFailed(event, again(event.optString("clipId").ifEmpty { null } ?: scenesOf) { splitScenes() })
             }
         }
     }
@@ -1251,8 +1268,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             }
             "smooth.failed" -> {
                 smooths.stop()
+                val clip = _ui.value.smoothing?.first
                 _ui.update { it.copy(smoothing = null) }
-                if (!event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
+                if (!event.wasCancelled()) sayFailed(event, again(clip) { toggleSmooth() })
             }
         }
     }
@@ -1265,7 +1283,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val clip = selectedClip() ?: return
         val view = _ui.value.view ?: return
         val clips = if (everywhere) view.clips.filter { it.trackId == clip.trackId && it.kind == clip.kind } else listOf(clip)
-        change("Time Remap") {
+        change(t(R.string.phoneRemap_title)) {
             if (keepLength) {
                 api.clipsShapeSpeed(path, clips.map { it.id }, points)
             } else {
@@ -1886,9 +1904,23 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     override fun onCleared() = leave()
 
-    fun dismissMessage() = _ui.update { it.copy(message = null) }
+    fun dismissMessage() = _ui.update { it.copy(message = null, offer = null) }
     private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
-    fun say(message: String) = _ui.update { it.copy(message = message) }
+    fun say(message: String, offer: Offer? = null) = _ui.update { it.copy(message = message, offer = offer) }
+
+    /** Says what was done to the edit, now [view], and offers to undo it for as long as nothing was done after. */
+    private fun sayDone(message: String, view: ProjectView) = say(message, Offer(R.string.studio_undo) { if (_ui.value.view?.undoDepth == view.undoDepth) undo() })
+
+    /** Says why a job of the engine's failed, and offers to try it again. */
+    private fun sayFailed(event: JSONObject, again: () -> Unit) = say(event.errorMessage(t(R.string.phoneJobs_didNotWork)), Offer(R.string.phoneTasks_retry, again))
+
+    /** A job's clip chosen again, if it is still there, and the job [start]ed on it. */
+    private fun again(clipId: String?, start: () -> Unit): () -> Unit = {
+        if (clipId != null && _ui.value.view?.clip(clipId) != null) {
+            select(clipId)
+            start()
+        }
+    }
     private fun selectedClip() = _ui.value.view?.clip(_ui.value.selected)
 
     companion object {

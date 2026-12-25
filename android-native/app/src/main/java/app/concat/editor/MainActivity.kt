@@ -5,6 +5,7 @@ package app.concat.editor
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
@@ -107,6 +108,11 @@ class MainActivity : ComponentActivity() {
                 var settings by rememberSaveable { mutableStateOf(false) }
                 var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
                 if (BuildConfig.SMOKE) {
+                    LaunchedEffect(Unit) {
+                        Smoke.sideways.collect { on ->
+                            requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        }
+                    }
                     LaunchedEffect(Unit) {
                         Smoke.show.collect { shown ->
                             session += 1

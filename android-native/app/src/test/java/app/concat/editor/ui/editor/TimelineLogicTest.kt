@@ -126,4 +126,15 @@ class TimelineLogicTest {
         assertTrue(laneHides(view(clip("a", 0.0, 1.0)), "main"))
         assertTrue(laneHides(view(tracks = listOf(Track("main", false, false))), "main"))
     }
+
+    @Test
+    fun the_clips_are_stepped_through_as_they_start() {
+        val view = view(clip("c", 4.0, 1.0), clip("a", 0.0, 2.0), clip("b", 0.0, 1.0, track = "over"))
+        assertEquals("a", neighbour(view, null, 1)?.id)
+        assertEquals("c", neighbour(view, null, -1)?.id)
+        assertEquals("b", neighbour(view, "a", 1)?.id)
+        assertEquals("c", neighbour(view, "b", 1)?.id)
+        assertNull(neighbour(view, "c", 1))
+        assertNull(neighbour(view, "a", -1))
+    }
 }

@@ -363,6 +363,16 @@ while [ "$SECONDS" -lt "$deadline" ]; do
       adb exec-out screencap -p < /dev/null > "$out/shot-$shot.png" 2>/dev/null || rm -f "$out/shot-$shot.png"
     done < <(sed -n 's/.*smoke: shot: \([A-Za-z.]*\).*/\1/p' "$logcat_file" | tail -n 1)
   fi
+  # Another screen the app asks to be shown on, "WIDTHxHEIGHT DENSITY" or
+  # "reset reset", each once.
+  if [ -n "$export_clip" ]; then
+    size=$(sed -n 's/.*smoke: size: \([0-9a-z]* [0-9a-z]*\).*/\1/p' "$logcat_file" | tail -n 1)
+    if [ -n "$size" ] && [ "$size" != "${sized:-}" ]; then
+      sized=$size
+      adb shell wm size "${size% *}" < /dev/null > /dev/null 2>&1 || true
+      adb shell wm density "${size#* }" < /dev/null > /dev/null 2>&1 || true
+    fi
+  fi
   app_pids
   found=$(fatal_lines)
   if [ -n "$found" ]; then
