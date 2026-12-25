@@ -20,7 +20,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use concat_api::{Api, ApiError, AppDirs, Reply, Request, Response};
+use concat_api::{Api, ApiError, AppDirs, Begun, Reply, Request, Response};
 use serde_json::Value;
 
 /// Where the API's events go: each one as a JSON object, on whichever
@@ -157,7 +157,17 @@ fn call_with(api: &Mutex<Api>, request: &str) -> String {
             "the editor's API stopped after an earlier failure; restart the app",
         ));
     };
-    match api.dispatch(request) {
+    let response = match api.begin(request) {
+        Begun::Ended(response) => response,
+        // The timeline's pictures and sound outlines, a cover: read and
+        // drawn with the API let go, or every edit, and the preview's next
+        // look at it, would wait until a long video is read through.
+        Begun::Rest(rest) => {
+            drop(api);
+            return written(&rest());
+        }
+    };
+    match response {
         Response::Result(Reply::View(view)) => {
             let session = path.as_deref().and_then(|path| api.open_session(path).ok());
             // A request that names no folder (`project.create`) has its
