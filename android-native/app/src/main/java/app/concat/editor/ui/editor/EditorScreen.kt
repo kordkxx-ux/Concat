@@ -824,7 +824,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             },
                             onPage = { at -> if (selected == null) AppSettings.menuSection = pages[at].section?.name ?: RECENT else group = Group.entries[at] },
                             backdrop = backdrop,
-                            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = DOCK_WIDEST).padding(horizontal = Dimens.float).padding(bottom = foot + Dimens.float).height(dock),
+                            // Beside a library that stands at the screen's side, not under it.
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(end = if (library != null && places.shape == EditorShape.Wide) places.library.width else 0.dp).widthIn(max = DOCK_WIDEST).padding(horizontal = Dimens.float).padding(bottom = foot + Dimens.float).height(dock),
                         )
                     }
                 }
@@ -1212,7 +1213,7 @@ private fun Dock(tools: List<Tool>, key: String, pages: List<Int>?, pinned: Int?
             Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) IconAction(ConcatIcons.ChevronLeft, stringResource(R.string.phoneCommon_back), onBack, size = 20.dp, box = 42.dp)
                 // Another menu's pages are other tabs: the light does not travel between the two.
-                if (pages != null) key(pages) { GlassTabs(pages.filterIndexed { at, _ -> at != pinned }.map { stringResource(it) }, picked, onPage, Modifier.weight(1f).clip(CircleShape), height = 40.dp) }
+                if (pages != null) key(pages) { GlassTabs(pages.filterIndexed { at, _ -> at != pinned }.map { stringResource(it) }, picked, onPage, Modifier.weight(1f).clip(CircleShape), height = 40.dp, inset = 10.dp) }
                 if (pages != null && pinned != null) {
                     val on = picked == pinned
                     IconAction(
