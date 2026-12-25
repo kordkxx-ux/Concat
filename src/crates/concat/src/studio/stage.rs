@@ -199,10 +199,7 @@ impl Studio {
     }
 
     pub fn stage_items(&self) -> Vec<StageItemData> {
-        let ringed = self
-            .flow
-            .bridge
-            .rings()
+        let ringed = (self.flow_up() && self.flow.bridge.rings())
             .then(|| self.flow_head_clip())
             .flatten();
         self.stage_clips()

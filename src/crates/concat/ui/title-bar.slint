@@ -7,6 +7,8 @@ import { Glyph, Icon } from "icons.slint";
 import { AddPaneButton, PaneKind } from "workspace/pane-switcher.slint";
 import { Avatar, AvatarData } from "primitives/avatar.slint";
 import { Tip } from "primitives/tooltip.slint";
+import { SegmentedControl } from "primitives/segmented-control.slint";
+import { Editor } from "editor.slint";
 
 // The custom title bar.
 //
@@ -121,12 +123,6 @@ export component TitleBar inherits Rectangle {
     /// Export act on an edit, and on this screen there is neither — a strip
     /// of controls that all refuse is worse than a strip without them.
     in property <bool> minimal;
-    /// The launch screen is under the strip, which has a ground of its own —
-    /// a deeper one than the editor's. The strip takes that ground rather
-    /// than its usual panel, so the launcher reads as one room and not as a
-    /// dark window with a light lid. See the `launch-` ladder in theme/.
-    in property <bool> deep;
-
     /// Draw the window buttons at the right: true wherever the platform's
     /// decorations were taken off, which is everywhere but macOS.
     in property <bool> own-buttons;
@@ -170,10 +166,11 @@ export component TitleBar inherits Rectangle {
     callback add-pane(kind: PaneKind);
     callback export-clicked();
 
-    height: 32px;
-    // The window's ground, not a panel's: the strip is the frame the panes
-    // float in, and it reads as one with the gutters between them.
-    background: root.deep ? Theme.launch-page : Theme.page;
+    // Kept to the traffic lights' height on macOS, which draws them for a
+    // strip of this size; a little air elsewhere.
+    height: root.macos ? 32px : 38px;
+    // No ground of its own: the page's lights run under the strip, and it
+    // reads as one with the gutters between the panes.
 
     property <bool> drag-armed: false;
     property <length> press-x: 0px;
@@ -269,6 +266,24 @@ export component TitleBar inherits Rectangle {
 
         Rectangle { horizontal-stretch: 1; }
 
+        // The two spaces of the window: the edit's own arrangement, and
+        // OverFlow's page beside the monitor and the timeline.
+        if !root.minimal && !root.covered && !Editor.compact: VerticalLayout {
+            alignment: center;
+            padding-right: 6px;
+            SegmentedControl {
+                height: 26px;
+                width: 200px;
+                tabs: true;
+                options: [I18n.t("titleBar.editSpace"), "OverFlow"];
+                current: Editor.in-flow ? 1 : 0;
+                changed(at) => {
+                    Editor.space-changed(at == 1);
+                    self.current = Editor.in-flow ? 1 : 0;
+                }
+            }
+        }
+
         // Beside Settings, because it is the same sort of thing: neither one
         // is about the project, both are about the window you are looking at
         // it through. A seat's own corner button changes or closes that seat;
@@ -344,26 +359,26 @@ export component TitleBar inherits Rectangle {
             padding-left: 4px;
 
             export-button := Rectangle {
-                width: label.width + icon.width + 26px;
-                height: 24px;
-                border-radius: Theme.r-sm;
-                background: export-touch.has-hover ? Theme.accent-hover : Theme.accent;
-
-                animate background { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+                width: label.width + icon.width + 30px;
+                height: 26px;
+                border-radius: self.height / 2;
+                background: export-touch.has-hover ? Theme.accent-fill-hover : Theme.accent-fill;
+                border-width: Theme.solid ? 0px : 1px;
+                border-color: #ffffff40;
 
                 icon := Icon {
-                    x: 9px;
+                    x: 11px;
                     y: (parent.height - self.height) / 2;
                     glyph: Glyph.export;
                     size: 12px;
-                    tint: Theme.on-accent;
+                    tint: Theme.on-fill;
                 }
 
                 label := Text {
                     x: icon.x + icon.width + 5px;
                     y: (parent.height - self.height) / 2;
                     text: I18n.t("common.export");
-                    color: Theme.on-accent;
+                    color: Theme.on-fill;
                     font-size: Theme.fs;
                     font-weight: Theme.weight-title;
                 }

@@ -1238,6 +1238,12 @@ pub struct Studio {
     pub dock_aside: Dock,
     /// Whether `dock` is the compact one.
     pub compact: bool,
+    /// The wide dock of the space not on: the OverFlow one while editing,
+    /// the editing one while in OverFlow. Swapped as the title bar's switch
+    /// is pressed, so each keeps its shape.
+    pub dock_other: Dock,
+    /// The window is in the OverFlow space.
+    pub in_flow: bool,
     /// Whether `dock` held the Text to speech pane when last looked at, so
     /// a dock change can tell the pane taken out from one never put in.
     pub speech_docked: bool,
@@ -3055,6 +3061,16 @@ impl Studio {
             .and_then(|layout| layout.compact.as_ref())
             .and_then(Dock::from_saved)
             .unwrap_or_else(crate::dock::compact_dock);
+        let dock_flow = saved
+            .and_then(|layout| layout.flow.as_ref())
+            .and_then(Dock::from_saved)
+            .unwrap_or_else(crate::dock::flow_dock);
+        let in_flow = saved.is_some_and(|layout| layout.in_flow);
+        let (dock, dock_other) = if in_flow {
+            (dock_flow, dock)
+        } else {
+            (dock, dock_flow)
+        };
         // The remembered log level, unless this run's environment named
         // one: CONCAT_LOG is the louder ask.
         if concat_host::logs::environment_level().is_none()
@@ -3143,6 +3159,8 @@ impl Studio {
             project_name: crate::panes::start::untitled_word(),
             dock,
             dock_aside,
+            dock_other,
+            in_flow,
             compact: false,
             speech_docked: false,
             workspace: (0.0, 0.0),

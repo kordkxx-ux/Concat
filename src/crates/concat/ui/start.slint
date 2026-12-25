@@ -569,7 +569,7 @@ component PillButton inherits Rectangle {
     property <bool> lit: touch.has-hover && root.enabled;
     property <length> mark: root.glyph == Glyph.none ? 0px : 15px;
     property <length> gap: root.glyph == Glyph.none ? 0px : 8px;
-    property <brush> ink: root.primary ? Theme.launch-page
+    property <brush> ink: root.primary ? Theme.on-fill
         : root.lit ? Theme.fg
         : Theme.fg-muted;
 
@@ -578,7 +578,7 @@ component PillButton inherits Rectangle {
     min-width: root.block ? 0px
         : caption.preferred-width + root.mark + root.gap + 44px;
     border-radius: self.height / 2;
-    background: root.primary ? (root.lit ? Theme.fg-hot : Theme.fg)
+    background: root.primary ? (root.lit ? Theme.accent-fill-hover : Theme.accent-fill)
         : root.lit ? Theme.launch-field
         : Theme.launch-raised;
     border-width: root.primary ? 0px : 1px;
@@ -739,12 +739,12 @@ component CreateTile inherits Pressable {
     // The main action is the light card - the page's ink turned into a
     // surface, the way the website's one light pill is - and the rest are
     // flat cards, no outline, lifting a step under the pointer.
-    property <color> ink: root.primary ? Theme.launch-page : Theme.fg;
+    property <color> ink: root.primary ? Theme.on-fill : Theme.fg;
 
     label: root.title;
     radius: 22px;
     background: root.primary
-        ? (root.down ? Theme.fg.with-alpha(0.82) : root.lit ? Theme.fg.with-alpha(0.9) : Theme.fg)
+        ? (root.down ? Theme.accent : root.lit ? Theme.accent-fill-hover : Theme.accent-fill)
         : (root.lit ? Theme.launch-raised : Theme.launch-panel);
     opacity: root.enabled ? 1.0 : 0.45;
 
@@ -761,7 +761,7 @@ component CreateTile inherits Pressable {
                 width: 42px;
                 height: 42px;
                 border-radius: self.width / 2;
-                background: root.primary ? root.ink.with-alpha(0.1) : Theme.launch-field;
+                background: root.primary ? root.ink.with-alpha(0.18) : Theme.launch-field;
 
                 Icon {
                     x: (parent.width - self.width) / 2;
@@ -1277,13 +1277,13 @@ component SideButton inherits Pressable {
     in property <string> title;
     in property <bool> primary;
 
-    property <color> ink: root.primary ? Theme.launch-page : Theme.fg;
+    property <color> ink: root.primary ? Theme.on-fill : Theme.fg;
 
     label: root.title;
     radius: 12px;
     height: 44px;
     background: root.primary
-        ? (root.down ? Theme.fg.with-alpha(0.82) : root.lit ? Theme.fg.with-alpha(0.9) : Theme.fg)
+        ? (root.down ? Theme.accent : root.lit ? Theme.accent-fill-hover : Theme.accent-fill)
         : (root.lit || root.down ? Theme.launch-field : Theme.launch-raised);
     opacity: root.enabled ? 1.0 : 0.45;
 
@@ -1767,8 +1767,10 @@ component WideHome inherits Rectangle {
         y: root.top;
         width: root.side-w;
         height: root.panel-h;
-        border-radius: 18px;
+        border-radius: 22px;
         background: Theme.launch-panel;
+        border-width: 1px;
+        border-color: Theme.rim;
 
         /// New, Open and Import, with 8px between.
         property <length> verbs-h: 3 * 44px + 2 * 8px;
@@ -1823,8 +1825,10 @@ component WideHome inherits Rectangle {
         y: root.top;
         width: root.width - self.x - root.gutter;
         height: root.panel-h;
-        border-radius: 18px;
+        border-radius: 22px;
         background: Theme.launch-panel;
+        border-width: 1px;
+        border-color: Theme.rim;
         clip: true;
 
         flick := Flickable {
@@ -2164,7 +2168,6 @@ export component StartScreen inherits Rectangle {
 
     property <bool> narrow: root.width < 680px;
 
-    background: Theme.launch-page;
     clip: true;
 
     if !root.narrow: WideHome {

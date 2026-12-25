@@ -236,10 +236,9 @@ impl FlowPane {
         match msg {
             FlowMsg::Shown(on) => {
                 self.shown = on;
-                self.bridge.shown(on);
-                if on && !self.asked_who {
-                    self.asked_who = true;
-                    self.ask_who();
+                // A pane of its own may still have the page up.
+                if on || !studio.dock.contains(crate::ui::PaneKind::Flow) {
+                    self.bridge.shown(on);
                 }
             }
             FlowMsg::Act(what, on) => self.act(&what, &on, studio),
@@ -320,6 +319,10 @@ impl FlowPane {
     }
 
     fn act(&mut self, what: &str, on: &str, studio: &mut Studio) {
+        if what == "page" && !self.asked_who {
+            self.asked_who = true;
+            self.ask_who();
+        }
         match what {
             "category" => {
                 self.category = on.to_owned();
@@ -964,7 +967,7 @@ impl FlowPane {
     }
 
     pub fn publish(&self, studio: &Studio, app: &App, models: &FlowModels) {
-        if !self.shown {
+        if !studio.flow_up() {
             return;
         }
         self.bridge.publish(studio, app, &models.bridge);

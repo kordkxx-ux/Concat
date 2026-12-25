@@ -7,6 +7,7 @@
 //! one command, so one undo step. The page itself is `panes::flow`.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_api::hands;
 use concat_api::message::{BeatInfo, BeatPlan, BridgeResult, CurvePoint, Suggestion};
@@ -417,7 +418,7 @@ impl Studio {
         &mut self,
         song: &str,
         watch: bool,
-        cancel: Arc<std::sync::atomic::AtomicBool>,
+        cancel: Arc<AtomicBool>,
     ) -> Result<(), String> {
         let listening =
             hands::listen(&self.document, song, watch).map_err(|error| error.to_string())?;
@@ -786,7 +787,7 @@ impl Studio {
         on: &Document<Model>,
         song: Option<(&str, bool)>,
         heads: &[String],
-        cancel: Arc<std::sync::atomic::AtomicBool>,
+        cancel: Arc<AtomicBool>,
     ) -> Result<(), String> {
         let listening = song
             .map(|(song, watch)| hands::listen(on, song, watch))
@@ -837,6 +838,84 @@ impl Studio {
             |studio, _, _, went| studio.handle(Msg::Flow(FlowMsg::Worked(went))),
         );
         Ok(())
+    }
+
+    /// Writes the shots' ways back a football edit of `on` would use, on a
+    /// worker; the page is told as it goes and when it is over. False when
+    /// all are there already.
+    pub(crate) fn flow_ways_back(
+        &mut self,
+        on: &Document<Model>,
+        ask: &Value,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<bool, String> {
+        let project = self
+            .session
+            .as_ref()
+            .map(|session| std::path::PathBuf::from(session.path()))
+            .unwrap_or_default();
+        let mut wanted = hands::ways_back(&self.host.dirs, &project, on, std::slice::from_ref(ask))
+            .map_err(|error| error.to_string())?;
+        wanted.retain(|request| !request.target.is_file());
+        if wanted.is_empty() {
+            return Ok(false);
+        }
+        if self.host.reversers.is_busy() {
+            return Err(t("studio.reverseAlreadyWorkOne"));
+        }
+        let reversers = Arc::clone(&self.host.reversers);
+        let epoch = crate::host::project_epoch();
+        spawn_long_in_project(
+            move || {
+                let count = wanted.len() as f32;
+                let mut last = -1.0_f32;
+                for (index, request) in wanted.iter().enumerate() {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(Halt::Cancelled);
+                    }
+                    reversers.reverse(request, &mut |fraction| {
+                        if cancel.load(Ordering::Relaxed) {
+                            reversers.cancel();
+                        }
+                        let along = (index as f32 + fraction) / count;
+                        if along - last >= 0.01 {
+                            last = along;
+                            on_ui_in_project(epoch, move |studio, _, _| {
+                                studio.handle(Msg::Flow(FlowMsg::Working("reversing", along)));
+                            });
+                        }
+                    })?;
+                }
+                Ok(())
+            },
+            |studio, _, _, went| studio.handle(Msg::Flow(FlowMsg::Worked(went))),
+        );
+        Ok(true)
+    }
+
+    /// The videos Smart Reframe is for: the ones chosen, or the one under
+    /// the playhead when none is; everywhere, every one but those made
+    /// smaller than the frame, which are laid over another.
+    pub(crate) fn flow_reframes(&self, everywhere: bool) -> Vec<String> {
+        if !everywhere {
+            return self.flow_videos(false);
+        }
+        doc_view::items(self.doc())
+            .into_iter()
+            .filter(|(_, item)| self.kind(item) == Kind::Video && !self.lane_locked(item.lane))
+            .filter(|(_, item)| {
+                item.picture.scale.value > 0.999 || !item.picture.scale.keys.is_empty()
+            })
+            .map(|(id, _)| id.to_string())
+            .collect()
+    }
+
+    /// Turned, now or by keys: people are followed only in an upright
+    /// picture.
+    pub(crate) fn flow_turned(&self, id: &str) -> bool {
+        self.clip(id).is_some_and(|clip| {
+            clip.picture.rotation.value != 0.0 || !clip.picture.rotation.keys.is_empty()
+        })
     }
 
     /// Does the engine's named actions, all that work as one step, or as a

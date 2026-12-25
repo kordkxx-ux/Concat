@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Zakk Media
 
-// The library's OverFlow page: presets, an edit to the beat, Mixtape, Head
-// Bump, the cutout, Time Remap, the check, and asking for an edit in words.
+// OverFlow's page: presets, an edit to the beat, Mixtape, Football, Head
+// Bump, Smart Reframe, the cutout, Time Remap, the check, and asking for an
+// edit in words. It is a page of the library and, with room for the whole of
+// a style at once, a pane of its own (flow-pane.slint).
 // One global holds what it shows and the four things it can say; see
 // `panes::flow` and `panes::flow::bridge` for what each name does.
 
@@ -55,7 +57,29 @@ export struct FlowFinding {
     choppy: bool,
 }
 
+/// One of the pages: what Rust knows it by, and its row in the list.
+export struct FlowTab {
+    id: string,
+    label: string,
+    glyph: Glyph,
+}
+
 export global Flow {
+    /// The page up, the same wherever OverFlow is shown.
+    in-out property <string> page: "presets";
+    out property <[FlowTab]> tabs: [
+        { id: "presets", label: I18n.t("phoneLibrary.presets"), glyph: Glyph.wand },
+        { id: "beat", label: I18n.t("phoneFlow.beat"), glyph: Glyph.waveform },
+        { id: "mixtape", label: I18n.t("phoneMixtape.title"), glyph: Glyph.film },
+        { id: "football", label: I18n.t("phoneFootball.title"), glyph: Glyph.ball },
+        { id: "head", label: I18n.t("phoneHead.title"), glyph: Glyph.user },
+        { id: "reframe", label: I18n.t("phoneReframe.title"), glyph: Glyph.crop },
+        { id: "cutout", label: I18n.t("phoneCutout.title"), glyph: Glyph.sticker },
+        { id: "remap", label: "Remap", glyph: Glyph.speed-curve },
+        { id: "check", label: I18n.t("phoneCheck.title"), glyph: Glyph.check },
+        { id: "words", label: I18n.t("phoneAi.title"), glyph: Glyph.sparkle },
+    ];
+
     callback shown(on: bool);
     /// Something done to a choice, by name.
     callback act(what: string, id: string);
@@ -147,6 +171,27 @@ export global Flow {
     in property <bool> mix-cutouts;
     in property <bool> mix-dark;
     in property <bool> mix-smear;
+    in property <bool> mix-wave;
+    in property <bool> mix-mirror;
+
+    // the football edit
+    in property <string> foot-caption;
+    in property <string> foot-tag;
+    in property <float> foot-power: 50;
+    in property <[FlowChip]> foot-zooms;
+    in property <[FlowChip]> foot-lengths;
+    in property <bool> foot-intro;
+    in property <bool> foot-back;
+    in property <bool> foot-smear;
+    in property <bool> foot-light;
+    in property <bool> foot-look;
+    in property <bool> foot-strobe;
+    in property <bool> foot-doubles;
+
+    // smart reframe
+    in property <[FlowChip]> shapes;
+    in property <bool> reframe-everywhere;
+    in property <bool> reframe-ready;
 
     // the check
     in property <bool> checked;
@@ -187,7 +232,7 @@ component Chips inherits Rectangle {
         y: Math.floor(i / root.columns) * 32px;
         width: root.w;
         height: 26px;
-        border-radius: Theme.r-sm;
+        border-radius: self.height / 2;
         background: item.on ? Theme.accent-soft : touch.has-hover ? Theme.field-hover : Theme.field;
         border-width: item.on ? 1px : 0px;
         border-color: Theme.accent;
@@ -296,6 +341,26 @@ component Head inherits Text {
     vertical-alignment: center;
     height: 18px;
     x: Theme.pad;
+}
+
+// A group of choices on a pane of its own, with its name over it.
+component Group inherits Rectangle {
+    in property <string> title;
+
+    border-radius: Theme.r-lg;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.line;
+
+    VerticalLayout {
+        padding-top: 10px;
+        padding-bottom: 12px;
+        spacing: 10px;
+        alignment: start;
+
+        if root.title != "": Head { text: root.title; }
+        @children
+    }
 }
 
 component Row inherits HorizontalLayout {
@@ -613,18 +678,30 @@ component WorkJob inherits Job {
     stop => { Flow.act("stop-work", ""); }
 }
 
-component MixtapePage inherits VerticalLayout {
-    padding-top: 10px;
-    padding-bottom: 16px;
+// The song an edit goes to, when there is more than one.
+component Songs inherits VerticalLayout {
     spacing: 10px;
-
-    Note { text: I18n.t("phoneMixtape.note"); }
     if Flow.mix-songs.length == 0: Note { text: I18n.t("phoneBeats.needSong"); }
     if Flow.mix-songs.length > 1: Chips {
         items: Flow.mix-songs;
         least: 150px;
         picked(id) => { Flow.act("mix-song", id); }
     }
+}
+
+// What a style's page is made of is laid in one column, or in two where
+// there is room, so the whole of it is seen at once.
+component Page inherits VerticalLayout {
+    in property <bool> two;
+
+    padding: 10px;
+    spacing: 10px;
+}
+
+component MixWords inherits Group {
+    title: I18n.t("phoneMixtape.title");
+    Note { text: I18n.t("phoneMixtape.note"); }
+    Songs { }
     Row {
         Field {
             value: Flow.mix-question;
@@ -647,6 +724,20 @@ component MixtapePage inherits VerticalLayout {
             edited(text) => { Flow.typed("mix-tag", text); }
         }
     }
+}
+
+component MixRhythm inherits Group {
+    title: I18n.t("phoneBeats.length");
+    Chips {
+        items: Flow.mix-lengths;
+        least: 56px;
+        picked(id) => { Flow.act("mix-length", id); }
+    }
+    Chips {
+        items: Flow.mix-flashes;
+        least: 130px;
+        picked(id) => { Flow.act("mix-flash", id); }
+    }
     Param {
         label: I18n.t("phoneHead.strength");
         rail: true;
@@ -657,21 +748,23 @@ component MixtapePage inherits VerticalLayout {
         unit: "%";
         changed(v) => { Flow.set("mix-power", v); }
     }
-    Head { text: I18n.t("phoneBeats.length"); }
-    Chips {
-        items: Flow.mix-lengths;
-        least: 64px;
-        picked(id) => { Flow.act("mix-length", id); }
-    }
-    Chips {
-        items: Flow.mix-flashes;
-        least: 130px;
-        picked(id) => { Flow.act("mix-flash", id); }
-    }
+}
+
+component MixLook inherits Group {
     SwitchRow {
         label: I18n.t("phoneMixtape.cutouts");
         checked: Flow.mix-cutouts;
         toggled => { Flow.act("mix-cutouts", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneMixtape.wave");
+        checked: Flow.mix-wave;
+        toggled => { Flow.act("mix-wave", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneMixtape.mirror");
+        checked: Flow.mix-mirror;
+        toggled => { Flow.act("mix-mirror", ""); }
     }
     SwitchRow {
         label: I18n.t("phoneMixtape.dark");
@@ -683,89 +776,254 @@ component MixtapePage inherits VerticalLayout {
         checked: Flow.mix-smear;
         toggled => { Flow.act("mix-smear", ""); }
     }
-    Head { text: "Head Bump"; }
+}
+
+component MixHead inherits Group {
+    title: "Head Bump";
     Chips {
         items: Flow.mix-bumps;
-        least: 130px;
+        least: 118px;
         picked(id) => { Flow.act("mix-bump", id); }
     }
 }
 
-component HeadPage inherits VerticalLayout {
-    padding-top: 10px;
-    padding-bottom: 16px;
-    spacing: 10px;
+component MixtapePage inherits Page {
+    if root.two: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            spacing: 10px;
+            alignment: start;
+            MixWords { }
+            MixRhythm { }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            spacing: 10px;
+            alignment: start;
+            MixLook { }
+            MixHead { }
+        }
+    }
+    if !root.two: MixWords { }
+    if !root.two: MixRhythm { }
+    if !root.two: MixLook { }
+    if !root.two: MixHead { }
+}
 
+component FootWords inherits Group {
+    title: I18n.t("phoneFootball.title");
+    Note { text: I18n.t("phoneFootball.note"); }
+    Songs { }
+    Row {
+        Field {
+            horizontal-stretch: 2;
+            value: Flow.foot-caption;
+            placeholder: I18n.t("phoneFootball.caption");
+            max-length: 80;
+            edited(text) => { Flow.typed("foot-caption", text); }
+        }
+        Field {
+            horizontal-stretch: 1;
+            value: Flow.foot-tag;
+            placeholder: I18n.t("phoneMixtape.tag");
+            max-length: 24;
+            edited(text) => { Flow.typed("foot-tag", text); }
+        }
+    }
+}
+
+component FootRhythm inherits Group {
+    title: I18n.t("phoneBeats.length");
+    Chips {
+        items: Flow.foot-lengths;
+        least: 56px;
+        picked(id) => { Flow.act("foot-length", id); }
+    }
+    Chips {
+        items: Flow.foot-zooms;
+        least: 104px;
+        picked(id) => { Flow.act("foot-zoom", id); }
+    }
+    Param {
+        label: I18n.t("phoneHead.strength");
+        rail: true;
+        value: Flow.foot-power;
+        minimum: 0;
+        maximum: 100;
+        default-value: 50;
+        unit: "%";
+        changed(v) => { Flow.set("foot-power", v); }
+    }
+}
+
+component FootLook inherits Group {
+    SwitchRow {
+        label: I18n.t("phoneFootball.intro");
+        checked: Flow.foot-intro;
+        toggled => { Flow.act("foot-intro", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneFootball.reverse");
+        checked: Flow.foot-back;
+        toggled => { Flow.act("foot-back", ""); }
+    }
+    SwitchRow {
+        label: "Motion Blur";
+        checked: Flow.foot-smear;
+        toggled => { Flow.act("foot-smear", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneFootball.light");
+        checked: Flow.foot-light;
+        toggled => { Flow.act("foot-light", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneFootball.look");
+        checked: Flow.foot-look;
+        toggled => { Flow.act("foot-look", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneFootball.doubles");
+        checked: Flow.foot-doubles;
+        toggled => { Flow.act("foot-doubles", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneFootball.strobe");
+        checked: Flow.foot-strobe;
+        toggled => { Flow.act("foot-strobe", ""); }
+    }
+}
+
+component FootballPage inherits Page {
+    if root.two: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            spacing: 10px;
+            alignment: start;
+            FootWords { }
+            FootRhythm { }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            FootLook { }
+        }
+    }
+    if !root.two: FootWords { }
+    if !root.two: FootRhythm { }
+    if !root.two: FootLook { }
+}
+
+component HeadStyles inherits Group {
+    title: I18n.t("phoneHead.title");
+    if !Flow.head-clip && !Flow.head-everywhere: Note {
+        text: I18n.t("phoneCatalogue.selectToApply");
+    }
+    Chips {
+        items: Flow.head-presets;
+        least: 118px;
+        picked(id) => { Flow.act("head-preset", id); }
+    }
     SwitchRow {
         label: I18n.t("phoneHits.allClips");
         checked: Flow.head-everywhere;
         toggled => { Flow.act("head-everywhere", ""); }
     }
-    if Flow.working: WorkJob { }
-    if !Flow.working: VerticalLayout {
-        spacing: 10px;
-        Outcome { }
-        if !Flow.head-clip && !Flow.head-everywhere: Note {
-            text: I18n.t("phoneCatalogue.selectToApply");
+    if Flow.head-on: SwitchRow {
+        label: I18n.t("phoneHead.everyone");
+        checked: Flow.head-everyone;
+        toggled => { Flow.act("head-everyone", ""); }
+    }
+    if Flow.head-on: Chips {
+        items: Flow.head-every;
+        least: 96px;
+        picked(id) => { Flow.act("head-every", id); }
+    }
+    if Flow.head-clip && !Flow.head-on: Note { text: I18n.t("phoneHead.note"); }
+    if Flow.head-clip && !Flow.head-on: Row {
+        Button {
+            block: true;
+            label: I18n.t("phoneHead.byHand");
+            clicked => { Flow.act("head-by-hand", ""); }
         }
-        Chips {
-            items: Flow.head-presets;
-            least: 130px;
-            picked(id) => { Flow.act("head-preset", id); }
+    }
+    if Flow.head-on: Note { text: I18n.t("phoneFlow.headRing"); }
+    if Flow.head-on: Row {
+        Button {
+            block: true;
+            label: I18n.t("phoneHead.again");
+            clicked => { Flow.act("head-again", ""); }
         }
-        if Flow.head-clip && !Flow.head-on: VerticalLayout {
-            spacing: 10px;
-            Note { text: I18n.t("phoneHead.note"); }
-            Row {
-                Button {
-                    block: true;
-                    label: I18n.t("phoneHead.byHand");
-                    clicked => { Flow.act("head-by-hand", ""); }
-                }
-            }
+        Button {
+            block: true;
+            label: I18n.t("phoneHead.off");
+            clicked => { Flow.act("head-off", ""); }
         }
-        if Flow.head-on: VerticalLayout {
-            spacing: 10px;
-            Chips {
-                items: Flow.head-every;
-                picked(id) => { Flow.act("head-every", id); }
-            }
-            SwitchRow {
-                label: I18n.t("phoneHead.everyone");
-                checked: Flow.head-everyone;
-                toggled => { Flow.act("head-everyone", ""); }
-            }
-            // A drag writes to the knob's own value, which drops its
-            // binding: it is seeded again whenever Rust says another.
-            for dial in Flow.head-dials: Rectangle {
-                property <FlowDial> data: dial;
-                height: knob.preferred-height;
-                changed data => { knob.value = self.data.value; }
+    }
+}
 
-                knob := Param {
-                    label: dial.label;
-                    rail: true;
-                    value: dial.value;
-                    minimum: dial.low;
-                    maximum: dial.high;
-                    default-value: dial.rest;
-                    unit: dial.unit;
-                    changed(v) => { Flow.set(dial.id, v); }
-                }
-            }
-            Note { text: I18n.t("phoneFlow.headRing"); }
-            Row {
-                Button {
-                    block: true;
-                    label: I18n.t("phoneHead.again");
-                    clicked => { Flow.act("head-again", ""); }
-                }
-                Button {
-                    block: true;
-                    label: I18n.t("phoneHead.off");
-                    clicked => { Flow.act("head-off", ""); }
-                }
-            }
+component HeadDials inherits Group {
+    // A drag writes to the knob's own value, which drops its binding: it is
+    // seeded again whenever Rust says another.
+    for dial in Flow.head-dials: Rectangle {
+        property <FlowDial> data: dial;
+        height: knob.preferred-height;
+        changed data => { knob.value = self.data.value; }
+
+        knob := Param {
+            label: dial.label;
+            rail: true;
+            value: dial.value;
+            minimum: dial.low;
+            maximum: dial.high;
+            default-value: dial.rest;
+            unit: dial.unit;
+            changed(v) => { Flow.set(dial.id, v); }
+        }
+    }
+}
+
+component HeadPage inherits Page {
+    if Flow.working: WorkJob { }
+    if !Flow.working: Outcome { }
+    if !Flow.working && root.two && Flow.head-on: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            HeadStyles { }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            HeadDials { }
+        }
+    }
+    if !Flow.working && !(root.two && Flow.head-on): HeadStyles { }
+    if !Flow.working && !root.two && Flow.head-on: HeadDials { }
+}
+
+component ReframePage inherits Page {
+    Group {
+        title: I18n.t("phoneReframe.title");
+        Note { text: I18n.t("phoneReframe.note"); }
+        Chips {
+            items: Flow.shapes;
+            least: 64px;
+            picked(id) => { Flow.act("shape", id); }
+        }
+        SwitchRow {
+            label: I18n.t("phoneHits.allClips");
+            checked: Flow.reframe-everywhere;
+            toggled => { Flow.act("reframe-everywhere", ""); }
         }
     }
 }
@@ -1169,6 +1427,54 @@ component MixtapeFoot inherits VerticalLayout {
     }
 }
 
+component FootballFoot inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 8px;
+
+    if Flow.working: WorkJob { }
+    if !Flow.working: Outcome { }
+    if !Flow.working: Row {
+        Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.sparkle;
+            label: I18n.t("phoneMixtape.go");
+            enabled: Flow.mix-ready;
+            clicked => { Flow.act("foot-make", ""); }
+        }
+        if Flow.mix-made: Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            label: I18n.t("phoneMixtape.other");
+            clicked => { Flow.act("foot-other", ""); }
+        }
+    }
+}
+
+component ReframeFoot inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 8px;
+
+    if Flow.working: WorkJob { }
+    if !Flow.working: Outcome { }
+    if !Flow.working: Row {
+        Button {
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.crop;
+            label: I18n.t("phoneReframe.go");
+            enabled: Flow.reframe-ready;
+            clicked => { Flow.act("reframe", ""); }
+        }
+    }
+}
+
 component CutoutFoot inherits VerticalLayout {
     padding-top: 10px;
     padding-bottom: 10px;
@@ -1199,111 +1505,147 @@ component CutoutFoot inherits VerticalLayout {
     }
 }
 
-export component FlowPage inherits Rectangle {
-    property <int> page;
-    /// The two rows of tabs over the page.
-    property <length> top: 78px;
-    /// What `panes::flow::bridge` knows each page by.
-    property <[string]> names: ["presets", "beat", "mixtape", "head", "cutout", "remap", "check", "words"];
+// A page in the list: its mark and its name, side by side in the rail and
+// one over the other in the strip.
+component TabButton inherits Rectangle {
+    in property <FlowTab> tab;
+    in property <bool> stacked;
+    property <bool> on: Flow.page == root.tab.id;
+    property <brush> ink: root.on ? Theme.fg
+        : touch.has-hover ? Theme.fg : Theme.fg-muted;
 
-    init => { Flow.shown(true); }
+    callback clicked();
 
-    function turn(to: int) {
-        root.page = to;
-        // A strip writes its own `current`, so each is told by hand where
-        // the other has gone.
-        upper.current = to < 4 ? to : -1;
-        lower.current = to < 4 ? -1 : to - 4;
-        Flow.act("page", root.names[to]);
+    border-radius: Theme.r;
+    background: root.on ? Theme.accent-soft
+        : touch.has-hover ? Theme.field : Colors.transparent;
+    border-width: root.on ? 1px : 0px;
+    border-color: Theme.accent.with-alpha(0.55);
+
+    Icon {
+        x: root.stacked ? (parent.width - self.width) / 2 : 11px;
+        y: root.stacked ? 6px : (parent.height - self.height) / 2;
+        glyph: root.tab.glyph;
+        size: 15px;
+        tint: root.on ? Theme.accent : root.ink;
+    }
+    Text {
+        x: root.stacked ? 2px : 35px;
+        y: root.stacked ? 23px : 0px;
+        width: parent.width - self.x - (root.stacked ? 2px : 6px);
+        height: root.stacked ? 14px : parent.height;
+        text: root.tab.label;
+        color: root.ink;
+        font-size: root.stacked ? Theme.fs-xs : Theme.fs;
+        font-weight: root.on ? Theme.weight-title : 400;
+        horizontal-alignment: root.stacked ? center : left;
+        vertical-alignment: center;
+        overflow: elide;
     }
 
-    VerticalLayout {
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// `pane` is OverFlow in a pane of its own, which says for itself when it
+/// is up. With room beside the page its list is a rail down the left; in
+/// the library's column it is a strip of marks over the page.
+export component FlowPage inherits Rectangle {
+    in property <bool> pane;
+
+    property <bool> railed: root.width >= 470px;
+    property <length> rail: root.railed ? 148px : 0px;
+    property <length> strip-w: (root.width - 16px) / 5;
+    property <length> top: root.railed ? 0px
+        : 12px + Math.ceil(Flow.tabs.length / 5) * 44px;
+    property <length> w: root.width - root.rail;
+    /// Two columns where each is as wide as the library's one.
+    property <bool> two: root.w >= 560px;
+
+    clip: true;
+
+    init => {
+        if (!root.pane) { Flow.shown(true); }
+        Flow.act("page", Flow.page);
+    }
+
+    function turn(to: string) {
+        Flow.page = to;
+        body.top();
+        Flow.act("page", to);
+    }
+
+    if root.railed: Rectangle {
         x: 0;
         y: 0;
-        width: parent.width;
+        width: root.rail;
+        height: root.height;
+
+        for tab[i] in Flow.tabs: TabButton {
+            x: 8px;
+            y: 10px + i * 38px;
+            width: root.rail - 12px;
+            height: 34px;
+            tab: tab;
+            clicked => { root.turn(tab.id); }
+        }
+    }
+    if !root.railed: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
         height: root.top;
-        padding: 8px;
-        spacing: 6px;
 
-        upper := SegmentedControl {
-            tabs: true;
-            options: [
-                I18n.t("phoneLibrary.presets"),
-                I18n.t("phoneFlow.beat"),
-                I18n.t("phoneMixtape.title"),
-                I18n.t("phoneHead.title"),
-            ];
-            current: 0;
-            changed(at) => { root.turn(at); }
-        }
-        lower := SegmentedControl {
-            tabs: true;
-            options: [
-                I18n.t("phoneCutout.title"),
-                "Remap",
-                I18n.t("phoneCheck.title"),
-                I18n.t("phoneAi.title"),
-            ];
-            current: -1;
-            changed(at) => { root.turn(at + 4); }
+        for tab[i] in Flow.tabs: TabButton {
+            x: 8px + Math.mod(i, 5) * root.strip-w;
+            y: 6px + Math.floor(i / 5) * 44px;
+            width: root.strip-w - 2px;
+            height: 42px;
+            stacked: true;
+            tab: tab;
+            clicked => { root.turn(tab.id); }
         }
     }
 
-    // A page each, so turning to one starts it at its top.
-    if root.page == 0: PaneScroll {
-        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
-        PresetsPage { }
+    body := PaneScroll {
+        x: root.rail;
+        y: root.top;
+        width: root.w;
+        height: Math.max(0px, root.height - root.top - foot.height);
+
+        if Flow.page == "presets": PresetsPage { }
+        if Flow.page == "beat": BeatPage { }
+        if Flow.page == "mixtape": MixtapePage { two: root.two; }
+        if Flow.page == "football": FootballPage { two: root.two; }
+        if Flow.page == "head": HeadPage { two: root.two; }
+        if Flow.page == "reframe": ReframePage { two: root.two; }
+        if Flow.page == "cutout": CutoutPage { }
+        if Flow.page == "remap": RemapPage { }
+        if Flow.page == "check": CheckPage { }
+        if Flow.page == "words": WordsPage { }
     }
-    if root.page == 1: Rectangle {
-        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
-        PaneScroll {
-            x: 0; y: 0; width: parent.width; height: Math.max(0px, parent.height - foot.preferred-height);
-            BeatPage { }
+
+    foot := Rectangle {
+        x: root.rail;
+        y: root.height - self.height;
+        width: root.w;
+        height: feet.preferred-height;
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            height: 1px;
+            visible: parent.height > 1px;
+            background: Theme.line;
         }
-        foot := Rectangle {
-            x: 0; y: parent.height - self.height; width: parent.width; height: self.preferred-height;
-            Rectangle { x: 0; y: 0; height: 1px; background: Theme.line; }
-            BeatFoot { }
+        feet := VerticalLayout {
+            if Flow.page == "beat": BeatFoot { }
+            if Flow.page == "mixtape": MixtapeFoot { }
+            if Flow.page == "football": FootballFoot { }
+            if Flow.page == "reframe": ReframeFoot { }
+            if Flow.page == "cutout": CutoutFoot { }
         }
-    }
-    if root.page == 2: Rectangle {
-        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
-        PaneScroll {
-            x: 0; y: 0; width: parent.width; height: Math.max(0px, parent.height - mix-foot.preferred-height);
-            MixtapePage { }
-        }
-        mix-foot := Rectangle {
-            x: 0; y: parent.height - self.height; width: parent.width; height: self.preferred-height;
-            Rectangle { x: 0; y: 0; height: 1px; background: Theme.line; }
-            MixtapeFoot { }
-        }
-    }
-    if root.page == 3: PaneScroll {
-        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
-        HeadPage { }
-    }
-    if root.page == 4: Rectangle {
-        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
-        PaneScroll {
-            x: 0; y: 0; width: parent.width; height: Math.max(0px, parent.height - cut-foot.preferred-height);
-            CutoutPage { }
-        }
-        cut-foot := Rectangle {
-            x: 0; y: parent.height - self.height; width: parent.width; height: self.preferred-height;
-            Rectangle { x: 0; y: 0; height: 1px; background: Theme.line; }
-            CutoutFoot { }
-        }
-    }
-    if root.page == 5: PaneScroll {
-        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
-        RemapPage { }
-    }
-    if root.page == 6: PaneScroll {
-        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
-        CheckPage { }
-    }
-    if root.page == 7: PaneScroll {
-        x: 0; y: root.top; width: parent.width; height: parent.height - root.top;
-        WordsPage { }
     }
 }

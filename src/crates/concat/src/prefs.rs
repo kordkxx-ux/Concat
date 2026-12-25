@@ -259,6 +259,10 @@ pub struct SavedLayout {
     pub wide: Option<crate::dock::SavedDock>,
     /// The dock a narrow one shows; see `studio::COMPACT_WIDTH`.
     pub compact: Option<crate::dock::SavedDock>,
+    /// The dock of the OverFlow space; see `dock::flow_dock`.
+    pub flow: Option<crate::dock::SavedDock>,
+    /// The window was left in that space.
+    pub in_flow: bool,
     /// The window's size in logical pixels when it was last not maximised,
     /// so a maximised window restored comes back to that size.
     pub width: Option<f32>,
@@ -471,6 +475,10 @@ pub struct Preferences {
     /// loud the cut plays is worth seeing before anyone thinks to ask, and
     /// the tray's meter button puts them away.
     pub vu_meters: Option<bool>,
+    /// Plain colours in place of the interface's glass. `None` follows the
+    /// machine: glass, but not where the window is drawn in software, where
+    /// a blur is a processor's work.
+    pub less_transparency: Option<bool>,
     /// Where model downloads look first: a `SourcePreference` by name.
     /// Absent is automatic.
     pub download_source: Option<String>,
@@ -589,6 +597,12 @@ impl Preferences {
     /// Whether the timeline shows its VU meters; see `vu_meters`.
     pub fn meters_shown(&self) -> bool {
         self.vu_meters.unwrap_or(true)
+    }
+
+    /// Whether the interface wears plain colours; see `less_transparency`.
+    pub fn less_transparency(&self) -> bool {
+        self.less_transparency
+            .unwrap_or_else(|| self.draws_in_software())
     }
 
     /// Whether a click in the lanes moves the playhead; see the field of

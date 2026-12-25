@@ -41,6 +41,8 @@ export enum PaneKind {
     keyframes,
     /// text to speech: a script, a voice, and the read
     speech,
+    /// OverFlow: whole edits in one press, and what goes with them
+    flow,
 }
 
 export global Panes {
@@ -63,6 +65,7 @@ export global Panes {
             : kind == PaneKind.inspector ? I18n.t("paneSwitcher.inspector")
             : kind == PaneKind.keyframes ? I18n.t("common.keyframes")
             : kind == PaneKind.speech ? I18n.t("speech.textToSpeech")
+            : kind == PaneKind.flow ? "OverFlow"
             : I18n.t("paneSwitcher.timeline");
     }
 
@@ -75,6 +78,7 @@ export global Panes {
             : kind == PaneKind.inspector ? "inspector"
             : kind == PaneKind.keyframes ? "keyframes"
             : kind == PaneKind.speech ? "speech"
+            : kind == PaneKind.flow ? "flow"
             : "timeline";
     }
 
@@ -88,6 +92,7 @@ export global Panes {
             : kind == PaneKind.inspector ? Glyph.settings
             : kind == PaneKind.keyframes ? Glyph.keyframe
             : kind == PaneKind.speech ? Glyph.volume
+            : kind == PaneKind.flow ? Glyph.sparkle
             : Glyph.rows;
     }
 }
@@ -252,14 +257,14 @@ export component PaneSwitcher inherits Rectangle {
         "pane:\{root.seat}:\{Panes.label(root.kind)}:\{Panes.id(root.kind)}";
 
     property <length> menu-w: 168px;
-    /// Six view rows, then the rule and the row that removes the panel, then
+    /// Seven view rows, then the rule and the row that removes the panel, then
     /// the surface's own padding. Summed here because a PopupWindow is sized
     /// by whoever places it — the same rule the context menu follows, and the
     /// same reason: a layout cannot report its height back up before it has
     /// somewhere to be laid out. When the Keyframes row arrived this still
     /// said four, and the row that removes the panel was the one under the
     /// clip: a new view is a new row here and in AddPaneButton.
-    property <length> list-h: 6 * 26px + 9px + 26px + 8px;
+    property <length> list-h: 7 * 26px + 9px + 26px + 8px;
     /// The whole list when the window has room for it under the button, and
     /// the room otherwise, with the rest reached by scrolling. Never under
     /// three rows: shorter than that is not a list worth scrolling, and
@@ -361,9 +366,10 @@ export component PaneSwitcher inherits Rectangle {
             // list it opens are one control in two states, and one tone for
             // both is what says so; `raised` put the list a step off the thing
             // it belongs to.
-            background: Theme.field;
+            background: Theme.sheet;
+            backdrop-blur: Theme.blur;
             border-width: 1px;
-            border-color: Theme.line-strong;
+            border-color: Theme.rim;
             border-radius: Theme.r;
             clip: true;
 
@@ -393,6 +399,11 @@ export component PaneSwitcher inherits Rectangle {
                         kind: PaneKind.inspector;
                         current: root.kind == PaneKind.inspector;
                         chosen => { menu.close(); root.picked(PaneKind.inspector); }
+                    }
+                    SwitchRow {
+                        kind: PaneKind.flow;
+                        current: root.kind == PaneKind.flow;
+                        chosen => { menu.close(); root.picked(PaneKind.flow); }
                     }
                     SwitchRow {
                         kind: PaneKind.keyframes;
@@ -433,9 +444,9 @@ export component AddPaneButton inherits Rectangle {
     callback added(kind: PaneKind);
 
     property <length> menu-w: 168px;
-    /// Six view rows and the surface's padding; held to the room under the
+    /// Seven view rows and the surface's padding; held to the room under the
     /// button the way the seat's own menu is.
-    property <length> list-h: 6 * 26px + 8px;
+    property <length> list-h: 7 * 26px + 8px;
     property <length> menu-h: Math.min(root.list-h, Math.max(3 * 26px + 8px,
         Panes.room-below(root.absolute-position.y + root.height + 4px)));
 
@@ -480,9 +491,10 @@ export component AddPaneButton inherits Rectangle {
             // list it opens are one control in two states, and one tone for
             // both is what says so; `raised` put the list a step off the thing
             // it belongs to.
-            background: Theme.field;
+            background: Theme.sheet;
+            backdrop-blur: Theme.blur;
             border-width: 1px;
-            border-color: Theme.line-strong;
+            border-color: Theme.rim;
             border-radius: Theme.r;
             clip: true;
 
@@ -502,6 +514,10 @@ export component AddPaneButton inherits Rectangle {
                     SwitchRow {
                         kind: PaneKind.inspector;
                         chosen => { menu.close(); root.added(PaneKind.inspector); }
+                    }
+                    SwitchRow {
+                        kind: PaneKind.flow;
+                        chosen => { menu.close(); root.added(PaneKind.flow); }
                     }
                     SwitchRow {
                         kind: PaneKind.keyframes;

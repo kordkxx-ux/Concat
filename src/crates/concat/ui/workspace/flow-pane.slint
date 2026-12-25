@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Zakk Media
+
+import { FlowPage } from "flow-page.slint";
+import { Pane, PaneHeader } from "pane.slint";
+import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
+
+// OverFlow as a pane of the workspace: the library's page of the same name
+// with the room to show a whole Mixtape or Head Bump at once. The title
+// bar's switch opens it over the window's left half; see `dock::flow_dock`.
+export component FlowPane inherits Pane {
+    in property <int> pane-seat;
+    in property <bool> pane-removable;
+    callback pane-picked(kind: PaneKind);
+    callback pane-removed();
+
+    PaneHeader {
+        title: "OverFlow";
+
+        VerticalLayout {
+            alignment: center;
+            PaneSwitcher {
+                kind: PaneKind.flow;
+                seat: root.pane-seat;
+                removable: root.pane-removable;
+                picked(kind) => { root.pane-picked(kind); }
+                removed => { root.pane-removed(); }
+            }
+        }
+    }
+
+    FlowPage {
+        vertical-stretch: 1;
+        pane: true;
+    }
+}

@@ -317,6 +317,23 @@ pub fn default_dock() -> Dock {
     }
 }
 
+/// The OverFlow space: its page wide enough for the whole of a Mixtape or a
+/// Head Bump down the window's left, and beside it the monitor over the
+/// timeline, to see what the page did.
+pub fn flow_dock() -> Dock {
+    Dock::Split {
+        columns: true,
+        ratio: 0.45,
+        first: Dock::leaf(PaneKind::Flow),
+        second: Box::new(Dock::Split {
+            columns: false,
+            ratio: 0.58,
+            first: Dock::leaf(PaneKind::Preview),
+            second: Dock::leaf(PaneKind::Timeline),
+        }),
+    }
+}
+
 /// A dock as the settings file keeps it between runs: the same tree, with
 /// each view by name, so a view renamed or added later fails one layout
 /// and never the whole file.
@@ -344,6 +361,7 @@ fn pane_name(kind: PaneKind) -> &'static str {
         PaneKind::Timeline => "timeline",
         PaneKind::Keyframes => "keyframes",
         PaneKind::Speech => "speech",
+        PaneKind::Flow => "flow",
     }
 }
 
@@ -355,6 +373,7 @@ fn pane_of(name: &str) -> Option<PaneKind> {
         "timeline" => PaneKind::Timeline,
         "keyframes" => PaneKind::Keyframes,
         "speech" => PaneKind::Speech,
+        "flow" => PaneKind::Flow,
         _ => return None,
     })
 }
