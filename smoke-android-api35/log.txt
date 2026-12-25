@@ -1,0 +1,326 @@
+12-25 14:30:16.510  4477  4477 I concat  : concat_host::logs: build: Concat 0.2.14 · android-x86_64 · commit 32a72ac73937 · optimised build
+12-25 14:30:16.510  4477  4477 I concat  : concat_host::logs: system: Android 15 (API 35) · Google sdk_gphone64_x86_64
+12-25 14:30:16.511  4477  4477 I concat  : concat_host::logs: cpu: Android virtual processor · 4 threads · has sse4.2 avx f16c · lacks avx2 fma bmi2 avx512f
+12-25 14:30:16.511  4477  4477 I concat  : concat_host::logs: memory: 3.83 GB
+12-25 14:30:16.511  4477  4477 I concat  : concat_host::logs: log: /data/user/0/media.zykhor.editor/files/app.concat.editor/logs/concat-20261225-143016.log · Concat at info
+12-25 14:30:16.511  4477  4477 W concat  : concat_host::logs: last run: concat-20261225-142903.log did not end cleanly (it crashed, was killed, or the machine went down), with no error in its log
+12-25 14:30:16.511  4477  4477 I concat  : concat_mobile::jni: Concat 0.2.14 starting
+12-25 14:30:17.847  4477  4492 I concat  : smoke: exporting /storage/emulated/0/Android/data/media.zykhor.editor/files/smoke-export.mov
+12-25 14:30:17.956  4477  4492 W concat  : concat_host::projects: projects: the recents list is changed without a lock other processes see: lock() not supported
+12-25 14:30:18.230  4477  4492 W concat  : concat_host::projects: projects: the recents list is changed without a lock other processes see: lock() not supported
+12-25 14:30:18.864  4477  4492 I concat  : smoke: note: storage cleaned right, in 1017 ms
+12-25 14:30:18.878  4477  4492 W concat  : concat_host::projects: projects: the recents list is changed without a lock other processes see: lock() not supported
+12-25 14:30:18.985  4477  4492 I concat  : concat_host::jobs: jobs: 4 cores, a pool of 3; frame 2; save 1; foreground 1 (up to 3 wide); prefetch 2 (up to 1 wide); background 1 (up to 3 wide); io 4
+12-25 14:30:20.879  4477  4557 I concat  : smoke: note: reverse ended in reverse.done 
+12-25 14:30:20.886  4477  4559 I concat  : smoke: note: there and back in 2 clips, 0.4 s
+12-25 14:30:21.855  4477  4557 I concat  : smoke: note: smooth ended in smooth.done 
+12-25 14:30:21.863  4477  4492 I concat  : smoke: note: smooth shown: true
+12-25 14:30:21.884  4477  4557 I concat  : smoke: note: a cutout above: true, 3 clips
+12-25 14:30:36.028  4477  4570 I concat  : concat_media::hardware: video decode on MediaCodec through h264_mediacodec
+12-25 14:31:13.857  4477  5052 I concat  : smoke: note: cutout ended in cutout.done 
+12-25 14:31:13.904  4477  4567 I concat  : concat_host::export: export: 720x1280 30.000 fps · h264 · 0 kbps · 1 clips
+12-25 14:31:15.206  4477  4567 W concat  : wgpu_core::instance: Missing downlevel flags: DownlevelFlags(SURFACE_VIEW_FORMATS)
+12-25 14:31:15.206  4477  4567 W concat  : The underlying API or device in use does not support enough features to be a fully compliant implementation of WebGPU. A subset of the features can still be used. If you are running this program on native and not in a browser and wish to limit the features you use to the supported subset, call Adapter::downlevel_properties or Device::downlevel_properties to get a listing of the features the current platform supports.
+12-25 14:31:15.206  4477  4567 W concat  : wgpu_core::instance: DownlevelCapabilities {
+12-25 14:31:15.206  4477  4567 W concat  :     flags: DownlevelFlags(
+12-25 14:31:15.206  4477  4567 W concat  :         COMPUTE_SHADERS | FRAGMENT_WRITABLE_STORAGE | INDIRECT_EXECUTION | BASE_VERTEX | READ_ONLY_DEPTH_STENCIL | NON_POWER_OF_TWO_MIPMAPPED_TEXTURES | CUBE_ARRAY_TEXTURES | COMPARISON_SAMPLERS | INDEPENDENT_BLEND | VERTEX_STORAGE | ANISOTROPIC_FILTERING | FRAGMENT_STORAGE | MULTISAMPLED_SHADING | DEPTH_TEXTURE_AND_BUFFER_COPIES | WEBGPU_TEXTURE_FORMAT_SUPPORT | BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED | UNRESTRICTED_INDEX_BUFFER | FULL_DRAW_INDEX_UINT32 | DEPTH_BIAS_CLAMP | VIEW_FORMATS | UNRESTRICTED_EXTERNAL_TEXTURE_COPIES | NONBLOCKING_QUERY_RESOLVE | SHADER_F16_IN_F32 | MSL2_1 | TEXTURE_COMPRESSION,
+12-25 14:31:15.206  4477  4567 W concat  :     ),
+12-25 14:31:15.206  4477  4567 W concat  :     limits: DownlevelLimits,
+12-25 14:31:15.206  4477  4567 W concat  :     shader_model: Sm5,
+12-25 14:31:15.206  4477  4567 W concat  : }
+12-25 14:31:15.609  4477  4567 I concat  : concat_render::memory: gpu: memory of SwiftShader Device (Subzero) (Vulkan) as the compositor's device opened · heap 0, on the card, mapped for the CPU · size 2.00 GB · budget unknown · Concat uses unknown
+12-25 14:31:20.236  4477  4567 I concat  : concat_render::ladder: gpu: previews draw on SwiftShader Device (Subzero) (Cpu, Vulkan)
+12-25 14:31:23.691  4477  4567 I concat  : concat_export: export: drawing on SwiftShader Device (Subzero) (Cpu, Vulkan)
+12-25 14:31:23.819  4477  5426 I concat  : concat_export: export: encoding with h264_mediacodec (hardware)
+12-25 14:31:31.545  4477  4567 I concat  : concat_host::export: export: rendering · 60 frames
+12-25 14:32:24.528  4477  4567 I concat  : concat_host::export: export: rendering · frame 15 of 60
+12-25 14:33:19.794  4477  4567 I concat  : concat_host::export: export: rendering · frame 30 of 60
+12-25 14:34:12.854  4477  4567 I concat  : concat_host::export: export: rendering · frame 45 of 60
+12-25 14:35:07.645  4477  4567 I concat  : concat_host::export: export: muxing · 60 frames
+12-25 14:35:07.690  4477  4567 I concat  : concat_log::op: export: done in 3 m 54 s · 60 frames at 0.3 fps · sound mixed alongside the picture in 588 ms, 720x1280 at 30 fps, encoded with h264_mediacodec (hardware), drawn on SwiftShader Device (Subzero) (Cpu, Vulkan), picture 60 of 60 frames at 0.3 fps: planning 7.9 ms, waiting for footage 0 µs, seeking footage 4.17 s for 60 frames, drawing 3 m 35 s, waiting for the encoder 65 ms, encoding 3.57 s alongside, sought footage decoded 90 frames: h264_mediacodec on MediaCodec (1 reader) · render 3 m 54 s · mux 40 ms
+12-25 14:35:09.143  4477  6251 I concat  : concat_media::encode: hevc_mediacodec does not open here at 720x1280: open encoder failed for probe.mp4: Generic error in an external library · [amediacodec_ndk @ 0x7c50e5478dc0] Encoder configure failed, -10000; [hevc_mediacodec @ 0x7c509542c340] MediaCodec configure failed, Generic error in an external library
+12-25 14:35:09.807  4477  4559 I concat  : smoke: note: codecs: PhoneCodecs(ready=true, written=[h264, av1, prores-4444, gif, png], onChip=[h264, hevc, av1])
+12-25 14:35:09.908  4477  4567 I concat  : concat_host::export: export: 1080x1920 30.000 fps · png · 0 kbps · 1 clips
+12-25 14:35:12.935  4477  4567 I concat  : concat_export: export: drawing on SwiftShader Device (Subzero) (Cpu, Vulkan)
+12-25 14:35:12.936  4477  6303 I concat  : concat_export: export: encoding with png (software)
+12-25 14:35:20.177  4477  4567 I concat  : concat_host::export: export: rendering · 1 frames
+12-25 14:35:23.588  4477  4567 I concat  : concat_log::op: export: done in 13.7 s · 1 frames at 0.1 fps · 1080x1920 at 30 fps, encoded with png (software), drawn on SwiftShader Device (Subzero) (Cpu, Vulkan), picture 1 of 1 frames at 0.1 fps: planning 70 µs, waiting for footage 0 µs, seeking footage 142 ms for 1 frames, drawing 7.10 s, waiting for the encoder 3 µs, encoding 598 ms alongside, sought footage decoded 1 frames: h264_mediacodec on MediaCodec (1 reader) · render 13.7 s
+12-25 14:35:23.593  4477  4567 I concat  : concat_host::export: export: 320x568 15.000 fps · gif · 0 kbps · 1 clips
+12-25 14:35:26.809  4477  4567 I concat  : concat_export: export: drawing on SwiftShader Device (Subzero) (Cpu, Vulkan)
+12-25 14:35:26.809  4477  6360 I concat  : concat_export: export: encoding with gif (software)
+12-25 14:35:31.012  4477  4567 I concat  : concat_host::export: export: rendering · 2 frames
+12-25 14:35:33.052  4477  4567 I concat  : concat_host::export: export: rendering · frame 1 of 2
+12-25 14:35:33.390  4477  4567 I concat  : concat_log::op: export: done in 9.80 s · 2 frames at 0.2 fps · 320x568 at 15 fps, encoded with gif (software), drawn on SwiftShader Device (Subzero) (Cpu, Vulkan), picture 2 of 2 frames at 0.3 fps: planning 109 µs, waiting for footage 0 µs, seeking footage 193 ms for 2 frames, drawing 6.05 s, waiting for the encoder 3 µs, encoding 68 ms alongside, sought footage decoded 2 frames: h264_mediacodec on MediaCodec (1 reader) · render 9.80 s
+12-25 14:35:33.392  4477  4567 I concat  : concat_host::export: export: 480x854 30.000 fps · hevc · 0 kbps · 1 clips
+12-25 14:35:36.646  4477  4567 I concat  : concat_export: export: drawing on SwiftShader Device (Subzero) (Cpu, Vulkan)
+12-25 14:35:37.370  4477  6415 I concat  : concat_export: export: encoding with hevc_mediacodec (hardware)
+12-25 14:35:42.018  4477  4567 I concat  : concat_host::export: export: rendering · 3 frames
+12-25 14:35:44.322  4477  4567 I concat  : concat_host::export: export: rendering · frame 1 of 3
+12-25 14:35:46.463  4477  4567 I concat  : concat_host::export: export: rendering · frame 2 of 3
+12-25 14:35:47.471  4477  4567 I concat  : concat_host::export: export: muxing · 3 frames
+12-25 14:35:47.492  4477  4567 I concat  : concat_log::op: export: done in 14.1 s · 3 frames at 0.2 fps · sound mixed alongside the picture in 320 ms, 480x854 at 30 fps, encoded with hevc_mediacodec (hardware), drawn on SwiftShader Device (Subzero) (Cpu, Vulkan), picture 3 of 3 frames at 0.3 fps: planning 166 µs, waiting for footage 0 µs, seeking footage 125 ms for 3 frames, drawing 8.94 s, waiting for the encoder 459 µs, encoding 348 ms alongside, sought footage decoded 2 frames: h264_mediacodec on MediaCodec (1 reader) · render 14.1 s · mux 20 ms
+12-25 14:35:47.578  4477  4559 I concat  : smoke: note: Frame ended in Done(bytes=628174, published=content://media/external_primary/images/media/1000000022, note=null), h264 instead: false
+12-25 14:35:47.578  4477  4559 I concat  : smoke: note: Gif ended in Done(bytes=57519, published=content://media/external_primary/images/media/1000000023, note=null), h264 instead: false
+12-25 14:35:47.578  4477  4559 I concat  : smoke: note: Video ended in Done(bytes=53027, published=content://media/external_primary/video/media/1000000024, note=null), h264 instead: false
+12-25 14:35:48.676  4477  4570 I concat  : concat_footage::people: footage: 2.00 s of picture looked at for people in 992 ms
+12-25 14:35:48.743  4477  5051 I concat  : smoke: note: heads ended in heads.done after 1165 ms: []
+12-25 14:35:48.756  4477  5050 I concat  : smoke: note: reframe: {"changed":true,"actions":[{"action":"reframe","ok":true,"clips":["c7"]}]}
+12-25 14:35:48.759  4477  6250 I concat  : smoke: note: head bump: {"changed":true,"actions":[{"action":"head_bump","ok":true,"note":"no song was listened to here, so it moves at the tempo set in it: beats.find on the song, then again"},{"action":"motion_blur","ok":true}]}
+12-25 14:35:48.772  4477  6495 I concat  : smoke: note: layers: {"changed":true,"actions":[{"action":"cutout_in","ok":true,"clips":["c45"]},{"action":"duplicate_over","ok":true,"clips":["c50"]}]}
+12-25 14:36:22.536  4477  4570 I concat  : concat_footage::sound: footage: 1.50 s of sound heard in 33.7 s: 0 stretches of speech
+12-25 14:36:22.541  4477  5053 I concat  : smoke: note: the sound ended in transcript.done : known true, 0 pauses
+12-25 14:36:22.582  4477  5053 I concat  : smoke: note: captions: [Caption(id=c56, laneId=t55, start=0.0, end=0.5, text=Cut the words, words=[CaptionWord(text=Cut, keyword=false), CaptionWord(text=the, keyword=false), CaptionWord(text=words, keyword=true)], keywordColor=#ffe14d), Caption(id=c57, laneId=t55, start=0.5, end=1.0, text=and the picture goes, words=[CaptionWord(text=and, keyword=false), CaptionWord(text=the, keyword=false), CaptionWord(text=picture, keyword=false), CaptionWord(text=goes, keyword=false)], keywordColor=#ffe14d)], 1 replaced
+12-25 14:36:25.041  4477  6753 W concat  : wgpu_core::instance: Missing downlevel flags: DownlevelFlags(SURFACE_VIEW_FORMATS)
+12-25 14:36:25.041  4477  6753 W concat  : The underlying API or device in use does not support enough features to be a fully compliant implementation of WebGPU. A subset of the features can still be used. If you are running this program on native and not in a browser and wish to limit the features you use to the supported subset, call Adapter::downlevel_properties or Device::downlevel_properties to get a listing of the features the current platform supports.
+12-25 14:36:25.042  4477  6753 W concat  : wgpu_core::instance: DownlevelCapabilities {
+12-25 14:36:25.042  4477  6753 W concat  :     flags: DownlevelFlags(
+12-25 14:36:25.042  4477  6753 W concat  :         COMPUTE_SHADERS | FRAGMENT_WRITABLE_STORAGE | INDIRECT_EXECUTION | BASE_VERTEX | READ_ONLY_DEPTH_STENCIL | NON_POWER_OF_TWO_MIPMAPPED_TEXTURES | CUBE_ARRAY_TEXTURES | COMPARISON_SAMPLERS | INDEPENDENT_BLEND | VERTEX_STORAGE | ANISOTROPIC_FILTERING | FRAGMENT_STORAGE | MULTISAMPLED_SHADING | DEPTH_TEXTURE_AND_BUFFER_COPIES | WEBGPU_TEXTURE_FORMAT_SUPPORT | BUFFER_BINDINGS_NOT_16_BYTE_ALIGNED | UNRESTRICTED_INDEX_BUFFER | FULL_DRAW_INDEX_UINT32 | DEPTH_BIAS_CLAMP | VIEW_FORMATS | UNRESTRICTED_EXTERNAL_TEXTURE_COPIES | NONBLOCKING_QUERY_RESOLVE | SHADER_F16_IN_F32 | MSL2_1 | TEXTURE_COMPRESSION,
+12-25 14:36:25.042  4477  6753 W concat  :     ),
+12-25 14:36:25.042  4477  6753 W concat  :     limits: DownlevelLimits,
+12-25 14:36:25.042  4477  6753 W concat  :     shader_model: Sm5,
+12-25 14:36:25.042  4477  6753 W concat  : }
+12-25 14:36:25.863  4477  6748 I concat  : concat_host::copies: copies: /storage/emulated/0/Android/data/media.zykhor.editor/files/smoke-export.mov has its light copy
+12-25 14:36:26.117  4477  5050 I concat  : smoke: shot: transform
+12-25 14:36:27.031  4477  6753 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 2013 ms
+12-25 14:36:27.031  4477  6753 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 2013 ms
+12-25 14:36:32.210  4477  6898 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 314 ms
+12-25 14:36:32.210  4477  6898 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 314 ms
+12-25 14:36:33.618  4477  4559 I concat  : smoke: shot: curve
+12-25 14:36:38.951  4477  6927 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 351 ms
+12-25 14:36:38.953  4477  6927 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 351 ms
+12-25 14:36:41.121  4477  5051 I concat  : smoke: shot: library
+12-25 14:36:43.941  4477  6929 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:36:43.941  4477  6929 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:36:44.808  4477  6923 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:36:44.808  4477  6923 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:36:46.924  4477  6961 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 687 ms
+12-25 14:36:46.924  4477  6961 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 687 ms
+12-25 14:36:48.624  4477  6921 I concat  : smoke: shot: presets
+12-25 14:36:54.192  4477  6987 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 372 ms
+12-25 14:36:54.192  4477  6987 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 372 ms
+12-25 14:36:56.129  4477  5053 I concat  : smoke: shot: layer
+12-25 14:37:00.372  4477  6989 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:37:00.372  4477  6989 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:37:01.538  4477  7014 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 317 ms
+12-25 14:37:01.538  4477  7014 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 317 ms
+12-25 14:37:03.669  4477  6250 I concat  : smoke: shot: transitions
+12-25 14:37:09.141  4477  7041 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 300 ms
+12-25 14:37:09.141  4477  7041 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 300 ms
+12-25 14:37:11.170  4477  5051 I concat  : smoke: shot: colour
+12-25 14:37:16.563  4477  7068 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 969 ms
+12-25 14:37:16.563  4477  7068 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 969 ms
+12-25 14:37:18.715  4477  6934 I concat  : smoke: shot: cutout
+12-25 14:37:23.352  4477  7070 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:37:23.352  4477  7070 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:37:23.555  4477  7094 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 92 ms
+12-25 14:37:23.555  4477  7094 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 92 ms
+12-25 14:37:26.216  4477  4559 I concat  : smoke: shot: headbump
+12-25 14:37:31.098  4477  7128 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 209 ms
+12-25 14:37:31.098  4477  7128 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 209 ms
+12-25 14:37:33.716  4477  5051 I concat  : smoke: shot: mixtape
+12-25 14:37:38.594  4477  7130 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:37:38.594  4477  7130 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:37:38.626  4477  7161 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 538 ms
+12-25 14:37:38.626  4477  7161 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 538 ms
+12-25 14:37:41.217  4477  6250 I concat  : smoke: shot: football
+12-25 14:37:46.090  4477  7194 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 519 ms
+12-25 14:37:46.090  4477  7194 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 519 ms
+12-25 14:37:48.718  4477  6934 I concat  : smoke: shot: motionblur
+12-25 14:37:53.645  4477  7229 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 510 ms
+12-25 14:37:53.645  4477  7229 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 510 ms
+12-25 14:37:56.218  4477  4559 I concat  : smoke: shot: reframe
+12-25 14:38:01.162  4477  7263 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 526 ms
+12-25 14:38:01.162  4477  7263 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 526 ms
+12-25 14:38:03.719  4477  6936 I concat  : smoke: shot: sounds
+12-25 14:38:09.129  4477  7297 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 978 ms
+12-25 14:38:09.129  4477  7297 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 978 ms
+12-25 14:38:11.220  4477  6936 I concat  : smoke: shot: voice
+12-25 14:38:16.587  4477  7331 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 768 ms
+12-25 14:38:16.590  4477  7331 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 768 ms
+12-25 14:38:18.720  4477  6936 I concat  : smoke: shot: volume
+12-25 14:38:23.464  4477  7365 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 191 ms
+12-25 14:38:23.464  4477  7365 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 191 ms
+12-25 14:38:26.221  4477  6936 I concat  : smoke: shot: duck
+12-25 14:38:31.087  4477  7398 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 527 ms
+12-25 14:38:31.087  4477  7398 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 527 ms
+12-25 14:38:33.722  4477  6921 I concat  : smoke: shot: track
+12-25 14:38:38.587  4477  7431 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 512 ms
+12-25 14:38:38.587  4477  7431 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 512 ms
+12-25 14:38:41.222  4477  6921 I concat  : smoke: shot: stabilize
+12-25 14:38:45.224  4477  6921 I concat  : smoke: note: stabilized: Success([SteadyClip(clipId=c7, measured=true, skipped=false, zoom=1.0, needed=1.0)])
+12-25 14:38:45.945  4477  7467 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:38:45.945  4477  7467 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:38:46.293  4477  7464 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 773 ms
+12-25 14:38:46.294  4477  7464 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 773 ms
+12-25 14:38:46.498  4477  7460 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:38:46.498  4477  7460 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:38:48.725  4477  6250 I concat  : smoke: shot: mask
+12-25 14:38:54.139  4477  7500 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 1064 ms
+12-25 14:38:54.139  4477  7500 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 1064 ms
+12-25 14:38:56.226  4477  6936 I concat  : smoke: shot: brush
+12-25 14:39:00.968  4477  7533 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 405 ms
+12-25 14:39:00.968  4477  7533 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 405 ms
+12-25 14:39:03.727  4477  6921 I concat  : smoke: shot: beats
+12-25 14:39:08.690  4477  7566 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 591 ms
+12-25 14:39:08.690  4477  7566 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 591 ms
+12-25 14:39:11.227  4477  6921 I concat  : smoke: shot: ai
+12-25 14:39:15.521  4477  7604 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:39:15.521  4477  7604 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:39:16.400  4477  7602 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 850 ms
+12-25 14:39:16.400  4477  7602 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 850 ms
+12-25 14:39:16.523  4477  7598 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:39:16.523  4477  7598 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:39:18.728  4477  5051 I concat  : smoke: shot: critic
+12-25 14:39:23.737  4477  7637 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 738 ms
+12-25 14:39:23.737  4477  7637 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 738 ms
+12-25 14:39:26.229  4477  6250 I concat  : smoke: shot: script
+12-25 14:39:31.089  4477  7670 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 586 ms
+12-25 14:39:31.090  4477  7670 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 586 ms
+12-25 14:39:33.729  4477  5051 I concat  : smoke: shot: captionlist
+12-25 14:39:38.433  4477  7735 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 390 ms
+12-25 14:39:38.434  4477  7735 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 390 ms
+12-25 14:39:41.230  4477  6250 I concat  : smoke: shot: remap
+12-25 14:39:46.280  4477  7767 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 684 ms
+12-25 14:39:46.280  4477  7767 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 684 ms
+12-25 14:39:48.731  4477  7788 I concat  : smoke: shot: hits
+12-25 14:39:53.327  4477  7816 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 260 ms
+12-25 14:39:53.327  4477  7816 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 260 ms
+12-25 14:39:56.231  4477  7786 I concat  : smoke: shot: speed
+12-25 14:40:01.004  4477  7849 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 475 ms
+12-25 14:40:01.015  4477  7849 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 475 ms
+12-25 14:40:03.732  4477  7780 I concat  : smoke: shot: text
+12-25 14:40:09.084  4477  7884 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 1026 ms
+12-25 14:40:09.084  4477  7884 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 1026 ms
+12-25 14:40:11.233  4477  7791 I concat  : smoke: shot: export.line
+12-25 14:40:16.284  4477  7922 I concat  : concat_media::encode: hevc_mediacodec does not open here at 1080x1920: open encoder failed for probe.mp4: Generic error in an external library · [amediacodec_ndk @ 0x7c50e547f880] Encoder configure failed, -10000; [hevc_mediacodec @ 0x7c509546ca00] MediaCodec configure failed, Generic error in an external library
+12-25 14:40:16.785  4477  7917 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 592 ms
+12-25 14:40:16.785  4477  7917 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 592 ms
+12-25 14:40:18.734  4477  7788 I concat  : smoke: shot: export
+12-25 14:40:24.609  4477  7966 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 774 ms
+12-25 14:40:24.609  4477  7966 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 774 ms
+12-25 14:40:26.235  4477  7780 I concat  : smoke: shot: export.own
+12-25 14:40:31.002  4477  8000 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 377 ms
+12-25 14:40:31.002  4477  8000 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 377 ms
+12-25 14:40:33.735  4477  7791 I concat  : smoke: shot: before
+12-25 14:40:38.452  4477  8033 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 433 ms
+12-25 14:40:38.452  4477  8033 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 433 ms
+12-25 14:40:41.236  4477  7788 I concat  : smoke: shot: editor
+12-25 14:40:45.317  4477  7788 I concat  : smoke: note: song: 2 marks, beats zoom, top lane shown: false
+12-25 14:40:46.015  4477  8068 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 382 ms
+12-25 14:40:46.016  4477  8068 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 382 ms
+12-25 14:40:48.818  4477  7786 I concat  : smoke: shot: marks
+12-25 14:40:52.903  4477  4570 I concat  : concat_footage::hits: footage: 12.0 s of sound heard for drums in 81 ms: 12 kicks, 12 snares
+12-25 14:40:52.912  4477  7786 I concat  : smoke: note: Zoom on 12 kicks and 12 snares: {"changed":true,"actions":[{"action":"react","ok":true}]}, 5 keys
+12-25 14:40:52.916  4477  7786 I concat  : smoke: note: Flash on 12 kicks and 12 snares: {"changed":true,"actions":[{"action":"add_effect","ok":true},{"action":"react","ok":true}]}, 4 keys
+12-25 14:40:53.683  4477  8126 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 442 ms
+12-25 14:40:53.683  4477  8126 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 442 ms
+12-25 14:40:56.429  4477  7791 I concat  : smoke: shot: react
+12-25 14:41:01.698  4477  8161 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 504 ms
+12-25 14:41:01.698  4477  8161 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 504 ms
+12-25 14:41:03.930  4477  7791 I concat  : smoke: shot: export.gif
+12-25 14:41:08.170  4477  8163 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:08.170  4477  8163 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:08.990  4477  8194 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 624 ms
+12-25 14:41:08.991  4477  8194 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 624 ms
+12-25 14:41:11.430  4477  7782 I concat  : smoke: shot: pick
+12-25 14:41:16.585  4477  8227 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 862 ms
+12-25 14:41:16.585  4477  8227 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 862 ms
+12-25 14:41:17.036  4477  8229 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:17.036  4477  8229 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:17.708  4477  8223 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:41:17.708  4477  8223 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:41:18.931  4477  7791 I concat  : smoke: shot: rig
+12-25 14:41:24.147  4477  8261 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 923 ms
+12-25 14:41:24.147  4477  8261 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 923 ms
+12-25 14:41:26.432  4477  5051 I concat  : smoke: shot: camera
+12-25 14:41:31.595  4477  8295 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 693 ms
+12-25 14:41:31.595  4477  8295 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 693 ms
+12-25 14:41:33.934  4477  7788 I concat  : smoke: shot: ai.plan
+12-25 14:41:38.960  4477  8328 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 416 ms
+12-25 14:41:38.961  4477  8328 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 416 ms
+12-25 14:41:39.012  4477  8331 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:39.012  4477  8331 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:39.419  4477  8324 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:41:39.419  4477  8324 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:41:39.772  4477  8339 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:39.772  4477  8339 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:40.514  4477  8324 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:41:40.514  4477  8324 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:41:41.435  4477  7785 I concat  : smoke: shot: ai.done
+12-25 14:41:44.643  4477  8342 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:44.643  4477  8342 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:41:44.697  4477  8324 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:41:44.697  4477  8324 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:41:46.161  4477  8379 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 1080x1920 up in 102 ms
+12-25 14:41:46.161  4477  8379 I concat  : concat_mobile::render: the preview is on a 1080x1920 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 1080x1920 up in 102 ms
+12-25 14:41:48.937  4477  7781 I concat  : smoke: shot: full
+12-25 14:41:56.440  4477  7781 I concat  : smoke: shot: home
+12-25 14:42:05.764  4477  8481 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 649 ms
+12-25 14:42:05.764  4477  8481 I concat  : concat_mobile::render: the preview is on a 436x775 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 649 ms
+12-25 14:42:07.941  4477  7782 I concat  : smoke: shot: side.editor
+12-25 14:42:13.298  4477  8508 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 747 ms
+12-25 14:42:13.298  4477  8508 I concat  : concat_mobile::render: the preview is on a 436x775 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 747 ms
+12-25 14:42:15.442  4477  7781 I concat  : smoke: shot: side.transform
+12-25 14:42:19.817  4477  8510 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:42:19.817  4477  8510 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:42:19.819  4477  8551 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:42:19.819  4477  8551 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:42:20.461  4477  8548 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 385 ms
+12-25 14:42:20.461  4477  8548 I concat  : concat_mobile::render: the preview is on a 436x775 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 385 ms
+12-25 14:42:20.822  4477  8544 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:42:20.822  4477  8544 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:42:22.943  4477  7782 I concat  : smoke: shot: side.library
+12-25 14:42:28.142  4477  8569 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 451 ms
+12-25 14:42:28.142  4477  8569 I concat  : concat_mobile::render: the preview is on a 436x775 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 451 ms
+12-25 14:42:30.445  4477  8437 I concat  : smoke: shot: side.mixtape
+12-25 14:42:36.164  4477  8603 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 886 ms
+12-25 14:42:36.164  4477  8603 I concat  : concat_mobile::render: the preview is on a 436x775 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 436x775 up in 886 ms
+12-25 14:42:37.946  4477  8437 I concat  : smoke: shot: side.export
+12-25 14:42:45.447  4477  7781 I concat  : smoke: shot: side.home
+12-25 14:42:52.947  4477  8438 I concat  : smoke: shot: side.settings
+12-25 14:42:56.948  4477  8438 I concat  : smoke: size: 1600x2560 320
+12-25 14:43:06.821  4477  8827 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 338x601 up in 1046 ms
+12-25 14:43:06.821  4477  8827 I concat  : concat_mobile::render: the preview is on a 338x601 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 338x601 up in 1046 ms
+12-25 14:43:08.583  4477  8439 I concat  : smoke: shot: tablet.side.editor
+12-25 14:43:09.111  4477  8834 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:09.131  4477  8834 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:09.435  4477  8834 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:09.435  4477  8834 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:09.635  4477  8823 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:43:09.635  4477  8823 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:43:13.351  4477  9133 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 338x601 up in 365 ms
+12-25 14:43:13.353  4477  9133 I concat  : concat_mobile::render: the preview is on a 338x601 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 338x601 up in 365 ms
+12-25 14:43:14.924  4477  9135 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:14.924  4477  9135 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:15.793  4477  9129 W concat  : concat_host::playback: audio stream failed; rebuilding
+12-25 14:43:15.793  4477  9129 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+12-25 14:43:16.083  4477  8437 I concat  : smoke: shot: tablet.side.transform
+12-25 14:43:20.549  4477  9143 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:20.549  4477  9143 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:21.464  4477  9167 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 338x601 up in 769 ms
+12-25 14:43:21.465  4477  9167 I concat  : concat_mobile::render: the preview is on a 338x601 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 338x601 up in 769 ms
+12-25 14:43:23.584  4477  9171 I concat  : smoke: shot: tablet.side.library
+12-25 14:43:31.088  4477  9172 I concat  : smoke: shot: tablet.side.home
+12-25 14:43:36.398  4477  9215 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 544x967 up in 364 ms
+12-25 14:43:36.404  4477  9215 I concat  : concat_mobile::render: the preview is on a 544x967 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 544x967 up in 364 ms
+12-25 14:43:38.589  4477  7788 I concat  : smoke: shot: tablet.editor
+12-25 14:43:43.654  4477  9242 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 544x967 up in 555 ms
+12-25 14:43:43.654  4477  9242 I concat  : concat_mobile::render: the preview is on a 544x967 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 544x967 up in 555 ms
+12-25 14:43:46.090  4477  7788 I concat  : smoke: shot: tablet.mixtape
+12-25 14:43:50.839  4477  9244 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:50.839  4477  9244 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+12-25 14:43:52.091  4477  9172 I concat  : smoke: size: reset reset
+12-25 14:44:02.093  4477  9187 I concat  : smoke: shot: settings
+12-25 14:44:08.094  4477  9172 I concat  : smoke: shot: settings.Ai
+12-25 14:44:14.095  4477  8437 I concat  : smoke: shot: settings.Look
+12-25 14:44:20.097  4477  9171 I concat  : smoke: shot: settings.Editing
+12-25 14:44:26.098  4477  7790 I concat  : smoke: shot: settings.Tools
+12-25 14:44:32.099  4477  9171 I concat  : smoke: shot: settings.Storage
+12-25 14:44:37.290  4477  9173 W concat  : concat_host::projects: projects: the recents list is changed without a lock other processes see: lock() not supported
+12-25 14:44:37.994  4477  9469 I concat  : concat_mobile::render::target: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 255 ms
+12-25 14:44:37.994  4477  9469 I concat  : concat_mobile::render: the preview is on a 504x896 surface: gpu: SwiftShader Device (Subzero) (Vulkan, Cpu, Rgba8Unorm) surface 504x896 up in 255 ms
+12-25 14:44:37.995  4477  9464 I concat  : concat_media::hardware: 3 readers already decode on MediaCodec; more decode in software
+12-25 14:44:40.043  4477  9464 I concat  : concat_host::copies: copies: /data/user/0/media.zykhor.editor/cache/smoke-light.mp4 has its light copy
+12-25 14:44:40.396  4477  8441 I concat  : smoke: note: light copy: 837217 bytes of 784659 after 3011 ms
+12-25 14:44:42.400  4477  8441 I concat  : smoke: note: light copies cleared: 837217 bytes, 0 left
+12-25 14:44:42.400  4477  8441 I concat  : smoke: export finished: /data/user/0/media.zykhor.editor/cache/exports/smoke-1798209073881.mp4 (784659 bytes)
