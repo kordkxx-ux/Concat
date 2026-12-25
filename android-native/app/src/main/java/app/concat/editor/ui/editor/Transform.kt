@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.concat.editor.R
 import app.concat.editor.api.Clip
+import app.concat.editor.api.ClipKind
 import app.concat.editor.api.KeyEase
 import app.concat.editor.api.Placed
 import app.concat.editor.api.placed
@@ -110,6 +111,7 @@ fun TransformPanel(clip: Clip, position: Double, editor: EditorViewModel, anchor
         }
         for (dial in DIALS) {
             if (!clip.anchored() && (dial.what == Placed.Wide || dial.what == Placed.Tall)) continue
+            if (clip.kind == ClipKind.Camera && dial.what == Placed.Opacity) continue
             DialRow(dial, clip, at, editor)
         }
         if (clip.anchored()) {

@@ -34,6 +34,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import app.concat.editor.api.Carry
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipBounds
 import app.concat.editor.api.ClipKind
@@ -93,7 +94,7 @@ internal fun fittedSize(view: ProjectView, clip: Clip, width: Float, height: Flo
 }
 
 /** Whether [clip] is a picture with sides to pull and a point to turn about, rather than a title. */
-internal fun Clip.anchored(): Boolean = kind == ClipKind.Video || kind == ClipKind.Image
+internal fun Clip.anchored(): Boolean = kind == ClipKind.Video || kind == ClipKind.Image || kind == ClipKind.Group
 
 /**
  * Where [clip] is drawn on a [frame]-sized picture at [placement]: a title's
@@ -147,6 +148,25 @@ internal fun boxOf(view: ProjectView, clip: Clip, placement: Placement, frame: S
         anchor = centre + Offset((placement.anchorX * fitted.width).toFloat(), (placement.anchorY * fitted.height).toFloat()),
     )
 }
+
+/** What moves [clip] from outside it at [position]: its parents and the cameras over it. */
+internal fun carryOf(view: ProjectView, clip: Clip, position: Double): Carry = Carry.of(view, clip, position) {
+    val fitted = fittedSize(view, it, view.width.toFloat(), view.height.toFloat())
+    Pair((fitted.width / view.width).toDouble(), (fitted.height / view.height).toDouble())
+}
+
+private fun Carry.there(point: Offset, frame: Size): Offset = moved(point, frame, ::there)
+private fun Carry.back(point: Offset, frame: Size): Offset = moved(point, frame, ::back)
+
+private fun moved(point: Offset, frame: Size, by: (Double, Double) -> Pair<Double, Double>): Offset {
+    val (x, y) = by(((point.x - frame.width / 2) / frame.height).toDouble(), ((point.y - frame.height / 2) / frame.height).toDouble())
+    return Offset((x * frame.height).toFloat() + frame.width / 2, (y * frame.height).toFloat() + frame.height / 2)
+}
+
+/** The box where it is seen, once everything that moves its clip has. */
+private fun Box.through(carry: Carry, frame: Size): Box = if (carry.still) this else Box(
+    carry.there(centre, frame), width * carry.scale.toFloat(), height * carry.scale.toFloat(), degrees + carry.turn.toFloat(), carry.there(anchor, frame),
+)
 
 private enum class Grip { None, Body, Corner, Wide, Tall, Anchor }
 
@@ -208,7 +228,7 @@ fun PreviewOverlay(
                     .thenByDescending { it.kind == ClipKind.Text }
                     .thenByDescending { order.indexOf(it.trackId) },
             )
-            .firstOrNull { boxOf(v, it, Placement.of(it, currentPosition), frame, currentBounds).contains(point, 8f) }
+            .firstOrNull { boxOf(v, it, Placement.of(it, currentPosition), frame, currentBounds).through(carryOf(v, it, currentPosition), frame).contains(point, 8f) }
     }
 
     var lastTap by remember { mutableStateOf(Pair("", 0L)) }
@@ -228,7 +248,7 @@ fun PreviewOverlay(
                 val hit = hitTest(down.position, frame)
                 val over = hit?.takeIf { it.id != chosen?.id && it.trackId != mainTrackId }
                 if (chosen != null) {
-                    val box = boxOf(v, chosen, live?.takeIf { it.first == chosen.id }?.second ?: Placement.of(chosen, currentPosition), frame, currentBounds)
+                    val box = boxOf(v, chosen, live?.takeIf { it.first == chosen.id }?.second ?: Placement.of(chosen, currentPosition), frame, currentBounds).through(carryOf(v, chosen, currentPosition), frame)
                     when {
                         anchorOnly && chosen.anchored() -> grip = Grip.Anchor
                         box.corners.any { (it - down.position).getDistance() < handleReach } -> grip = Grip.Corner
@@ -260,13 +280,18 @@ fun PreviewOverlay(
 
                 val start = live?.takeIf { it.first == clip.id }?.second ?: Placement.of(clip, currentPosition)
                 var now = start
+                // The clip is moved by its own numbers: the finger's place is
+                // read as if nothing else moved it.
+                val carry = carryOf(v, clip, currentPosition)
+                val landed = carry.back(down.position, frame)
                 val startBox = boxOf(v, clip, start, frame, currentBounds)
-                val grabbed = down.position - startBox.anchor
+                val grabbed = landed - startBox.anchor
                 // Where the centre would be with no scale and no turn: the offset alone.
                 val restCentre = Offset(frame.width / 2 + (start.offsetX * frame.width).toFloat(), frame.height / 2 + (start.offsetY * frame.height).toFloat())
                 var travelled = 0f
                 var twoFingers = false
-                val snapPx = 8.dp.toPx()
+                // The guides are the frame's, which a moved clip does not keep to.
+                val snapPx = if (carry.still) 8.dp.toPx() else 0f
                 var snapped = Pair(false, false)
                 moving = true
                 while (true) {
@@ -281,8 +306,8 @@ fun PreviewOverlay(
                     var centre: Offset
                     if (grip == Grip.Corner && !twoFingers) {
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        val from = down.position - startBox.anchor
-                        val to = change.position - startBox.anchor
+                        val from = landed - startBox.anchor
+                        val to = carry.back(change.position, frame) - startBox.anchor
                         scale = (start.scale * to.getDistance() / max(1f, from.getDistance())).coerceIn(0.05, 8.0)
                         rotation = start.rotation + (atan2(to.y, to.x) - atan2(from.y, from.x)) * 180.0 / PI
                         centre = startBox.anchor
@@ -290,8 +315,8 @@ fun PreviewOverlay(
                     } else if ((grip == Grip.Wide || grip == Grip.Tall) && !twoFingers) {
                         // How far along the picture's own side the finger is from the anchor, against where it started.
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        val from = startBox.unrotate(down.position) - startBox.unrotate(startBox.anchor)
-                        val to = startBox.unrotate(change.position) - startBox.unrotate(startBox.anchor)
+                        val from = startBox.unrotate(landed) - startBox.unrotate(startBox.anchor)
+                        val to = startBox.unrotate(carry.back(change.position, frame)) - startBox.unrotate(startBox.anchor)
                         val part = if (grip == Grip.Wide) to.x / from.x.awayFromZero() else to.y / from.y.awayFromZero()
                         if (grip == Grip.Wide) stretchX = (start.stretchX * part).coerceIn(0.1, 10.0) else stretchY = (start.stretchY * part).coerceIn(0.1, 10.0)
                         centre = startBox.anchor
@@ -300,7 +325,7 @@ fun PreviewOverlay(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: pressed.first()
                         travelled = max(travelled, (change.position - down.position).getDistance())
                         val fitted = fittedSize(v, clip, frame.width, frame.height)
-                        val local = startBox.unrotate(change.position)
+                        val local = startBox.unrotate(carry.back(change.position, frame))
                         fun settle(share: Float): Double = listOf(-0.5, 0.0, 0.5).firstOrNull { abs(it - share) < 0.04 } ?: share.toDouble()
                         now = start.anchoredAt(
                             settle(local.x / max(1f, startBox.width)), settle(local.y / max(1f, startBox.height)),
@@ -313,11 +338,11 @@ fun PreviewOverlay(
                         scale = (now.scale * event.calculateZoom()).coerceIn(0.05, 8.0)
                         rotation = now.rotation + event.calculateRotation()
                         val pan = event.calculatePan()
-                        centre = boxOf(v, clip, now, frame, currentBounds).anchor + pan
+                        centre = carry.back(carry.there(boxOf(v, clip, now, frame, currentBounds).anchor, frame) + pan, frame)
                         travelled += pan.getDistance() + 20f
                     } else {
                         val change = event.changes.firstOrNull { it.id == down.id } ?: pressed.first()
-                        centre = change.position - grabbed
+                        centre = carry.back(change.position, frame) - grabbed
                         travelled = max(travelled, (change.position - down.position).getDistance())
                     }
                     // The anchor is where the finger's work turns about; the offset is the centre's.
@@ -380,7 +405,7 @@ fun PreviewOverlay(
         }
         val clip = view.clip(selected)?.takeIf { it.placeable && position >= it.start && position < it.end } ?: return@Canvas
         val placement = live?.takeIf { it.first == clip.id }?.second ?: Placement.of(clip, position)
-        val box = boxOf(view, clip, placement, frame, bounds)
+        val box = boxOf(view, clip, placement, frame, bounds).through(carryOf(view, clip, position), frame)
         val alpha = appear.value
         val outline = Path().apply {
             val c = box.corners

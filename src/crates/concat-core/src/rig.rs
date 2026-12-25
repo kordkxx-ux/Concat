@@ -422,4 +422,61 @@ mod tests {
         assert_eq!(past(3.9).stand_at(Stand::REST, 4.5).scale, 2.0);
         assert_eq!(past(4.0).stand_at(Stand::REST, 3.5).scale, 1.0);
     }
+
+    /// The phone works the same sum out for the box it draws round a clip:
+    /// `RigTest.kt` holds it to these very numbers.
+    #[test]
+    fn a_child_seen_through_a_camera_stands_where_the_phone_draws_its_box() {
+        let key = |at, value| Key {
+            at,
+            value,
+            ease: Ease::LINEAR,
+        };
+        let mut parent = Mover::still(
+            0.0,
+            4.0,
+            Transform {
+                anchor_x: 0.3,
+                anchor_y: -0.2,
+                ..placed(0.1, 0.0, 1.0, 30.0)
+            },
+        );
+        parent.size = (1.0, 0.31640625);
+        parent.scale = Track::unclipped(vec![key(0.0, 1.0), key(1.0, 2.0)]);
+        let mut camera = Mover::still(1.0, 2.0, placed(0.0, 0.0, 1.5, -12.0));
+        camera.offset_x = Track::unclipped(vec![key(0.0, -0.1), key(1.0, 0.2)]);
+        let rig = Rig {
+            aspect: 9.0 / 16.0,
+            steps: vec![
+                Step::Parent {
+                    mover: parent,
+                    rest: Stand {
+                        x: 0.05,
+                        y: -0.1,
+                        scale: 0.8,
+                        rotation: 10.0,
+                    },
+                },
+                Step::Camera {
+                    mover: camera,
+                    depth: 1.5,
+                },
+            ],
+            edge: None,
+        };
+        let own = Stand {
+            x: 0.2,
+            y: 0.1,
+            scale: 0.5,
+            rotation: 5.0,
+        };
+        let seen = rig.stand_at(own, 2.2);
+        let phone = Stand {
+            x: -0.22786745335,
+            y: 0.33953067323,
+            scale: 1.11778846154,
+            rotation: 37.0,
+        };
+        assert!(close(&seen, &phone), "{seen:?}");
+    }
 }

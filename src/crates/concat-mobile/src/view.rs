@@ -23,7 +23,7 @@
 //! | Field | What it is |
 //! |---|---|
 //! | `activeTimelineId` | the timeline showing; absent when there is none |
-//! | `timelines` | every timeline: `id`, `name`, `video` (`width`, `height`, `rateNum`, `rateDen`, as `project.setVideo` takes it); the one showing also has `tracks`, `clips` and `markers` |
+//! | `timelines` | every timeline: `id`, `name`, `video` (`width`, `height`, `rateNum`, `rateDen`, as `project.setVideo` takes it); the one showing also has `tracks`, `clips` and `markers`; one that is in a group has `groupId`, the group's clip, and `outerId`, the timeline that is on |
 //! | `media` | the bin: `id`, `path`, `name`, `kind` (`video`, `audio`, `image`, `unknown`), `duration` in seconds when the file has a length, `width` and `height` when it has a picture, `beats` (as `setMediaBeats` takes it) when its beats are marked |
 //! | `cover` | `{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`; absent for none |
 //!
@@ -39,7 +39,7 @@
 //! | Field | What it is |
 //! |---|---|
 //! | `id`, `trackId` | the item and its lane |
-//! | `kind` | `video`, `audio` (a recording, or a sound detached from a video), `image`, `text`, `shape`, `layer`, `soundLayer`, `transition`, `timeline` (a nested timeline), `unknown` |
+//! | `kind` | `video`, `audio` (a recording, or a sound detached from a video), `image`, `text`, `shape`, `layer`, `soundLayer`, `transition`, `group` (clips on a timeline of their own), `camera`, `unknown` |
 //! | `mediaId` | the bin item it is cut from; absent when it is cut from none |
 //! | `name` | what the lane calls it; the file's name when the item has none |
 //! | `start`, `duration` | where it sits on the timeline and how long, seconds |
@@ -53,6 +53,9 @@
 //! | `scale`, `offsetX`, `offsetY`, `rotation`, `opacity` | the placement as it is without its keys: a factor over the fitted size, shares of the frame's width and height (right and down), clockwise degrees, 0 to 1 |
 //! | `muted`, `flipH` | its own sound off; mirrored left to right |
 //! | `hasSound` | its file has sound it could play; left out when it has none |
+//! | `timelineId` | on a group, the timeline in it |
+//! | `parent`, `rest` | the clip it moves with, and where that stood when they were tied: `x`, `y` (its centre from the frame's, shares of the frame), `scale`, `rotation`; absent for a clip on its own |
+//! | `depth` | how far behind the frame a camera sees it; absent for on it |
 //! | `soundOf` | on a sound detached from a video, that video's clip; absent for any other |
 //! | `voice` | voice isolation, as `setClipVoice` takes it: `kind`, `voice`, `background`; absent for the whole sound |
 //! | `fadeIn`, `fadeOut` | seconds |
@@ -138,6 +141,13 @@ fn timeline(document: &Model, id: SequenceId, sequence: &Sequence, showing: bool
         "video".into(),
         serde_json::to_value(wire::VideoSettings::of(&sequence.frame)).unwrap_or_default(),
     );
+    let group = (document.items.iter()).find(|(_, item)| item.nests() == Some(id));
+    if let Some((group, item)) = group {
+        out.insert("groupId".into(), json!(group.to_string()));
+        if let Some(lane) = document.lanes.get(item.lane) {
+            out.insert("outerId".into(), json!(lane.sequence.to_string()));
+        }
+    }
     if showing {
         // The index walks the stack from the bottom, as the app lists it.
         let lanes: Vec<LaneId> = document
@@ -313,10 +323,15 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     if let Some(Link {
         to,
         kind: LinkKind::ChildOf,
-        ..
+        rest,
     }) = &item.link
     {
         put("parent", json!(to.to_string()));
+        let rest = rest.unwrap_or(concat_core::rig::Stand::REST.into());
+        put(
+            "rest",
+            json!({"x": rest.x, "y": rest.y, "scale": rest.scale, "rotation": rest.rotation}),
+        );
     }
     if let Some(mix) = &item.sound.voice {
         let kind = match mix.kind {

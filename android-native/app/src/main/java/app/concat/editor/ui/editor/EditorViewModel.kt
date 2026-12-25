@@ -460,7 +460,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     // -- edits --
 
-    private fun change(label: String, body: suspend () -> ProjectView?) {
+    private fun change(label: String, then: () -> Unit = {}, body: suspend () -> ProjectView?) {
         viewModelScope.launch {
             edits.withLock {
                 _ui.update { it.copy(busy = true) }
@@ -476,6 +476,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                             )
                         }
                         playhead.doubleValue = position.coerceAtMost(view.duration)
+                        then()
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -490,7 +491,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    private suspend fun apply(command: JSONObject, gesture: String? = null) = api.apply(path, command, gesture)
+    suspend fun apply(command: JSONObject, gesture: String? = null) = api.apply(path, command, gesture)
 
     /**
      * Named actions done by the engine as one undo step, in turn with every
@@ -531,9 +532,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /**
      * An edit another screen's model makes (captions placed, a file read
      * aloud): run in turn with every other edit, its reply shown and the
-     * preview refreshed, as [change] does.
+     * preview refreshed, as [change] does; [then] comes after it is shown.
      */
-    fun edit(label: String, body: suspend () -> ProjectView?) = change(label, body)
+    fun edit(label: String, then: () -> Unit = {}, body: suspend () -> ProjectView?) = change(label, then, body)
+
+    /** Where the playhead was on each timeline a group was opened from. */
+    val outside = mutableMapOf<String, Double>()
 
     /**
      * A clip dragged to [start] on [target]: `moveClips`, or onto a new lane
@@ -741,7 +745,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** [links] over what the clip has, or over what every picture of its track has: one undo step. */
     fun addChain(name: String, links: List<JSONObject>, everywhere: Boolean) {
-        val chosen = selectedClip()?.takeIf { it.kind != ClipKind.Transition && it.kind != ClipKind.Audio && it.kind != ClipKind.SoundLayer }
+        val chosen = selectedClip()?.takeIf { it.kind != ClipKind.Transition && it.kind != ClipKind.Audio && it.kind != ClipKind.SoundLayer && it.kind != ClipKind.Camera }
         val clips = if (!everywhere && chosen != null) listOf(chosen) else pictures(everywhere)
         if (clips.isEmpty() || links.isEmpty()) return say(t(R.string.phoneEditor_selectClipFirst))
         if (chosen == null && !everywhere) select(clips.first().id)
@@ -1500,7 +1504,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             send(t(R.string.phoneEditor_keyframe), clip.seenTracks.flatMap { (property, keys) -> keys.filter { kotlin.math.abs(it.at - at) <= reach(clip) }.flatMap { off(clip, property, it, at) } })
         } else {
             // A stretch nobody has touched is not worth a keyframe.
-            val worth = Placed.entries.filter { it != Placed.Wide && it != Placed.Tall || clip.placed(it, at) != 1.0 || !clip.tracks[it.id].isNullOrEmpty() }
+            val worth = Placed.entries.filter { it != Placed.Opacity || clip.kind != ClipKind.Camera }.filter { it != Placed.Wide && it != Placed.Tall || clip.placed(it, at) != 1.0 || !clip.tracks[it.id].isNullOrEmpty() }
             send(t(R.string.phoneEditor_keyframe), worth.map { Commands.setClipKey(clip.id, it.id, at, clip.placed(it, at)) })
         }
     }
@@ -1829,6 +1833,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 try {
                     shown?.pause()
                     shown?.release()
+                    // A project opens on its own timeline, not in the group it was left in.
+                    var view = _ui.value.view
+                    while (true) view = api.apply(path, Commands.selectTimeline(view?.outerId ?: break))
                     writeCard()
                     api.close(path, save = true)
                     app.storage.files.closed(path)
@@ -1887,7 +1894,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     override fun onCleared() = leave()
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }
-    private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+    fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
     fun say(message: String) = _ui.update { it.copy(message = message) }
     private fun selectedClip() = _ui.value.view?.clip(_ui.value.selected)
 

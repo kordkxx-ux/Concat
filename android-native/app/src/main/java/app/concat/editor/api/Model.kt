@@ -40,7 +40,13 @@ data class ProjectInfo(
 }
 
 enum class ClipKind {
-    Video, Audio, Image, Text, Shape, Layer, SoundLayer, Transition, Other;
+    Video, Audio, Image, Text, Shape, Layer, SoundLayer, Transition,
+
+    /** Clips on a timeline of their own, shown as one. */
+    Group,
+
+    /** What everything on the lanes beneath it is seen through. */
+    Camera, Other;
 
     /** Whether the clip plays sound of its own: what captions can hear. */
     val hasSound get() = this == Video || this == Audio
@@ -175,11 +181,21 @@ data class Clip(
     val soundOf: String? = null,
     /** The voice set apart, or nothing for the whole sound. */
     val voice: VoiceMix? = null,
+    /** On a group, the timeline in it. */
+    val timelineId: String? = null,
+    /** The clip it moves with, and where that stood when the two were tied. */
+    val parent: String? = null,
+    val rest: Stand? = null,
+    /** How far behind the frame a camera sees it. */
+    val depth: Double = 0.0,
 ) {
     val end get() = start + duration
 
     /** Whether the preview can move it about: a title, a picture, a layer over the main track. */
-    val placeable get() = kind == ClipKind.Text || kind == ClipKind.Shape || kind == ClipKind.Image || kind == ClipKind.Video || kind == ClipKind.Other
+    val placeable get() = kind == ClipKind.Text || kind == ClipKind.Shape || kind == ClipKind.Image || kind == ClipKind.Video || kind == ClipKind.Group || kind == ClipKind.Other
+
+    /** Whether it has a placement to key: what [placeable] says, and a camera, which is moved by its numbers alone. */
+    val posed get() = placeable || kind == ClipKind.Camera
 
     /** The keyframes of what is seen: the volume's are the sound screen's own. */
     val seenTracks get() = tracks - VOLUME
@@ -210,6 +226,9 @@ data class ProjectView(
     val markers: List<Marker> = emptyList(),
     /** How many steps there are to undo: how far back a panel's cross goes. */
     val undoDepth: Int = 0,
+    /** With a group open, the group's clip and the timeline that is on. */
+    val groupId: String? = null,
+    val outerId: String? = null,
 ) {
     val fps: Double get() = rateNum.toDouble() / rateDen.coerceAtLeast(1)
     val duration: Double get() = clips.maxOfOrNull { it.end } ?: 0.0
@@ -275,6 +294,8 @@ data class ProjectView(
                             "layer" -> ClipKind.Layer
                             "soundLayer" -> ClipKind.SoundLayer
                             "transition" -> ClipKind.Transition
+                            "group" -> ClipKind.Group
+                            "camera" -> ClipKind.Camera
                             else -> ClipKind.Other
                         },
                         start = it.optDouble("start", 0.0),
@@ -310,10 +331,16 @@ data class ProjectView(
                         hasSound = it.optBoolean("hasSound"),
                         soundOf = it.optString("soundOf").ifEmpty { null },
                         voice = VoiceMix.from(it.optJSONObject("voice")),
+                        timelineId = it.optString("timelineId").ifEmpty { null },
+                        parent = it.optString("parent").ifEmpty { null },
+                        rest = Stand.from(it.optJSONObject("rest")),
+                        depth = it.optDouble("depth", 0.0),
                     )
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },
                 timelineId = timeline.optString("id"),
+                groupId = timeline.optString("groupId").ifEmpty { null },
+                outerId = timeline.optString("outerId").ifEmpty { null },
                 markers = (timeline.optJSONArray("markers") ?: JSONArray()).objects().map {
                     Marker(it.optString("id"), it.optDouble("time", 0.0), it.optString("name"), it.optString("color").ifEmpty { null })
                 },

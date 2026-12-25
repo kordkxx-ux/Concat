@@ -3428,6 +3428,131 @@ mod tests {
         check(&api);
     }
 
+    /// What the phone does with a group: made, opened, titled inside, tied
+    /// and filmed, kept through a closing, and drawn as it was before it was
+    /// one.
+    #[test]
+    fn a_group_with_a_title_a_child_and_a_camera_is_drawn_and_kept() {
+        let (mut api, scratch, _) = api();
+        let location = scratch.path().join("projects");
+        std::fs::create_dir_all(&location).expect("location");
+        let location = location.to_string_lossy().into_owned();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: location.clone(),
+            name: "Grouped".to_owned(),
+            video: None,
+        }));
+        let path = format!("{location}/Grouped");
+        let run = |api: &mut Api, command: serde_json::Value| {
+            view(ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                gesture: None,
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+            })))
+            .created_id
+        };
+        let make = |api: &mut Api, command| run(api, command).expect("minted");
+        let square = make(
+            &mut api,
+            serde_json::json!({"op": "addShapeClip", "start": 0.0, "name": "Square", "duration": 4.0}),
+        );
+        let words = make(
+            &mut api,
+            serde_json::json!({"op": "addTextClip", "start": 1.0, "duration": 2.0, "above": true}),
+        );
+        run(
+            &mut api,
+            serde_json::json!({"op": "batch", "commands": [
+                {"op": "setClipTransform", "clipId": square, "offsetX": -0.2, "scale": 0.8, "rotation": 20.0},
+                {"op": "setClipTransform", "clipId": words, "offsetX": 0.1, "offsetY": 0.2},
+                {"op": "setClipParent", "clipIds": [words], "parent": square, "time": 1.0},
+                {"op": "setClipTransform", "clipId": square, "offsetX": -0.1},
+            ]}),
+        );
+        let camera = run(
+            &mut api,
+            serde_json::json!({"op": "addCamera", "start": 0.0, "duration": 4.0, "name": "Camera"}),
+        )
+        .expect("minted");
+        run(
+            &mut api,
+            serde_json::json!({"op": "batch", "commands": [
+                {"op": "setClipTransform", "clipId": camera, "scale": 1.2},
+                {"op": "updateClip", "clipId": square, "patch": {"depth": 0.5}},
+            ]}),
+        );
+        let seen = |api: &mut Api| -> Option<Vec<Vec<u8>>> {
+            [0.5, 1.5, 3.5]
+                .into_iter()
+                .map(|time| Some(api.pixels(&path, time, Some((320, 180))).ok()?.2))
+                .collect()
+        };
+        let before = seen(&mut api);
+        let near = |what: &str, a: &Option<Vec<Vec<u8>>>, b: &Option<Vec<Vec<u8>>>| {
+            let (Some(a), Some(b)) = (a, b) else {
+                return; // nothing here draws frames
+            };
+            for (a, b) in a.iter().zip(b) {
+                assert!(
+                    a.iter().any(|level| *level > 200),
+                    "{what}: nothing is drawn"
+                );
+                let far = a
+                    .iter()
+                    .zip(b)
+                    .filter(|(a, b)| a.abs_diff(**b) > 24)
+                    .count();
+                assert!(far * 200 < a.len(), "{what}: {far} of {} are off", a.len());
+            }
+        };
+        let group = run(
+            &mut api,
+            serde_json::json!({"op": "groupClips", "clipIds": [square, words, camera], "name": "Group"}),
+        )
+        .expect("minted");
+        near("grouped", &before, &seen(&mut api));
+        let showing = |api: &Api| -> Vec<dm::Item> {
+            let document = doc(api, &path);
+            let on = document.view.showing.expect("a timeline");
+            (document.items.iter())
+                .filter(|(_, item)| {
+                    (document.lanes.get(item.lane)).is_some_and(|lane| lane.sequence == on)
+                })
+                .map(|(_, item)| item.as_ref().clone())
+                .collect()
+        };
+        let one = showing(&api);
+        assert_eq!(one.len(), 1);
+        let nested = one[0].nests().expect("a group").to_string();
+        let outer = doc(&api, &path).view.showing.expect("it").to_string();
+
+        ok(api.dispatch(Request::ProjectClose {
+            path: path.clone(),
+            save: true,
+        }));
+        ok(api.dispatch(Request::ProjectOpen { path: path.clone() }));
+        near("opened again", &before, &seen(&mut api));
+
+        run(
+            &mut api,
+            serde_json::json!({"op": "selectTimeline", "timelineId": nested}),
+        );
+        near("gone into", &before, &seen(&mut api));
+        let held = showing(&api);
+        assert_eq!(held.len(), 3);
+        assert!(held.iter().any(|item| item.picture.depth == 0.5));
+        run(
+            &mut api,
+            serde_json::json!({"op": "selectTimeline", "timelineId": outer}),
+        );
+        run(
+            &mut api,
+            serde_json::json!({"op": "ungroupClips", "clipId": group}),
+        );
+        assert_eq!(showing(&api).len(), 3);
+        near("taken apart", &before, &seen(&mut api));
+    }
+
     /// A curve pulled about under a finger: every move shows, and one undo
     /// puts back what was there before the finger came down. The next drag
     /// is a step of its own.
