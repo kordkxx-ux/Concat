@@ -193,8 +193,6 @@ fun PlanCard(say: String, lines: List<PlanLine>, ui: AiUi, actions: PlanActions)
         verticalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         if (say.isNotEmpty()) Text(say, style = ConcatType.body, color = ConcatColors.fg)
-        for (line in lines) PlanRow(line, on = line.ids.any { it !in ui.off }, line.ids.mapNotNull(ui.states::get), open = proposed && !ui.busy, actions)
-        if (ui.dropped > 0) PanelLabel(stringResource(R.string.phoneAi_dropped, ui.dropped.toString()))
         val chosen = lines.sumOf { line -> line.ids.count { it !in ui.off } }
         when {
             proposed && !ui.busy -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -207,6 +205,9 @@ fun PlanCard(say: String, lines: List<PlanLine>, ui: AiUi, actions: PlanActions)
                 if (ui.canUndo) GhostButton(stringResource(R.string.phoneAi_undoAll), actions.undo, Modifier.fillMaxWidth(), icon = ConcatIcons.Undo)
             }
         }
+        // After the buttons: on a small screen a long list would push them out of sight.
+        for (line in lines) PlanRow(line, on = line.ids.any { it !in ui.off }, line.ids.mapNotNull(ui.states::get), open = proposed && !ui.busy, actions)
+        if (ui.dropped > 0) PanelLabel(stringResource(R.string.phoneAi_dropped, ui.dropped.toString()))
     }
 }
 
