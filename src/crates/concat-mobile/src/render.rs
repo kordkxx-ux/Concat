@@ -39,7 +39,8 @@ enum Msg {
         width: u32,
         height: u32,
         mode: String,
-        reply: mpsc::Sender<Result<String, String>>,
+        /// Who waits for the outcome, where somebody does.
+        reply: Option<mpsc::Sender<Result<String, String>>>,
     },
     Detach {
         reply: mpsc::Sender<()>,
@@ -121,11 +122,25 @@ impl Handle {
             width,
             height,
             mode: mode.to_owned(),
-            reply,
+            reply: Some(reply),
         });
         answer
             .recv()
             .unwrap_or_else(|_| Err("the render thread is gone".to_owned()))
+    }
+
+    /// [`Handle::attach`] without waiting for it: the phone asks on its main
+    /// thread, and the frame being drawn, or a device being made, can take
+    /// longer than a phone lets that thread stand still. What comes after it
+    /// - a seek, [`Handle::detach`] - still comes after it.
+    pub fn attach_soon(&self, window: u64, width: u32, height: u32, mode: &str) {
+        self.send(Msg::Attach {
+            window,
+            width,
+            height,
+            mode: mode.to_owned(),
+            reply: None,
+        });
     }
 
     /// Stops drawing on the window, and returns once it has.
@@ -265,6 +280,8 @@ fn run(
     let mut settle: Option<(Instant, f64)> = None;
     let mut behind = false;
     let mut told = false;
+    // Draws of a still frame that failed in a row and were tried again.
+    let mut retries = 0u32;
     let mut times: Vec<f64> = Vec::new();
     let stat = |with: &dyn Fn(&mut Stats)| {
         with(
@@ -333,7 +350,13 @@ fn run(
                         log::error!("could not attach the surface: {error}");
                         stat(&|stats| stats.last_error = error.clone());
                     }
-                    let _ = reply.send(answer);
+                    if let Ok(described) = &answer {
+                        log::info!("the preview is on a {width}x{height} surface: {described}");
+                    }
+                    retries = 0;
+                    if let Some(reply) = reply {
+                        let _ = reply.send(answer);
+                    }
                 }
                 Msg::Detach { reply } => {
                     if let Some(old) = target.take() {
@@ -484,6 +507,9 @@ fn run(
             let drawn = drawing.draw(doc, at, reading);
             shown = Some(at);
             settle = scrub.then(|| (Instant::now() + SETTLE, at));
+            if again(&drawn, drawing.failing(), &mut retries) {
+                settle = Some((Instant::now() + SETTLE, at));
+            }
             let waited = ms(since.elapsed());
             if drawn.is_ok() {
                 scrub_total += waited;
@@ -500,9 +526,33 @@ fn run(
             });
         } else if let Some((_, at)) = settle.take_if(|(due, _)| *due <= Instant::now()) {
             let drawn = drawing.draw(doc, at, Reading::Exact);
+            if again(&drawn, drawing.failing(), &mut retries) {
+                settle = Some((Instant::now() + SETTLE, at));
+            }
             stat(&|stats| note(stats, &drawn));
         }
     }
+}
+
+/// How often a still frame the surface or the device refused is tried again:
+/// once more than makes the device be given up on, so that the next way of
+/// drawing gets its turn.
+const RETRIES: u32 = 4;
+
+/// Whether a still frame is to be drawn again. Nothing else would draw it:
+/// one refused as the surface came - back from the background, turned - left
+/// the preview black until the person touched something. A frame whose footage
+/// cannot be read is not the device `failing`, and is left.
+fn again(drawn: &Drawn, failing: bool, retries: &mut u32) -> bool {
+    if drawn.is_ok() {
+        *retries = 0;
+        return false;
+    }
+    if !failing || *retries >= RETRIES {
+        return false;
+    }
+    *retries += 1;
+    true
 }
 
 /// The middle and the slowest twentieth of these frames' times, which are
@@ -699,6 +749,14 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
         fn broken(&self) -> bool {
             match self {
                 Target::Gpu(gpu) => gpu.broken(),
+                Target::Cpu(_) => false,
+            }
+        }
+
+        /// Whether the last drawing was refused by the device or the surface.
+        pub fn failing(&self) -> bool {
+            match self {
+                Target::Gpu(gpu) => gpu.failures > 0 || gpu.broken(),
                 Target::Cpu(_) => false,
             }
         }
@@ -1019,13 +1077,18 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             spec: concat_host::preview::FrameSpec,
         ) -> Result<(), String> {
             let texture = self.gpu.monitor.texture_of(sources, spec)?;
-            let frame = match self.surface.get_current_texture() {
+            let mut current = self.surface.get_current_texture();
+            // The surface changed under it: set up anew, it takes the frame.
+            if matches!(
+                current,
+                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost
+            ) {
+                self.surface.configure(&self.gpu.device, &self.config);
+                current = self.surface.get_current_texture();
+            }
+            let frame = match current {
                 wgpu::CurrentSurfaceTexture::Success(frame)
                 | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                    self.surface.configure(&self.gpu.device, &self.config);
-                    return Err("the surface was outdated; reconfigured".to_owned());
-                }
                 other => return Err(format!("no surface texture: {other:?}")),
             };
             let view = frame
@@ -1190,6 +1253,9 @@ mod target {
         pub fn monitor(&self) -> &Monitor {
             match *self {}
         }
+        pub fn failing(&self) -> bool {
+            match *self {}
+        }
         pub fn release_surface(self) -> Option<()> {
             match self {}
         }
@@ -1230,6 +1296,22 @@ mod tests {
         assert!(
             !Reading::Exact.copies(small),
             "at rest it is the video itself"
+        );
+    }
+
+    #[test]
+    fn a_still_frame_the_surface_refused_is_drawn_again_but_not_for_ever() {
+        let refused: super::Drawn = Err("no surface texture".to_owned());
+        let drawn: super::Drawn = Ok(Default::default());
+        let mut retries = 0;
+        for _ in 0..super::RETRIES {
+            assert!(super::again(&refused, true, &mut retries));
+        }
+        assert!(!super::again(&refused, true, &mut retries));
+        assert!(!super::again(&drawn, false, &mut retries) && retries == 0);
+        assert!(
+            !super::again(&refused, false, &mut retries),
+            "footage that cannot be read stays so"
         );
     }
 

@@ -1256,6 +1256,7 @@ dependencies = [
 name = "concat-doc"
 version = "0.2.14"
 dependencies = [
+ "concat-core",
  "proptest",
  "proptest-state-machine",
  "rustix 1.1.4",

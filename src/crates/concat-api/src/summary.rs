@@ -126,7 +126,8 @@ fn kind_of(doc: &Model, item: &Item) -> &'static str {
         Content::Layer => "layer",
         Content::SoundLayer => "soundLayer",
         Content::Transition(_) => "transition",
-        Content::Nest(_) => "timeline",
+        Content::Nest(_) => "group",
+        Content::Camera => "camera",
         Content::Unknown { .. } => "unknown",
     }
 }

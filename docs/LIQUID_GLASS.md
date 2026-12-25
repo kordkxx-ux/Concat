@@ -104,11 +104,14 @@ back, so glass over it is always painted.
 
 ## On Windows and Mac (Slint)
 
-- Tokens go into `src/crates/concat/ui/theme/dark.slint` as they are here.
-- Slint has no blur behind an element. The painted look needs none: the
-  page's three radial gradients, drawn again inside the bar at the bar's
-  offset, then tint, sheen and rim. That is the whole look on both systems
-  and the place to start.
-- Liquid needs the window's own renderer: the timeline drawn to a texture,
-  and the bar drawn from it with the lens as a wgpu pass.
+- Tokens are in `src/crates/concat/ui/theme/`: a glass ladder over the page's
+  lights and an opaque one for `Theme.solid`, which Settings > Appearance >
+  Less transparency turns on, and drawing in software does by itself.
+- The page's lights and the light in a piece of glass are in
+  `ui/primitives/glass.slint`. Panes are glass without a blur: the lights are
+  soft already, and a pane beside the monitor is drawn at every frame of
+  playback. What floats over content - menus, dialogs, toasts - is a `sheet`
+  with Slint's own `backdrop-blur` (since 1.19).
+- A lens needs the window's own renderer: the timeline drawn to a texture,
+  and the bar drawn from it as a wgpu pass. It is not made.
 - The video there is a texture, so glass over it can be real.

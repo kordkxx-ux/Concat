@@ -23,7 +23,7 @@
 //! | Field | What it is |
 //! |---|---|
 //! | `activeTimelineId` | the timeline showing; absent when there is none |
-//! | `timelines` | every timeline: `id`, `name`, `video` (`width`, `height`, `rateNum`, `rateDen`, as `project.setVideo` takes it); the one showing also has `tracks`, `clips` and `markers` |
+//! | `timelines` | every timeline: `id`, `name`, `video` (`width`, `height`, `rateNum`, `rateDen`, as `project.setVideo` takes it); the one showing also has `tracks`, `clips` and `markers`; one that is in a group has `groupId`, the group's clip, and `outerId`, the timeline that is on |
 //! | `media` | the bin: `id`, `path`, `name`, `kind` (`video`, `audio`, `image`, `unknown`), `duration` in seconds when the file has a length, `width` and `height` when it has a picture, `beats` (as `setMediaBeats` takes it) when its beats are marked |
 //! | `cover` | `{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`; absent for none |
 //!
@@ -39,7 +39,7 @@
 //! | Field | What it is |
 //! |---|---|
 //! | `id`, `trackId` | the item and its lane |
-//! | `kind` | `video`, `audio` (a recording, or a sound detached from a video), `image`, `text`, `shape`, `layer`, `soundLayer`, `transition`, `timeline` (a nested timeline), `unknown` |
+//! | `kind` | `video`, `audio` (a recording, or a sound detached from a video), `image`, `text`, `shape`, `layer`, `soundLayer`, `transition`, `group` (clips on a timeline of their own), `camera`, `unknown` |
 //! | `mediaId` | the bin item it is cut from; absent when it is cut from none |
 //! | `name` | what the lane calls it; the file's name when the item has none |
 //! | `start`, `duration` | where it sits on the timeline and how long, seconds |
@@ -53,12 +53,16 @@
 //! | `scale`, `offsetX`, `offsetY`, `rotation`, `opacity` | the placement as it is without its keys: a factor over the fitted size, shares of the frame's width and height (right and down), clockwise degrees, 0 to 1 |
 //! | `muted`, `flipH` | its own sound off; mirrored left to right |
 //! | `hasSound` | its file has sound it could play; left out when it has none |
+//! | `timelineId` | on a group, the timeline in it |
+//! | `parent`, `rest` | the clip it moves with, and where that stood when they were tied: `x`, `y` (its centre from the frame's, shares of the frame), `scale`, `rotation`; absent for a clip on its own |
+//! | `depth` | how far behind the frame a camera sees it; absent for on it |
 //! | `soundOf` | on a sound detached from a video, that video's clip; absent for any other |
 //! | `voice` | voice isolation, as `setClipVoice` takes it: `kind`, `voice`, `background`; absent for the whole sound |
 //! | `fadeIn`, `fadeOut` | seconds |
 //! | `keys` | each key of its placement, opacity and level: `property` (as `setClipKey` names it), `at` (a share of the clip, 0 at its start and 1 at its end; outside that for a key left beyond a trim), `value`, `ease` (a timing function's two control points) |
 //! | `crop` | `left`, `top`, `right`, `bottom`, each a share cut off; absent for none |
 //! | `masks` | the masks, top first, as `updateClip` takes them |
+//! | `cutout` | its background taken away: `subject` (`auto`, `person`, `object`), `feather`, `strokes` (how many are painted on it); absent for none |
 //! | `motion` | the entrance (`in`), exit (`out`) and loop (`loop`); absent for none |
 //!
 //! Left out of a clip's chains and masks is only what this build cannot
@@ -71,9 +75,9 @@ use concat_api::wire;
 use concat_api::{EditorView, Response};
 use concat_doc::Tick;
 use concat_doc::model::{
-    Animated, BeatMarks, Color, Content, Cover, Ease, Effect, Entry, Item, ItemId, Key, Lane,
-    LaneId, Link, LinkKind, Marker, Mask, MaskMode, MaskShape, MaskSource, Media, MediaId,
-    MediaKind, Model, Motion, Sequence, SequenceId, Take, TimeMap, VoiceKind,
+    Animated, BeatMarks, Color, Content, Cover, CutoutMode, Ease, Effect, Entry, Item, ItemId, Key,
+    Lane, LaneId, Link, LinkKind, Marker, Mask, MaskMode, MaskShape, MaskSource, Media, MediaId,
+    MediaKind, Model, Motion, Sequence, SequenceId, Subject, Take, TimeMap, VoiceKind,
 };
 use serde_json::{Map, Value, json};
 
@@ -138,6 +142,13 @@ fn timeline(document: &Model, id: SequenceId, sequence: &Sequence, showing: bool
         "video".into(),
         serde_json::to_value(wire::VideoSettings::of(&sequence.frame)).unwrap_or_default(),
     );
+    let group = (document.items.iter()).find(|(_, item)| item.nests() == Some(id));
+    if let Some((group, item)) = group {
+        out.insert("groupId".into(), json!(group.to_string()));
+        if let Some(lane) = document.lanes.get(item.lane) {
+            out.insert("outerId".into(), json!(lane.sequence.to_string()));
+        }
+    }
     if showing {
         // The index walks the stack from the bottom, as the app lists it.
         let lanes: Vec<LaneId> = document
@@ -207,7 +218,8 @@ fn kind(document: &Model, item: &Item) -> &'static str {
         Content::Layer => "layer",
         Content::SoundLayer => "soundLayer",
         Content::Transition(_) => "transition",
-        Content::Nest(_) => "timeline",
+        Content::Nest(_) => "group",
+        Content::Camera => "camera",
         Content::Unknown { .. } => "unknown",
     }
 }
@@ -267,7 +279,10 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
                 put("smooth", json!(true));
             }
         }
-        Content::Nest(nest) => (source_start, speed) = span(item, &nest.time),
+        Content::Nest(nest) => {
+            put("timelineId", json!(nest.sequence.to_string()));
+            (source_start, speed) = span(item, &nest.time);
+        }
         Content::Title(title) => put(
             "text",
             serde_json::to_value(wire::TextStyle::of(title)).unwrap_or_default(),
@@ -276,6 +291,7 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
         | Content::Layer
         | Content::SoundLayer
         | Content::Transition(_)
+        | Content::Camera
         | Content::Unknown { .. } => {}
     }
     put("name", json!(name));
@@ -300,9 +316,23 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     if let Some(Link {
         to,
         kind: LinkKind::SoundOf,
+        ..
     }) = &item.link
     {
         put("soundOf", json!(to.to_string()));
+    }
+    if let Some(Link {
+        to,
+        kind: LinkKind::ChildOf,
+        rest,
+    }) = &item.link
+    {
+        put("parent", json!(to.to_string()));
+        let rest = rest.unwrap_or(concat_core::rig::Stand::REST.into());
+        put(
+            "rest",
+            json!({"x": rest.x, "y": rest.y, "scale": rest.scale, "rotation": rest.rotation}),
+        );
     }
     if let Some(mix) = &item.sound.voice {
         let kind = match mix.kind {
@@ -336,7 +366,15 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     if let Some(cutout) = &picture.cutout {
         put(
             "cutout",
-            json!({"subject": format!("{:?}", cutout.subject).to_lowercase()}),
+            json!({
+                "subject": match cutout.subject {
+                    Subject::Person => "person",
+                    Subject::Object => "object",
+                    Subject::Auto | Subject::Unknown(_) => "auto",
+                },
+                "feather": cutout.feather,
+                "strokes": if cutout.mode == CutoutMode::Custom { cutout.strokes.len() } else { 0 },
+            }),
         );
     }
     if let Some(stabilize) = &picture.stabilize {
@@ -358,6 +396,9 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
     put("stretchY", json!(picture.stretch_y.value));
     put("anchorX", json!(picture.anchor_x));
     put("anchorY", json!(picture.anchor_y));
+    if picture.depth != 0.0 {
+        put("depth", json!(picture.depth));
+    }
     put("opacity", json!(picture.opacity.value));
     let blend = concat_export::flatten::blend_name(&picture.blend);
     if blend != "normal" {

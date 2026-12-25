@@ -522,6 +522,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }
     let dark = studio.prefs.dark.unwrap_or(true);
     app.global::<Theme>().set_dark(dark);
+    app.global::<Theme>()
+        .set_solid(studio.prefs.less_transparency());
     motion_tiles::install(&app);
     // Windows puts a dialog's OK before its Cancel; macOS and Linux after.
     app.global::<Theme>().set_ok_first(cfg!(windows));
@@ -1079,6 +1081,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         };
         state.dock.split_leaf(&onto_path, taken, side);
         state.dock.remove_leaf(&from_path);
+    }));
+    editor.on_space_changed(on_window!(|state, flow: bool| {
+        state.set_in_flow(flow);
+        state.remember_layout_soon();
     }));
     editor.on_dock_add(on_window!(|state, kind: PaneKind| {
         add_pane(&mut state, kind);
@@ -2477,6 +2483,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             });
         }
     });
+    app.on_settings_solid_changed(|on| {
+        log::info!(
+            "settings: Less transparency {}",
+            if on { "On" } else { "Off" }
+        );
+        Shell::with(|shell, app| {
+            app.global::<Theme>().set_solid(on);
+            let mut studio = shell.studio.borrow_mut();
+            studio.prefs.less_transparency = Some(on);
+            studio.prefs.save(&studio.host.dirs);
+        });
+    });
     // The accent is the same shape of thing: one int on the Theme global,
     // remembered under the name the global lists it by.
     app.on_settings_accent_changed({
@@ -2607,6 +2625,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_export_codec_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Export(ExportMsg::CodecChanged(index)));
+    }));
+    app.on_export_set(on_window!(|state, what: SharedString, value: f32| {
+        let index = value as i32;
+        state.handle(Msg::Export(match what.as_str() {
+            "made-for" => ExportMsg::MadeFor(index),
+            "gif-side" => ExportMsg::GifSide(index),
+            "gif-rate" => ExportMsg::GifRate(index),
+            "part" => ExportMsg::Part(index == 1),
+            "from" => ExportMsg::From(value),
+            _ => ExportMsg::To(value),
+        }));
     }));
     app.on_export_hdr_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Export(ExportMsg::HdrChanged(on)));

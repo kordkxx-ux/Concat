@@ -204,9 +204,10 @@ export component ToastLayer inherits Rectangle {
         // themselves `panel`: the hairline draws its edge against a pane of
         // the same grey, and the shadow puts it above the pane rather than
         // in it.
-        background: Theme.raised;
+        background: Theme.sheet;
+        backdrop-blur: Theme.blur;
         border-width: 1px;
-        border-color: Theme.line-strong;
+        border-color: Theme.rim;
         drop-shadow-blur: 18px;
         drop-shadow-offset-y: 4px;
         drop-shadow-color: Theme.dark ? #00000066 : #00000024;

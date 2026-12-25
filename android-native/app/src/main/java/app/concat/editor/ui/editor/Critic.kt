@@ -94,6 +94,10 @@ class CriticViewModel(application: Application, private val path: String) : Andr
 /** A suggestion's words: what is wrong, why it matters and what to do. */
 private class Words(@param:StringRes val problem: Int, @param:StringRes val why: Int, @param:StringRes val fix: Int)
 
+/** What is wrong, in the person's words; none for a kind this build does not know. */
+@StringRes
+fun problemOf(one: Suggestion): Int? = WORDS[one.kind]?.problem
+
 private val WORDS = mapOf(
     "gap" to Words(R.string.phoneCheck_gap, R.string.phoneCheck_gapWhy, R.string.phoneCheck_gapFix),
     "offBeat" to Words(R.string.phoneCheck_offBeat, R.string.phoneCheck_offBeatWhy, R.string.phoneCheck_offBeatFix),

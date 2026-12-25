@@ -10,8 +10,8 @@ description: Beats, tempo, drop, force, kicks, snares and bands of a song in Ove
 - `concat-api/src/beats.rs`: `beats.find` (a job; `watch` also looks through the videos), `beats.lay` (the edit), `known_song` (what was heard before).
 - `concat-footage/src/action.rs`: what moves in a video, per tenth of a second, and its own cuts. `beat_edit.rs` decides where pieces go.
 - `concat-footage/src/hits.rs`: kicks, snares and how loud the low end, middle and top are (`Hits`). `hits/lines.rs` is written by `src/scripts/hits.py`, which fits it to drum samples laid under music and says how it does on kits it has not seen; `--check` only says.
-- `concat-footage/src/react.rs`: hits or loudness into keys (threshold, attack, release). `concat-api/src/react.rs`: `hits.find` (a job), `effects.react` and the bridge's `react`, which put them on a knob as plain keys.
-- Phone: `ui/editor/Beats.kt`; `BeatsViewModel.hear` before anything that needs beats.
+- `concat-footage/src/react.rs`: hits or loudness into keys (threshold, attack, release). `concat-api/src/react.rs`: `hits.find` (a job), `effects.react` and the bridge's `react`, which put them on a knob as plain keys, or with `property` on the clip's own scale, position, rotation, opacity or volume. `hits.cancel` stops the listening.
+- Phone: `ui/editor/Beats.kt`; `BeatsViewModel.hear` before anything that needs beats. `ui/editor/ReactPanel.kt` ties any knob to the hits, `api/React.kt` holds what it needs to know of the document (the ready tricks are `TRICKS`), and `drawDrums` in `Timeline.kt` shows the hits.
 
 ## Rules
 - Times of a `BeatInfo` are the file's seconds. To the timeline: through the clip's start, source start and speed; in Rust `seen_at`.

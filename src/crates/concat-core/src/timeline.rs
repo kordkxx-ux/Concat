@@ -11,6 +11,7 @@
 //! first and everything after it draws on top.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::animate::Animation;
 use crate::animate::RidingMask;
@@ -18,6 +19,7 @@ use crate::arena::{Arena, Id};
 use crate::mask::MaskStack;
 use crate::motion::{Motion, Pose};
 use crate::retime::SpeedCurve;
+use crate::rig::Rig;
 use crate::time::{FrameRate, Rational, TimeRange};
 
 /// Handle to a [`Track`].
@@ -104,6 +106,12 @@ pub struct Clip {
     /// extends at its cut; read at its own time, the stand-in replayed the
     /// clip's moves and keys squeezed into the transition.
     pub frozen: Option<Frozen>,
+    /// What moves it from outside: the clips it is tied to and the cameras
+    /// over it. None for a clip on its own.
+    pub rig: Option<Arc<Rig>>,
+    /// The picture's fitted size in frames, across and down, which its rig
+    /// needs for a picture that turns about a point off its centre.
+    pub fitted: (f64, f64),
     /// How the clip's colour meets what is beneath it.
     pub blend: Blend,
     /// One frame, held: every instant of the clip maps to `source_start`,
@@ -367,6 +375,8 @@ impl Clip {
             animation: None,
             motion: None,
             frozen: None,
+            rig: None,
+            fitted: (1.0, 1.0),
             blend: Blend::Normal,
             hold: false,
             repeat: None,
@@ -394,7 +404,7 @@ impl Clip {
             Some(animation) => animation.transform_at(self.transform, self.fraction_at(time)),
             None => self.transform,
         };
-        match self.pose_at(time) {
+        let placed = match self.pose_at(time) {
             Some(pose) => Transform {
                 scale: (keyed.scale * pose.scale).max(0.001),
                 offset_x: keyed.offset_x + pose.dx,
@@ -405,6 +415,10 @@ impl Clip {
                 ..keyed
             },
             None => keyed,
+        };
+        match &self.rig {
+            Some(rig) => rig.apply(placed, self.fitted, time),
+            None => placed,
         }
     }
 

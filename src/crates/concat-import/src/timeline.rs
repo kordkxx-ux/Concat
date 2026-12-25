@@ -378,6 +378,7 @@ pub(crate) fn timeline<'a>(
                 clips[at].item.link = Some(Link {
                     to: to_id,
                     kind: LinkKind::SoundOf,
+                    rest: None,
                 });
             }
             _ => {

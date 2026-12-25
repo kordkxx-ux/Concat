@@ -23,6 +23,11 @@ use concat_core::frame::Frame;
 
 use crate::reference::mix_frames;
 
+/// Whether `xfade` names a shape drawn here.
+pub(crate) fn draws(xfade: Option<&str>) -> bool {
+    xfade.and_then(Shape::named).is_some()
+}
+
 /// The two pictures combined at `progress` through the shape `xfade`
 /// names, or `None` for a shape this file cannot draw or pictures that do
 /// not match in size.

@@ -22,13 +22,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use concat_doc::Tick;
 use concat_doc::commands::{Command as Doc, ItemPatch, KeyProperty, placeholder};
 use concat_doc::model::{self as dm, ItemId, Model};
+use concat_doc::{Document, Tick};
 use concat_effects::manifest::Kind;
 use concat_export::flatten::value_at;
 use concat_footage::follow::{Aim, Fix, Spot, Track};
 use concat_footage::people::{Area, People};
+use concat_host::AppDirs;
 use concat_vision::stabilize::{self, Correction};
 use serde::{Deserialize, Serialize};
 
@@ -442,6 +443,61 @@ impl Placing {
             (cos * dy - sin * dx) / self.scale.1 + self.fitted.1 / 2.0,
         )
     }
+}
+
+/// A brush stroke on the preview, as the file it went over has it.
+pub(crate) struct Painted {
+    /// The second of the file that was on screen.
+    pub at: f64,
+    /// Where it went, in shares of the file's picture.
+    pub points: Vec<[f64; 2]>,
+    /// How wide it is, a share of that picture's width.
+    pub size: f64,
+}
+
+/// A stroke `size` of the frame's width across, over `points` in shares of
+/// the frame, painted on `item` with the timeline at `at`.
+pub(crate) fn painted(
+    document: &Model,
+    item: &dm::Item,
+    project: &Path,
+    at: f64,
+    points: &[[f64; 2]],
+    size: f64,
+) -> Result<Painted, ApiError> {
+    let shown = Shown::of(document, item, project)?;
+    let fps = shown.rate.display_per_second();
+    let (first, end) = shown.frames();
+    let frame = (at * fps + 1e-3).floor();
+    if !at.is_finite() || frame < first as f64 || frame >= end as f64 + 1.0 {
+        return Err(ApiError::invalid("the clip is not on the screen there"));
+    }
+    let frame = (frame as i64).min(end - 1);
+    let source = shown
+        .source_at(frame)
+        .ok_or_else(|| ApiError::failed("the clip shows nothing there"))?;
+    let placing = shown.placing(frame);
+    let points = points
+        .iter()
+        .map(|[x, y]| {
+            let on = placing.back((x * shown.frame.0, y * shown.frame.1));
+            let (x, y) = shown.in_file(on, source);
+            [x, y]
+        })
+        .collect();
+    let steady = shown
+        .steady
+        .as_ref()
+        .map_or(1.0, |steady| steady.at(source).scale());
+    let on_picture =
+        size * shown.frame.0 / (placing.scale.0 * placing.scale.1).abs().sqrt().max(1e-6);
+    Ok(Painted {
+        at: source.max(0.0),
+        points,
+        size: on_picture / shown.fitted.0
+            * (1.0 - shown.crop.left - shown.crop.right).max(1e-3)
+            * steady,
+    })
 }
 
 /// The frame of the timeline a clip starts on, and the one past its last.
@@ -1015,6 +1071,7 @@ fn stepped(
 }
 
 /// The heads and the shots of a clip, and which head is meant.
+#[derive(Clone)]
 struct Whom {
     index: usize,
     near: Option<(f64, f64)>,
@@ -1136,20 +1193,31 @@ fn found(shown: &Shown<'_>, name: &str, track: &Track, space: TrackSpace) -> Tra
     }
 }
 
-impl Api {
-    /// [`crate::Request::ClipsTrack`].
-    pub(crate) fn track_clip(
-        &mut self,
-        path: &str,
+/// A thing to be followed, worked out from what was pointed at: what a
+/// worker needs, and nothing of the window's or the session's.
+pub struct Following {
+    document: Document<Model>,
+    item: dm::Item,
+    project: PathBuf,
+    aim: Option<Aim>,
+    whom: Option<Whom>,
+    /// The file's second it was pointed at.
+    source: f64,
+    put: Vec<Fix>,
+    space: TrackSpace,
+}
+
+impl Following {
+    /// See [`crate::Request::ClipsTrack`].
+    pub fn of(
+        document: &Document<Model>,
+        project: &Path,
         clip_id: &str,
         target: &TrackTarget,
         at: Option<f64>,
         fixes: &[TrackFix],
         space: TrackSpace,
-    ) -> Result<Started, ApiError> {
-        let session = self.session(path)?;
-        let document = session.document().clone();
-        let project = session.path().to_owned();
+    ) -> Result<Following, ApiError> {
         let no = || ApiError::invalid(format!("no clip {clip_id} on the timeline"));
         let id: ItemId = clip_id.parse().map_err(|_| no())?;
         let item = document
@@ -1157,7 +1225,7 @@ impl Api {
             .get(id)
             .map(|item| dm::Item::clone(item))
             .ok_or_else(no)?;
-        let shown = Shown::of(&document, &item, Path::new(&project))?;
+        let shown = Shown::of(document, &item, project)?;
         let fps = shown.rate.display_per_second();
         let (first, end) = shown.frames();
         // A place on the timeline and in what was pointed at, in the file.
@@ -1251,6 +1319,107 @@ impl Api {
             }
         };
         drop(shown);
+        Ok(Following {
+            document: document.clone(),
+            item,
+            project: project.to_owned(),
+            aim,
+            whom,
+            source,
+            put,
+            space,
+        })
+    }
+
+    /// Follows it, saying how far it is, 0 to 1.
+    pub fn run(
+        &self,
+        dirs: &AppDirs,
+        stop: &AtomicBool,
+        said: &mut dyn FnMut(f32),
+    ) -> Result<TrackFound, ApiError> {
+        let shown = Shown::of(&self.document, &self.item, &self.project)?;
+        let halted = |halt| crate::halt_error(halt, "The following was cancelled");
+        let file = PathBuf::from(&shown.file);
+        let mut span = shown.span();
+        // A little past what is shown, for the frame a cut falls in.
+        span = ((span.0 - 0.1).max(0.0), span.1 + 0.1);
+        let mut share = 0.0;
+        let aim = match (self.aim, self.whom.clone()) {
+            (Some(aim), _) => aim,
+            (None, whom) => {
+                let whom = whom.unwrap_or(Whom {
+                    index: 0,
+                    near: None,
+                });
+                let (people, order) =
+                    crate::heads::ranked(dirs, &self.document, &self.item, stop, &mut |fraction| {
+                        said(0.4 * fraction)
+                    })
+                    .map_err(halted)?;
+                share = 0.4;
+                let (at, head) = head_at(&people.0, &order, &whom, self.source, shown.span())?;
+                if let Some(shot) = people
+                    .1
+                    .iter()
+                    .flat_map(|shots| &shots.shots)
+                    .find(|shot| at >= shot.from && at < shot.to)
+                {
+                    span = (span.0.max(shot.from), span.1.min(shot.to));
+                }
+                let (x, y) = head.centre();
+                Aim {
+                    at,
+                    x: f64::from(x),
+                    y: f64::from(y),
+                    width: f64::from(head.width()),
+                    height: f64::from(head.height()),
+                    head: true,
+                }
+            }
+        };
+        let (name, track) = if shown.moves {
+            Track::of(
+                dirs,
+                &file,
+                aim,
+                &self.put,
+                span,
+                2,
+                stop,
+                &mut |fraction| said(share + (1.0 - share) * fraction),
+            )
+            .map_err(halted)?
+        } else {
+            Track::still(dirs, &file, aim).map_err(halted)?
+        };
+        Ok(found(&shown, &name, &track, self.space))
+    }
+}
+
+impl Api {
+    /// [`crate::Request::ClipsTrack`].
+    pub(crate) fn track_clip(
+        &mut self,
+        path: &str,
+        clip_id: &str,
+        target: &TrackTarget,
+        at: Option<f64>,
+        fixes: &[TrackFix],
+        space: TrackSpace,
+    ) -> Result<Started, ApiError> {
+        let session = self.session(path)?;
+        let document = session.document().clone();
+        let project = session.path().to_owned();
+        let following = Following::of(
+            &document,
+            Path::new(&project),
+            clip_id,
+            target,
+            at,
+            fixes,
+            space,
+        )?;
 
         let started = Started {
             job: self.jobs.mint(),
@@ -1276,57 +1445,7 @@ impl Api {
                     });
                 }
             };
-            let went = (|| -> Result<TrackFound, ApiError> {
-                let shown = Shown::of(&document, &item, Path::new(&project))?;
-                let halted = |halt| crate::halt_error(halt, "The following was cancelled");
-                let file = PathBuf::from(&shown.file);
-                let mut span = shown.span();
-                // A little past what is shown, for the frame a cut falls in.
-                span = ((span.0 - 0.1).max(0.0), span.1 + 0.1);
-                let mut share = 0.0;
-                let aim = match (aim, whom) {
-                    (Some(aim), _) => aim,
-                    (None, whom) => {
-                        let whom = whom.unwrap_or(Whom {
-                            index: 0,
-                            near: None,
-                        });
-                        let (people, order) =
-                            crate::heads::ranked(&dirs, &document, &item, &stop, &mut |fraction| {
-                                said(0.4 * fraction)
-                            })
-                            .map_err(halted)?;
-                        share = 0.4;
-                        let (at, head) = head_at(&people.0, &order, &whom, source, shown.span())?;
-                        if let Some(shot) = people
-                            .1
-                            .iter()
-                            .flat_map(|shots| &shots.shots)
-                            .find(|shot| at >= shot.from && at < shot.to)
-                        {
-                            span = (span.0.max(shot.from), span.1.min(shot.to));
-                        }
-                        let (x, y) = head.centre();
-                        Aim {
-                            at,
-                            x: f64::from(x),
-                            y: f64::from(y),
-                            width: f64::from(head.width()),
-                            height: f64::from(head.height()),
-                            head: true,
-                        }
-                    }
-                };
-                let (name, track) = if shown.moves {
-                    Track::of(&dirs, &file, aim, &put, span, 2, &stop, &mut |fraction| {
-                        said(share + (1.0 - share) * fraction)
-                    })
-                    .map_err(halted)?
-                } else {
-                    Track::still(&dirs, &file, aim).map_err(halted)?
-                };
-                Ok(found(&shown, &name, &track, space))
-            })();
+            let went = following.run(&dirs, &stop, &mut said);
             match went {
                 Ok(found) => Event::TrackDone {
                     job,

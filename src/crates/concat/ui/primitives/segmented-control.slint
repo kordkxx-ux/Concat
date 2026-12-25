@@ -59,7 +59,7 @@ export component SegmentedControl inherits Rectangle {
     background: root.tabs ? Theme.well : Theme.field;
     border-width: 1px;
     border-color: Theme.line;
-    border-radius: Theme.r;
+    border-radius: self.height / 2;
     opacity: root.enabled ? 1.0 : 0.45;
 
     function select(index: int) {
@@ -97,8 +97,8 @@ export component SegmentedControl inherits Rectangle {
         y: root.inset;
         width: root.seg-w;
         height: root.height - 2 * root.inset;
-        border-radius: root.tabs ? Theme.r-sm : Theme.r;
-        background: root.tabs ? Theme.field-hover : Theme.accent-soft;
+        border-radius: self.height / 2;
+        background: root.tabs ? Theme.field-active : Theme.accent-soft;
         border-width: root.tabs ? 0px : 1px;
         border-color: Theme.accent;
 
@@ -168,6 +168,6 @@ export component SegmentedControl inherits Rectangle {
 
     FocusRing {
         active: root.ring;
-        radius: Theme.r;
+        radius: root.height / 2;
     }
 }

@@ -580,8 +580,15 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "hits_find",
             "Find a song's kicks and snares",
-            "Listens to a clip's sound for its kicks and snares and for how loud its low end, middle and top are, as a job: returns a `job` id; follow it with `export_status`. It is kept, so it is done once. Then `effect_react`, or `bridge_run`'s `react` (clip, index, param and the same settings), ties a knob of an effect to them.",
+            "Listens to a clip's sound for its kicks and snares and for how loud its low end, middle and top are, as a job: returns a `job` id; follow it with `export_status`. It is kept, so it is done once. Then `effect_react`, or `bridge_run`'s `react` (clip, index, param and the same settings), ties a knob of an effect to them; with `property` in place of index and param, a number of the clip itself, such as its `scale`.",
             "hits.find",
+            Raw,
+        ),
+        method(
+            "hits_cancel",
+            "Stop listening for drums",
+            "Stops a `hits_find` job; nothing of what it heard is kept.",
+            "hits.cancel",
             Raw,
         ),
         method(
@@ -1406,6 +1413,7 @@ mod tests {
                 json!({ "path": "/tmp/Cut", "actions": [{ "do": "football", "length": 15.0 }] }),
             ),
             ("bridge_cancel", json!({ "job": "j1" })),
+            ("hits_cancel", json!({ "job": "j1" })),
             ("clips_bounds", json!({ "path": "/tmp/Cut" })),
             (
                 "project_cover",

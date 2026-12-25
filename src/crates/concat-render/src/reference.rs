@@ -24,7 +24,7 @@ use concat_core::shader::TransitionPass;
 use concat_core::timeline::Blend;
 
 use crate::compositor::Compositor;
-use crate::plan::{FramePlan, Geometry, PlannedLayer, Shading};
+use crate::plan::{FramePlan, Geometry, Nested, PlannedLayer, Shading};
 
 /// A straightforward CPU compositor.
 #[derive(Clone, Copy, Default, Debug)]
@@ -43,13 +43,70 @@ impl Compositor for CpuCompositor {
         to: &Frame,
         pass: &TransitionPass,
     ) -> Option<Frame> {
-        let xfade = pass.xfade.as_deref()?;
-        crate::transitions::combine(from, to, xfade, pass.progress)
+        drawn_cut(from, to, pass)
     }
 
     fn render(&mut self, plan: &FramePlan) -> Frame {
         render_in_bands(plan, band_rows(plan.width, plan.height))
     }
+}
+
+/// A transition in plain arithmetic, for the ones the CPU draws.
+fn drawn_cut(from: &Frame, to: &Frame, pass: &TransitionPass) -> Option<Frame> {
+    let xfade = pass.xfade.as_deref()?;
+    crate::transitions::combine(from, to, xfade, pass.progress)
+}
+
+/// A group's picture with the light beside it in every pixel nothing covers,
+/// so that an edge read between two pixels is no darker than the picture it
+/// is the edge of: the GPU's `fs_straight`.
+fn edged(frame: Frame) -> Frame {
+    let (width, height) = (frame.width() as usize, frame.height() as usize);
+    let from = frame.pixels();
+    if from.chunks_exact(4).all(|pixel| pixel[3] > 0) {
+        return frame;
+    }
+    let mut pixels = from.to_vec();
+    for y in 0..height {
+        for x in 0..width {
+            let here = (y * width + x) * 4;
+            if from[here + 3] > 0 {
+                continue;
+            }
+            let (mut light, mut coverage) = ([0.0_f32; 3], 0.0);
+            for row in y.saturating_sub(1)..=(y + 1).min(height - 1) {
+                for beside in from[row * width * 4..][..width * 4]
+                    .chunks_exact(4)
+                    .take((x + 2).min(width))
+                    .skip(x.saturating_sub(1))
+                {
+                    let alpha = f32::from(beside[3]) / 255.0;
+                    coverage += alpha;
+                    for (light, level) in light.iter_mut().zip(beside) {
+                        *light += linear(f32::from(*level)) * alpha;
+                    }
+                }
+            }
+            if coverage > 0.0 {
+                for (level, light) in pixels[here..].iter_mut().zip(light) {
+                    *level = encoded(light / coverage);
+                }
+            }
+        }
+    }
+    Frame::from_rgba(frame.width(), frame.height(), pixels).unwrap_or(frame)
+}
+
+/// Whether the CPU leaves anything out of a group: anything of its stacks,
+/// or a transition it dissolves in place of.
+fn leaves_out_of(nested: &Nested) -> bool {
+    let cut = match nested {
+        Nested::Stack(_) => false,
+        Nested::Cut { pass, .. } => pass
+            .as_ref()
+            .is_none_or(|pass| !crate::transitions::draws(pass.xfade.as_deref())),
+    };
+    cut || nested.stacks().any(CpuCompositor::leaves_out)
 }
 
 /// [`CpuCompositor::render`], in bands of `rows` rows.
@@ -62,12 +119,25 @@ fn render_in_bands(plan: &FramePlan, rows: usize) -> Frame {
     let shallow: Vec<Option<Frame>> = plan
         .layers
         .iter()
-        .map(|layer| {
-            layer
+        .map(|layer| match layer.nested.as_deref() {
+            Some(Nested::Stack(plan)) => Some(edged(CpuCompositor.render(plan))),
+            Some(Nested::Cut {
+                from,
+                to,
+                pass,
+                progress,
+            }) => {
+                let (from, to) = (CpuCompositor.render(from), CpuCompositor.render(to));
+                pass.as_ref()
+                    .and_then(|pass| drawn_cut(&from, &to, pass))
+                    .or_else(|| Some(mix_frames(&from, &to, *progress)))
+                    .map(edged)
+            }
+            None => layer
                 .source
                 .as_deref()
                 .filter(|source| source.depth() == Depth::Sixteen)
-                .map(top_bytes)
+                .map(top_bytes),
         })
         .collect();
     let layers: Vec<Placed<'_>> = plan
@@ -109,6 +179,7 @@ impl CpuCompositor {
             || !plan.treatments.is_empty()
             || plan.layers.iter().any(|layer| {
                 !layer.effects.is_empty()
+                    || layer.nested.as_deref().is_some_and(leaves_out_of)
                     || layer.source.as_ref().is_some_and(|source| {
                         source.depth() == Depth::Sixteen && source.signal() != Signal::Sdr
                     })

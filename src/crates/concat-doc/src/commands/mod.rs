@@ -47,11 +47,14 @@ mod clips;
 pub mod consolidation;
 mod cut_out;
 mod excerpt;
+pub use excerpt::cut_to;
+mod groups;
 mod heard;
 mod look;
 mod pieces;
 mod place;
 mod project;
+mod rig;
 mod speed;
 
 pub use heard::{plays, shows};
@@ -263,6 +266,9 @@ pub struct ItemPatch {
     /// The point its scale and turn leave where it is, across and down from
     /// its centre as shares of its fitted size; each held to ±1.
     pub anchor: Option<(f64, f64)>,
+    /// How far behind a camera's plane it is, held to -0.9 to 10; see
+    /// [`Picture::depth`](crate::model::Picture::depth).
+    pub depth: Option<f64>,
     /// The sound stream it plays; `Some(None)` is the file's first.
     pub stream: Option<Option<u32>>,
     /// Its own background; `Some(None)` follows the sequence's.
@@ -906,6 +912,47 @@ pub enum Command {
         item: ItemId,
     },
 
+    // ----- Clips together -----
+    /// `setClipParent`: clips tied to one that moves them: they go where
+    /// it goes, turn about it and grow with it, from where everything
+    /// stands at `at`. With no parent they are let go, and stay where they
+    /// are at `at`.
+    SetClipParent {
+        /// The clips.
+        items: Vec<ItemId>,
+        /// What moves them; none lets them go.
+        parent: Option<ItemId>,
+        /// The place on the timeline nothing moves at.
+        at: Tick,
+    },
+    /// `addCamera`: a camera over everything beneath its lane, at rest.
+    AddCamera {
+        /// Where; below zero is zero.
+        start: Tick,
+        /// How long; a title's length when none.
+        len: Option<TickLen>,
+        /// What its lane calls it.
+        name: String,
+        /// The lane; none for the first free one over everything there.
+        lane: Option<LaneId>,
+    },
+    /// `groupClips`: clips put on a timeline of their own that is placed
+    /// where they were as one clip. What is tied to them comes along, and
+    /// the transitions over them alone. Answers with the group.
+    GroupClips {
+        /// The clips, on one timeline.
+        items: Vec<ItemId>,
+        /// What the group is called.
+        name: String,
+    },
+    /// `ungroupClips`: a group's clips put back on the timeline it is on,
+    /// each standing as the group had it at its start. Answers with the
+    /// first.
+    UngroupClips {
+        /// The group.
+        item: ItemId,
+    },
+
     // ----- Lanes -----
     /// `addTrack`: a lane on top of the sequence showing, or under every
     /// other. Answers with the lane.
@@ -1129,6 +1176,13 @@ impl Command {
             } => "Fill frame",
             Command::DetachAudio { .. } => "Detach audio",
             Command::ReattachAudio { .. } => "Reattach audio",
+            Command::SetClipParent {
+                parent: Some(_), ..
+            } => "Tie clips",
+            Command::SetClipParent { parent: None, .. } => "Untie clips",
+            Command::AddCamera { .. } => "Add camera",
+            Command::GroupClips { .. } => "Group clips",
+            Command::UngroupClips { .. } => "Ungroup clips",
             Command::AddTrack { .. } => "Add lane",
             Command::RemoveTrack { .. } => "Delete lane",
             Command::SetTrackFlag {
@@ -1297,8 +1351,10 @@ pub fn apply(draft: &mut Draft<Model>, command: &Command) -> Result<Applied, Com
         d: draft,
         out: Applied::default(),
     };
+    let nested = groups::nested(ed.d);
     ed.apply(command)?;
     ed.follow_heard()?;
+    ed.follow_groups(&nested)?;
     Ok(ed.out)
 }
 
@@ -1546,6 +1602,15 @@ impl Ed<'_> {
             C::FrameClip { item, framing, at } => self.frame_clip(*item, *framing, *at),
             C::DetachAudio { item } => self.detach(*item),
             C::ReattachAudio { item } => self.reattach(*item),
+            C::SetClipParent { items, parent, at } => self.set_parent(items, *parent, *at),
+            C::AddCamera {
+                start,
+                len,
+                name,
+                lane,
+            } => self.add_camera(*start, *len, name, *lane),
+            C::GroupClips { items, name } => self.group(items, name),
+            C::UngroupClips { item } => self.ungroup(*item),
             C::AddTrack { bottom } => {
                 let sequence = self.showing()?;
                 let at = if *bottom {
@@ -1569,9 +1634,7 @@ impl Ed<'_> {
                 captions,
             } => self.excerpt(*sequence, *span, name, *size, captions.as_ref()),
             C::RemoveTimeline { sequence } => self.remove_timeline(*sequence),
-            C::SetTimelineVideo { sequence, frame } => {
-                self.sequence_mut(*sequence, |s| s.frame = frame.clone())
-            }
+            C::SetTimelineVideo { sequence, frame } => self.set_frame(*sequence, frame),
             C::SetTimelineBackground {
                 sequence,
                 background,

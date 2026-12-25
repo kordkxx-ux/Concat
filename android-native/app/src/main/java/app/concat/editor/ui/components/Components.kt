@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.concat.editor.R
@@ -62,6 +63,7 @@ import app.concat.editor.ui.glass.gloss
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
+import app.concat.editor.ui.theme.Dimens
 import app.concat.editor.ui.theme.Glow
 import app.concat.editor.ui.theme.Motion
 import app.concat.editor.ui.theme.Radii
@@ -73,7 +75,7 @@ fun ConcatIcon(icon: ImageVector, modifier: Modifier = Modifier, tint: Color = C
     Icon(icon, contentDescription = label, tint = tint, modifier = modifier.size(size))
 }
 
-/** A round icon button: 40dp to touch, the glyph at 22. */
+/** A round icon button: 44dp to touch, the glyph at 22. */
 @Composable
 fun IconAction(
     icon: ImageVector,
@@ -83,7 +85,7 @@ fun IconAction(
     enabled: Boolean = true,
     tint: Color = ConcatColors.fg,
     size: Dp = 22.dp,
-    box: Dp = 40.dp,
+    box: Dp = 44.dp,
 ) {
     val touches = remember { MutableInteractionSource() }
     Box(
@@ -130,7 +132,8 @@ private fun Capsule(text: String, onClick: () -> Unit, modifier: Modifier, enabl
     Row(
         modifier
             .givesWay(touches)
-            .height(height)
+            // However small a panel asks for it, a finger has to find it.
+            .height(height.coerceAtLeast(Dimens.chip))
             .clip(CircleShape)
             .background(fill)
             .gloss(CircleShape, light)
@@ -155,7 +158,7 @@ fun ChoiceChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: M
     Box(
         modifier
             .givesWay(touches)
-            .height(34.dp)
+            .height(Dimens.chip)
             .clip(CircleShape)
             .background(lerp(ConcatColors.launchField, ConcatColors.accentSoft, lit))
             .gloss(CircleShape, 0.1f + 0.35f * lit)
@@ -193,7 +196,7 @@ fun ValueSlider(
             onValueChangeFinished = onDone,
             valueRange = range,
             steps = steps,
-            modifier = Modifier.height(36.dp),
+            modifier = Modifier.height(44.dp),
         )
     }
 }
@@ -233,10 +236,12 @@ fun ToolPanel(
             Modifier.fillMaxWidth().padding(start = Spacing.sm, end = Spacing.sm, top = Spacing.sm).height(44.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The cross only where it does something the check does not.
+            // One rule for every panel: what is touched is done at once, the
+            // check keeps it and closes, the cross puts it all back. So the
+            // cross is there only where it does something the check does not.
             val takeBack = LocalTakeBack.current.takeIf { onConfirm === onClose }
-            val cross = onConfirm == null || onConfirm !== onClose || takeBack != null
-            if (cross) IconAction(ConcatIcons.Close, stringResource(if (takeBack != null) R.string.common_cancel else R.string.voiceover_close), takeBack ?: onClose, size = 20.dp)
+            val cross = onConfirm != null && (onConfirm !== onClose || takeBack != null)
+            if (cross) IconAction(ConcatIcons.Close, stringResource(R.string.phoneCommon_putBack), takeBack ?: onClose, size = 20.dp)
             Text(
                 title,
                 style = ConcatType.title,
@@ -246,10 +251,8 @@ fun ToolPanel(
                 overflow = TextOverflow.Ellipsis,
             )
             actions()
-            if (onConfirm != null) {
-                Spacer(Modifier.width(Spacing.sm))
-                DoneButton(onConfirm)
-            }
+            Spacer(Modifier.width(Spacing.sm))
+            DoneButton(onConfirm ?: onClose)
         }
         // Weighted, so a body taller than the room left scrolls (or clips)
         // inside it rather than pushing the header out.
@@ -266,7 +269,7 @@ fun ToolPanel(
 
 /** The check that puts a panel away. */
 @Composable
-fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 38.dp) {
+fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 44.dp) {
     val touches = remember { MutableInteractionSource() }
     val label = stringResource(R.string.phoneCommon_done)
     Box(
@@ -276,7 +279,7 @@ fun DoneButton(onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 38
     ) { ConcatIcon(ConcatIcons.Check, tint = Color.White, size = 20.dp, label = label) }
 }
 
-/** One tool of the bottom toolbar: the glyph over its 11sp label; a [strong] one wears the app's colour, an [active] one is lit. */
+/** One tool of the bottom toolbar: the glyph over its 12sp label; a [strong] one wears the app's colour, an [active] one is lit. */
 @Composable
 fun ToolButton(
     icon: ImageVector,
@@ -286,7 +289,7 @@ fun ToolButton(
     active: Boolean = false,
     enabled: Boolean = true,
     strong: Boolean = false,
-    width: Dp = 62.dp,
+    width: Dp = 66.dp,
 ) {
     val touches = remember { MutableInteractionSource() }
     Column(

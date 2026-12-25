@@ -104,10 +104,7 @@ impl Ed<'_> {
             .copied()
             .filter(|id| self.d.items.contains(*id))
             .collect();
-        let tied: Vec<ItemId> = targets
-            .iter()
-            .flat_map(|id| self.d.items.index().tied_to(*id).collect::<Vec<_>>())
-            .collect();
+        let tied: Vec<ItemId> = targets.iter().flat_map(|id| self.sounds_of(*id)).collect();
         targets.extend(tied);
 
         let mut within = Vec::new();

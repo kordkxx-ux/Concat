@@ -58,6 +58,11 @@ export global Editor {
     /// The window's add-panel list was used. Where it lands is the layout's
     /// business, not the caller's — see `dock-add` in main.rs.
     callback dock-add(kind: PaneKind);
+    /// The title bar's switch: to the OverFlow space, or back to editing.
+    callback space-changed(flow: bool);
+    in property <bool> in-flow;
+    /// The window is narrow and shows the compact dock, which has no spaces.
+    in property <bool> compact;
     /// A seat closed itself. The seat beside it takes the room, which is the
     /// split they were two halves of ceasing to exist.
     callback dock-remove(seat: int);

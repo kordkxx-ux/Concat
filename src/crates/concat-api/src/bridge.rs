@@ -100,7 +100,7 @@ pub enum Property {
 }
 
 impl Property {
-    fn wire(self) -> KeyProperty {
+    pub(crate) fn wire(self) -> KeyProperty {
         match self {
             Property::X => KeyProperty::OffsetX,
             Property::Y => KeyProperty::OffsetY,
@@ -113,7 +113,21 @@ impl Property {
         }
     }
 
-    fn range(self) -> (f64, f64) {
+    /// Where a clip holds it.
+    pub(crate) fn track(self, item: &dm::Item) -> &dm::Animated<f64> {
+        match self {
+            Property::X => &item.picture.offset_x,
+            Property::Y => &item.picture.offset_y,
+            Property::Scale => &item.picture.scale,
+            Property::ScaleX => &item.picture.stretch_x,
+            Property::ScaleY => &item.picture.stretch_y,
+            Property::Rotation => &item.picture.rotation,
+            Property::Opacity => &item.picture.opacity,
+            Property::Volume => &item.sound.volume,
+        }
+    }
+
+    pub(crate) fn range(self) -> (f64, f64) {
         match self {
             Property::X | Property::Y => (-5.0, 5.0),
             Property::Scale | Property::ScaleX | Property::ScaleY => (0.01, 20.0),
@@ -503,17 +517,24 @@ pub enum Action {
         /// The keys.
         keys: Vec<KeyAt>,
     },
-    /// Makes a knob of an effect follow the sound over the clip: a jump on
-    /// every kick or snare, or up and down with how loud the low end, the
-    /// middle or the top is. Leaves plain keys; those there before go. The
-    /// sound has to have been heard with `hits.find` first.
+    /// Makes a knob of an effect, or a number of the clip itself, follow the
+    /// sound over the clip: a jump on every kick or snare, or up and down
+    /// with how loud the low end, the middle or the top is. Leaves plain
+    /// keys; those there before go. The sound has to have been heard with
+    /// `hits.find` first.
     React {
         /// The clip.
         clip: String,
-        /// The effect's place in the chain.
-        index: usize,
-        /// The knob.
-        param: String,
+        /// The effect's place in the chain, with `param`.
+        #[serde(default)]
+        index: Option<usize>,
+        /// The effect's knob.
+        #[serde(default)]
+        param: Option<String>,
+        /// The clip's own number instead of an effect's; `scale` jumps by a
+        /// quarter of itself when no `to` is given.
+        #[serde(default)]
+        property: Option<Property>,
         /// To what, and how.
         #[serde(flatten)]
         ask: crate::message::ReactAsk,
@@ -1579,16 +1600,7 @@ impl<'a> Run<'a> {
                 let (_, item) = self.item(clip)?;
                 let whole = span(item);
                 inside(*to, whole)?;
-                let track = match property {
-                    Property::X => &item.picture.offset_x,
-                    Property::Y => &item.picture.offset_y,
-                    Property::Scale => &item.picture.scale,
-                    Property::ScaleX => &item.picture.stretch_x,
-                    Property::ScaleY => &item.picture.stretch_y,
-                    Property::Rotation => &item.picture.rotation,
-                    Property::Opacity => &item.picture.opacity,
-                    Property::Volume => &item.sound.volume,
-                };
+                let track = property.track(item);
                 let (at, value, ease) = track
                     .keys
                     .iter()
@@ -1744,10 +1756,19 @@ impl<'a> Run<'a> {
                 clip,
                 index,
                 param,
+                property,
                 ask,
             } => {
                 let (id, _) = self.item(clip)?;
-                self.react(id, *index, param, ask)?;
+                match (property, index, param) {
+                    (Some(property), None, None) => self.react_clip(id, *property, ask)?,
+                    (None, Some(index), Some(param)) => self.react(id, *index, param, ask)?,
+                    _ => {
+                        return Err(ApiError::invalid(
+                            "react takes an effect's index and param, or a property of the clip",
+                        ));
+                    }
+                }
                 none
             }
             Action::Shake {
@@ -2159,6 +2180,32 @@ fn tried<'a>(
     Ok((run, out))
 }
 
+/// The files the actions would use if they were there: the videos' ways
+/// back, each once.
+pub(crate) fn ways_back(
+    dirs: &AppDirs,
+    project: PathBuf,
+    document: &Document<Model>,
+    actions: &[Value],
+) -> Result<Vec<concat_host::ReverseRequest>, ApiError> {
+    let (run, _) = tried(dirs, project.clone(), document, actions)?;
+    let mut wanted: Vec<concat_host::ReverseRequest> = Vec::new();
+    for way in run.wants {
+        let target = target_of(&project, &way)
+            .ok_or_else(|| ApiError::failed(format!("could not read {}", way.media)))?;
+        if wanted.iter().all(|other| other.target != target) {
+            wanted.push(concat_host::ReverseRequest {
+                media_path: way.media,
+                audio_only: false,
+                start: way.start,
+                duration: way.covered,
+                target,
+            });
+        }
+    }
+    Ok(wanted)
+}
+
 impl Api {
     /// [`crate::Request::BridgeRun`].
     pub(crate) fn bridge(
@@ -2193,27 +2240,13 @@ impl Api {
             return Err(ApiError::failed("a reverse is already running"));
         }
         let dirs = self.dirs.clone();
-        let (project, ways) = {
+        let (project, wanted) = {
             let session = self.session(path)?;
             let document = Document::clone(&session.document());
             let project = PathBuf::from(session.path());
-            let (run, _) = tried(&dirs, project.clone(), &document, actions)?;
-            (project, run.wants)
+            let wanted = ways_back(&dirs, project.clone(), &document, actions)?;
+            (project, wanted)
         };
-        let mut wanted: Vec<concat_host::ReverseRequest> = Vec::new();
-        for way in ways {
-            let target = target_of(&project, &way)
-                .ok_or_else(|| ApiError::failed(format!("could not read {}", way.media)))?;
-            if wanted.iter().all(|other| other.target != target) {
-                wanted.push(concat_host::ReverseRequest {
-                    media_path: way.media,
-                    audio_only: false,
-                    start: way.start,
-                    duration: way.covered,
-                    target,
-                });
-            }
-        }
         let path = project.to_string_lossy().into_owned();
         let started = Started {
             job: self.jobs.mint(),

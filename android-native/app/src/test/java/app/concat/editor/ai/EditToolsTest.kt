@@ -48,8 +48,39 @@ class EditToolsTest {
     }
 
     @Test
+    fun soundAndSpeechCallsBecomeTheAppsActions() {
+        val call = EditTools.gathered(
+            listOf(
+                "cut_pauses" to JSONObject(), "duck_music" to JSONObject(), "stabilize" to JSONObject().put("scope", "selected"),
+                "clean_sound" to JSONObject().put("keep", "speech"), "clean_sound" to JSONObject().put("keep", "music"),
+            ),
+            "",
+        )
+        val actions = call.getJSONArray("actions")
+        val all = (0 until actions.length()).map(actions::getJSONObject)
+        assertEquals(listOf("cut_speech", "duck", "stabilize", "voice", "voice"), all.map { it.getString("do") })
+        assertTrue(all.all { it.getString("do") in EditTools.OWN })
+        assertTrue(all[0].getBoolean("pauses"))
+        assertEquals("selected", all[2].getString("scope"))
+        assertEquals("speech", all[3].getString("sound"))
+        assertEquals("vocals", all[4].getString("sound"))
+        assertEquals(0, all[4].getInt("voice_level"))
+    }
+
+    @Test
+    fun anAttachIsPutInTheEnginesWords() {
+        val given = JSONObject().put("do", "attach").put("clip", "title").put("film", "video").put("track", "t1").put("with_size", false).put("snap", true)
+        val out = EditTools.engine(given)
+        assertEquals("video", out.getString("to"))
+        assertEquals(false, out.getBoolean("scale"))
+        assertTrue(!out.has("film") && !out.has("with_size") && given.has("film"))
+        // The same words of another action are left as they are.
+        assertEquals(2.0, EditTools.engine(JSONObject().put("do", "set_transform").put("scale", 2.0)).getDouble("scale"), 1e-9)
+    }
+
+    @Test
     fun everyToolIsWhole() {
-        val tools = EditTools.LOOKS + EditTools.HANDS + EditTools.EDIT + EditTools.SMALL_LOOKS + EditTools.small(listOf("Velocity"), listOf("overflow.spin-cut"))
+        val tools = EditTools.LOOKS + EditTools.HANDS + EditTools.SEE + EditTools.EDIT + EditTools.SMALL_LOOKS + EditTools.small(listOf("Velocity"), listOf("overflow.spin-cut"))
         for (tool in tools) {
             assertTrue(tool.name, tool.about.isNotBlank())
             val input = tool.input ?: continue

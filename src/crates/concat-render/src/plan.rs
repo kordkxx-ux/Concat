@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use concat_core::frame::{Frame, Signal};
 use concat_core::mask::{MaskStack, MaskUniform, StackUniform};
-use concat_core::shader::ShaderPass;
+use concat_core::shader::{ShaderPass, TransitionPass};
 use concat_core::time::Rational;
 use concat_core::timeline::{Blend, ClipId, Timeline, TrackKind, Transform};
 
@@ -232,6 +232,47 @@ impl Shading {
     }
 }
 
+/// What a layer shows when it is no decoded picture but a stack of its
+/// own, drawn over nothing first: a group of clips, which is then placed,
+/// treated and blended as one picture. The device draws it where a picture
+/// would have been uploaded, so nothing of it leaves the device.
+#[derive(Clone, Debug)]
+pub enum Nested {
+    /// Layers, and the treatments over them.
+    Stack(FramePlan),
+    /// Two stacks of one size met in a transition.
+    Cut {
+        /// The outgoing stack.
+        from: Box<FramePlan>,
+        /// The incoming one.
+        to: Box<FramePlan>,
+        /// The shader that combines them; without one, or where it cannot
+        /// run, the two dissolve.
+        pass: Option<TransitionPass>,
+        /// How far from the one to the other, `0..=1`.
+        progress: f32,
+    },
+}
+
+impl Nested {
+    /// The stacks it is drawn from.
+    pub fn stacks(&self) -> impl Iterator<Item = &FramePlan> {
+        let (first, second) = match self {
+            Nested::Stack(plan) => (plan, None),
+            Nested::Cut { from, to, .. } => (&**from, Some(&**to)),
+        };
+        std::iter::once(first).chain(second)
+    }
+
+    /// The size it is drawn at.
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Nested::Stack(plan) => (plan.width, plan.height),
+            Nested::Cut { from, .. } => (from.width, from.height),
+        }
+    }
+}
+
 /// One visible layer at one instant.
 #[derive(Clone, Debug)]
 pub struct PlannedLayer {
@@ -262,6 +303,8 @@ pub struct PlannedLayer {
     /// whatever size the decoder gave it. `None` until then, and a layer
     /// without one draws nothing rather than failing the frame.
     pub source: Option<Arc<Frame>>,
+    /// A stack to draw in place of a decoded picture, for a group.
+    pub nested: Option<Arc<Nested>>,
     /// The source resampled before anything else is done to it: a
     /// stabilized clip's correction at this frame. `NONE` for every other.
     pub warp: Warp,
@@ -317,6 +360,7 @@ impl PlannedLayer {
             speed: Rational::ONE,
             paced: true,
             source: Some(frame),
+            nested: None,
             warp: Warp::NONE,
             crop: Crop::NONE,
             flip_h: false,
@@ -379,6 +423,15 @@ impl PlannedLayer {
     /// The transitions folded; see [`Shading`].
     pub fn shading(&self) -> Shading {
         Shading::of(&self.transitions)
+    }
+
+    /// The size of what the layer draws, or None when it has nothing to.
+    pub fn picture_size(&self) -> Option<(u32, u32)> {
+        match (&self.nested, &self.source) {
+            (Some(nested), _) => Some(nested.size()),
+            (None, Some(source)) => Some((source.width(), source.height())),
+            (None, None) => None,
+        }
     }
 
     /// Where the picture's texels come from and where they land, for an
@@ -820,6 +873,22 @@ impl FramePlan {
         self.layers.is_empty()
     }
 
+    /// Whether an effect in the frame, or in a group in it, reads the frame
+    /// before it.
+    pub fn looks_back(&self) -> bool {
+        self.layers
+            .iter()
+            .flat_map(|layer| &layer.effects)
+            .chain(self.treatments.iter().flat_map(|one| &one.effects))
+            .any(ShaderPass::looks_back)
+            || self
+                .layers
+                .iter()
+                .filter_map(|layer| layer.nested.as_deref())
+                .flat_map(Nested::stacks)
+                .any(FramePlan::looks_back)
+    }
+
     /// The instant in seconds, for effects that move.
     pub fn seconds(&self) -> f32 {
         self.time.as_f64() as f32
@@ -833,9 +902,13 @@ impl FramePlan {
         use std::fmt::Write;
         let mut layers: Vec<(String, usize)> = Vec::new();
         for layer in &self.layers {
-            let mut words = match &layer.source {
-                Some(picture) => format!("{}x{}", picture.width(), picture.height()),
-                None => "no picture".to_owned(),
+            let mut words = match (&layer.nested, &layer.source) {
+                (Some(nested), _) => {
+                    let stacks: Vec<String> = nested.stacks().map(FramePlan::summary).collect();
+                    format!("a group of ({})", stacks.join(" into "))
+                }
+                (None, Some(picture)) => format!("{}x{}", picture.width(), picture.height()),
+                (None, None) => "no picture".to_owned(),
             };
             let deep = layer
                 .source
@@ -938,6 +1011,7 @@ pub fn plan_frame(timeline: &Timeline, time: Rational) -> FramePlan {
             speed: clip.speed,
             paced: clip.is_paced(),
             source: None,
+            nested: None,
             warp: Warp::NONE,
             crop: Crop::NONE,
             flip_h: false,

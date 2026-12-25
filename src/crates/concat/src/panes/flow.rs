@@ -11,6 +11,7 @@
 //! and the page shown.
 
 mod bridge;
+mod track;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -20,7 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_api::hands::HeardSong;
-use concat_api::message::CurvePoint;
+use concat_api::message::{CurvePoint, TrackFound};
 use concat_api::wire::Subject;
 use concat_core::Halt;
 use concat_doc::Revision;
@@ -33,6 +34,8 @@ use crate::host::{spawn_long, spawn_long_in_project};
 use crate::i18n::{t, tf};
 use crate::studio::{Studio, sync};
 use crate::ui::{App, FlowCard, FlowChip};
+
+pub use track::Aim;
 
 /// The category of the person's own presets.
 const OWN: &str = "own";
@@ -65,6 +68,9 @@ pub enum FlowMsg {
     /// What Mixtape, Head Bump or Check needs first: what, and how far.
     Working(&'static str, f32),
     Worked(Result<(), Halt>),
+    /// Something followed through its clip: how far, and what was found.
+    Following(f32),
+    Followed(Result<TrackFound, String>),
 }
 
 /// The page's lists, as the window holds them.
@@ -82,6 +88,7 @@ pub struct FlowModels {
     providers: Rc<VecModel<FlowChip>>,
     models: Rc<VecModel<FlowChip>>,
     bridge: bridge::BridgeModels,
+    track: track::TrackModels,
 }
 
 /// A beat edit's hearing under way.
@@ -99,6 +106,7 @@ pub struct FlowPane {
     pub shown: bool,
     /// Mixtape, Head Bump and Check.
     pub bridge: bridge::BridgePane,
+    pub track: track::TrackPane,
     dirs: Option<concat_host::AppDirs>,
     kept: Kept,
     /// Cards already decoded, by name.
@@ -233,20 +241,23 @@ impl FlowPane {
 
     pub fn update(&mut self, msg: FlowMsg, studio: &mut Studio) {
         self.bridge.settle();
+        self.track.settle();
         match msg {
             FlowMsg::Shown(on) => {
                 self.shown = on;
-                self.bridge.shown(on);
-                if on && !self.asked_who {
-                    self.asked_who = true;
-                    self.ask_who();
+                // A pane of its own may still have the page up.
+                if on || !studio.dock.contains(crate::ui::PaneKind::Flow) {
+                    self.bridge.shown(on);
                 }
             }
             FlowMsg::Act(what, on) => self.act(&what, &on, studio),
             FlowMsg::Working(stage, done) => self.bridge.working(stage, done),
             FlowMsg::Worked(went) => self.bridge.worked(went, studio),
+            FlowMsg::Following(done) => self.track.following(done),
+            FlowMsg::Followed(went) => self.track.followed(went),
             FlowMsg::Set(what, value) => match what.as_str() {
                 _ if self.bridge.set(&what, value, studio) => {}
+                _ if self.track.set(&what, value, studio) => {}
                 "velocity" => self.style.velocity = value,
                 "density" => self.style.density = value,
                 "strength" => self.strength = value,
@@ -320,6 +331,10 @@ impl FlowPane {
     }
 
     fn act(&mut self, what: &str, on: &str, studio: &mut Studio) {
+        if what == "page" && !self.asked_who {
+            self.asked_who = true;
+            self.ask_who();
+        }
         match what {
             "category" => {
                 self.category = on.to_owned();
@@ -523,6 +538,7 @@ impl FlowPane {
                 }
             }
             _ if self.bridge.act(what, on, studio) => {}
+            _ if self.track.act(what, on, studio) => {}
             _ => log::warn!("overflow: nothing is done by {what:?}"),
         }
     }
@@ -964,10 +980,11 @@ impl FlowPane {
     }
 
     pub fn publish(&self, studio: &Studio, app: &App, models: &FlowModels) {
-        if !self.shown {
+        if !studio.flow_up() {
             return;
         }
         self.bridge.publish(studio, app, &models.bridge);
+        self.track.publish(studio, app, &models.track);
         let page = app.global::<crate::ui::Flow>();
         let chip = |id: &str, label: String, on: bool| FlowChip {
             id: id.into(),
@@ -1246,6 +1263,7 @@ impl FlowModels {
         page.set_providers(of(&self.providers));
         page.set_models(of(&self.models));
         self.bridge.bind(app);
+        self.track.bind(app);
     }
 }
 

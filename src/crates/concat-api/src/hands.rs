@@ -9,15 +9,28 @@ use std::path::Path;
 
 use concat_doc::Document;
 use concat_doc::commands::Command;
-use concat_doc::model::Model;
+use concat_doc::model::{Frame, Model};
 use concat_host::AppDirs;
 use serde_json::Value;
 
 use crate::ApiError;
 pub use crate::beats::{HeardSong, Listening};
 pub use crate::heads::Looking;
-use crate::message::{BeatInfo, BeatPlan, BridgeResult, CurvePoint, PlanEffect, Suggestion};
+use crate::message::{
+    BeatInfo, BeatPlan, BridgeResult, CurvePoint, ExportPlan, ExportSpec, PlanEffect, Suggestion,
+};
+pub use crate::track::Following;
 use crate::wire::{self, Subject};
+
+/// See [`crate::Request::ExportPlan`]: what is said of it, and what the
+/// renderer is handed for exactly that, for a timeline `length` seconds long.
+pub fn plan_export(
+    spec: &ExportSpec,
+    frame: &Frame,
+    length: f64,
+) -> Result<(concat_host::export::ExportSpec, ExportPlan), ApiError> {
+    crate::exports::plan(spec, frame, length).map(|planned| (planned.host, planned.said))
+}
 
 /// See [`crate::Request::ClipsSeparate`].
 pub fn separate(
@@ -108,6 +121,47 @@ pub fn run(
     actions: &[Value],
 ) -> Result<(Option<Command>, Vec<BridgeResult>), ApiError> {
     crate::bridge::ran(dirs, project.to_owned(), document, actions)
+}
+
+/// What [`crate::Request::BridgePrepare`] would write for the actions.
+pub fn ways_back(
+    dirs: &AppDirs,
+    project: &Path,
+    document: &Document<Model>,
+    actions: &[Value],
+) -> Result<Vec<concat_host::ReverseRequest>, ApiError> {
+    crate::bridge::ways_back(dirs, project.to_owned(), document, actions)
+}
+
+/// A song's drums and bands, to be listened for before an effect follows
+/// them. See [`crate::Request::HitsFind`].
+pub struct Drums {
+    file: std::path::PathBuf,
+    stream: Option<u32>,
+}
+
+impl Drums {
+    /// Those in the clip's own file.
+    pub fn of(document: &Document<Model>, clip_id: &str) -> Result<Drums, ApiError> {
+        let clip = crate::facts(document, clip_id)?;
+        let media = clip
+            .media
+            .ok_or_else(|| ApiError::invalid(format!("clip {clip_id} has no file to hear")))?;
+        Ok(Drums {
+            file: media.path.into(),
+            stream: clip.stream,
+        })
+    }
+
+    /// Listens, unless somebody has: what is heard is kept with the file.
+    pub fn run(
+        &self,
+        dirs: &AppDirs,
+        cancel: &std::sync::atomic::AtomicBool,
+        said: &mut dyn FnMut(f32),
+    ) -> Result<(), concat_core::Halt> {
+        concat_footage::hits::Hits::of(dirs, &self.file, self.stream, cancel, said).map(|_| ())
+    }
 }
 
 /// See [`crate::Request::ProjectCheck`].

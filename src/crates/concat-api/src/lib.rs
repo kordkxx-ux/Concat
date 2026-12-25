@@ -31,6 +31,9 @@
 mod apart;
 mod beats;
 pub mod bridge;
+mod brush;
+#[cfg(test)]
+mod brush_tests;
 #[cfg(feature = "schema")]
 mod contract;
 mod duck;
@@ -82,6 +85,7 @@ use concat_host::export::{self, Exporter};
 use concat_host::preview::{FrameSpec, Monitor};
 use concat_host::stabilize::{StabilizeRequest, Stabilizers};
 use concat_host::templates::{self, SlotFill};
+use concat_host::{Brushes, RegionRequest};
 use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
 use concat_speech::split::{Split, Splitters};
 pub use wire::{Command, VideoSettings};
@@ -278,6 +282,7 @@ pub struct Api {
     open: OpenProjects,
     titles: Titles,
     cutouts: Arc<Cutouts>,
+    brushes: Arc<Brushes>,
     stabilizers: Arc<Stabilizers>,
     monitor: Monitor,
     exporter: Exporter,
@@ -318,6 +323,7 @@ pub struct Api {
 pub struct Stopper {
     book: Arc<job::Book>,
     cutouts: Arc<Cutouts>,
+    brushes: Arc<Brushes>,
 }
 
 impl Stopper {
@@ -337,6 +343,7 @@ impl Stopper {
             // A job still finding masks is in the analysis, not the
             // render; the analysis is this API's own.
             self.cutouts.cancel();
+            self.brushes.cancel();
         }
         running
     }
@@ -364,6 +371,7 @@ impl Api {
             book,
             titles: Titles::new(&dirs),
             cutouts: Arc::new(Cutouts::new(&dirs.data)),
+            brushes: Arc::new(Brushes::new(&dirs.data)),
             stabilizers: Arc::new(Stabilizers::new()),
             monitor: Monitor::new(),
             exporter: Exporter::new(),
@@ -422,6 +430,7 @@ impl Api {
         Stopper {
             book: Arc::clone(&self.book),
             cutouts: Arc::clone(&self.cutouts),
+            brushes: Arc::clone(&self.brushes),
         }
     }
 
@@ -522,8 +531,91 @@ impl Api {
     /// Runs one request. The response is what the request is worth; a job
     /// it begins reports through the sink from then on.
     pub fn dispatch(&mut self, request: Request) -> Response {
+        match self.begin(request) {
+            Begun::Ended(response) => response,
+            Begun::Rest(rest) => rest(),
+        }
+    }
+
+    /// [`Api::dispatch`] for an embedder that shares one API between
+    /// threads behind a lock. A request that only reads a file or draws a
+    /// frame can take seconds; it comes back as [`Begun::Rest`], to be done
+    /// with the API already let go, so an edit never waits behind the
+    /// timeline's pictures. Every other request is done here.
+    pub fn begin(&mut self, request: Request) -> Begun {
         self.jobs.reap(&self.book);
-        self.run(request).into()
+        if !stands_apart(&request) {
+            return Begun::Ended(self.run(request).into());
+        }
+        match self.apart(request) {
+            Ok(work) => Begun::Rest(Box::new(move || work().into())),
+            Err(error) => Begun::Ended(Response::Error(error)),
+        }
+    }
+
+    /// What is left of a request that [`stands_apart`] once the API has said
+    /// what it knows: work that owns all it needs.
+    fn apart(&self, request: Request) -> Result<Work, ApiError> {
+        Ok(match request {
+            Request::MediaProbe { path } => {
+                Box::new(move || Ok(Reply::Media(media::probe(&path).map_err(ApiError::failed)?)))
+            }
+            Request::MediaFilmstrip {
+                file,
+                from,
+                to,
+                count,
+                height,
+            } => Box::new(move || Ok(Reply::Picture(filmstrip(&file, from, to, count, height)?))),
+            Request::MediaPeaks {
+                path,
+                file,
+                stream,
+                per_second,
+            } => {
+                let project = match path.as_deref() {
+                    Some(path) => Some(self.session(path)?.path().to_owned()),
+                    None => None,
+                };
+                Box::new(move || {
+                    Ok(Reply::Peaks(peaks(
+                        &file,
+                        stream,
+                        project.as_deref(),
+                        per_second,
+                    )?))
+                })
+            }
+            Request::PreviewFrame {
+                path,
+                time,
+                output,
+                width,
+                height,
+            } => {
+                let size = width.zip(height);
+                match output {
+                    Some(output) => {
+                        let work = self.frame_work(&path, time, output, size)?;
+                        Box::new(move || Ok(Reply::Written(work()?)))
+                    }
+                    None => {
+                        let shot = self.shot(&path, time, size)?;
+                        Box::new(move || Ok(Reply::Picture(shot.picture()?)))
+                    }
+                }
+            }
+            Request::ProjectCover {
+                path,
+                output,
+                width,
+                height,
+            } => {
+                let work = self.cover_work(&path, output, width.zip(height))?;
+                Box::new(move || Ok(Reply::Written(work()?)))
+            }
+            _ => return Err(ApiError::failed("this request is not one to do apart")),
+        })
     }
 
     fn run(&mut self, request: Request) -> Result<Reply, ApiError> {
@@ -572,9 +664,6 @@ impl Api {
                 session.redo();
                 view(view_of(session, None))
             }
-            Request::MediaProbe { path } => {
-                Ok(Reply::Media(media::probe(&path).map_err(ApiError::failed)?))
-            }
             Request::MediaImport { path, file } => view(self.import(&path, &file)?),
             Request::CatalogueList { kind } => Ok(Reply::Packages(catalogue(kind.as_deref())?)),
             Request::TemplateList => Ok(Reply::Templates(templates::list(&self.dirs.config))),
@@ -595,16 +684,6 @@ impl Api {
             }
             Request::ProjectCheck { path } => Ok(Reply::Suggestions(self.check(&path)?)),
             Request::ClipsBounds { path } => Ok(Reply::Bounds(self.bounds(&path)?)),
-            Request::ProjectCover {
-                path,
-                output,
-                width,
-                height,
-            } => Ok(Reply::Written(self.cover(
-                &path,
-                &output,
-                width.zip(height),
-            )?)),
             Request::TemplateInstantiate {
                 template,
                 location,
@@ -707,6 +786,32 @@ impl Api {
                 actions,
                 dry_run,
             } => Ok(Reply::Bridge(self.bridge(&path, &actions, dry_run)?)),
+            Request::CutoutPaint {
+                path,
+                clip_id,
+                tool,
+                size,
+                points,
+                at,
+                subject,
+            } => view(self.paint_cutout(
+                &path,
+                &clip_id,
+                &brush::Dab {
+                    tool,
+                    size,
+                    points,
+                    at,
+                    subject,
+                },
+            )?),
+            Request::CutoutTune {
+                path,
+                clip_id,
+                strokes,
+                feather,
+                subject,
+            } => view(self.tune_cutout(&path, &clip_id, strokes, feather, subject)?),
             Request::CutoutPrepare { path } => Ok(Reply::Started(self.prepare_cutouts(&path)?)),
             Request::CutoutCancel { job } => {
                 self.cancel_cutouts(&job)?;
@@ -724,7 +829,8 @@ impl Api {
             | Request::StabilizeCancel { job }
             | Request::VoiceCancel { job }
             | Request::SoundsCancel { job }
-            | Request::DuckCancel { job } => {
+            | Request::DuckCancel { job }
+            | Request::HitsCancel { job } => {
                 self.stop(&job)?;
                 Ok(Reply::Done(Done {}))
             }
@@ -846,30 +952,6 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::ModelsList => Ok(Reply::Models(self.models()?)),
-            Request::MediaFilmstrip {
-                file,
-                from,
-                to,
-                count,
-                height,
-            } => Ok(Reply::Picture(filmstrip(&file, from, to, count, height)?)),
-            Request::MediaPeaks {
-                path,
-                file,
-                stream,
-                per_second,
-            } => {
-                let project = match path.as_deref() {
-                    Some(path) => Some(self.session(path)?.path().to_owned()),
-                    None => None,
-                };
-                Ok(Reply::Peaks(peaks(
-                    &file,
-                    stream,
-                    project.as_deref(),
-                    per_second,
-                )?))
-            }
             Request::ModelsDownload { kind, id } => {
                 Ok(Reply::Started(self.download_model(&kind, id)?))
             }
@@ -920,19 +1002,11 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::ExportStatus { job } => Ok(Reply::Job(self.job_status(&job)?)),
-            Request::PreviewFrame {
-                path,
-                time,
-                output,
-                width,
-                height,
-            } => {
-                let size = width.zip(height);
-                match output {
-                    Some(output) => Ok(Reply::Written(self.frame(&path, time, &output, size)?)),
-                    None => Ok(Reply::Picture(self.picture(&path, time, size)?)),
-                }
-            }
+            request @ (Request::MediaProbe { .. }
+            | Request::MediaFilmstrip { .. }
+            | Request::MediaPeaks { .. }
+            | Request::PreviewFrame { .. }
+            | Request::ProjectCover { .. }) => self.apart(request)?(),
         }
     }
 
@@ -1182,6 +1256,10 @@ impl Api {
             .into_iter()
             .filter(|(_, request)| Cutouts::outstanding(request) != 0)
             .collect();
+        let regions: Vec<(String, RegionRequest)> = RegionRequest::all(&document, &project_dir)
+            .into_iter()
+            .filter(|(_, request)| request.outstanding())
+            .collect();
         let steadies: Vec<(String, StabilizeRequest)> =
             Stabilizers::requests(&document, &project_dir)
                 .into_iter()
@@ -1259,6 +1337,8 @@ impl Api {
             codec: said.codec,
             masks,
             cutouts: Arc::clone(&self.cutouts),
+            regions,
+            brushes: Arc::clone(&self.brushes),
             steadies,
             stabilizers: Arc::clone(&self.stabilizers),
             voices,
@@ -1321,6 +1401,7 @@ impl Api {
         // be a window's, with this job the next for it. The shake is measured
         // under that flag too, so a clip being measured for the preview goes on.
         self.cutouts.cancel();
+        self.brushes.cancel();
         self.book.cancel(job);
         Ok(())
     }
@@ -1400,13 +1481,21 @@ impl Api {
         output: &str,
         size: Option<(u32, u32)>,
     ) -> Result<Written, ApiError> {
-        self.writable(output)?;
-        let (width, height, pixels) = self.pixels(path, time, size)?;
-        write_png(Path::new(output), width, height, &pixels)?;
-        Ok(Written {
-            path: output.to_owned(),
-            width,
-            height,
+        self.frame_work(path, time, output.to_owned(), size)?()
+    }
+
+    fn frame_work(
+        &self,
+        path: &str,
+        time: f64,
+        output: String,
+        size: Option<(u32, u32)>,
+    ) -> Result<impl FnOnce() -> Result<Written, ApiError> + Send + 'static, ApiError> {
+        self.writable(&output)?;
+        let shot = self.shot(path, time, size)?;
+        Ok(move || {
+            let pixels = shot.pixels()?;
+            written(output, shot.spec.width, shot.spec.height, &pixels)
         })
     }
 
@@ -1417,40 +1506,48 @@ impl Api {
         output: &str,
         size: Option<(u32, u32)>,
     ) -> Result<Written, ApiError> {
-        self.writable(output)?;
+        self.cover_work(path, output.to_owned(), size)?()
+    }
+
+    fn cover_work(
+        &self,
+        path: &str,
+        output: String,
+        size: Option<(u32, u32)>,
+    ) -> Result<impl FnOnce() -> Result<Written, ApiError> + Send + 'static, ApiError> {
+        /// What the cover is made of.
+        enum Of {
+            Picture(String),
+            Frame(Shot),
+        }
+        self.writable(&output)?;
         let session = self.session(path)?;
         let frame = session.frame();
         let (width, height) = size.unwrap_or((frame.width.get(), frame.height.get()));
         let (width, height) = checked_size(width, height)?;
         let document = session.document();
         let length = document.showing_end().display_seconds();
-        let pixels = match document.cover.clone() {
-            Some(dm::Cover::Picture { media }) => {
-                let file = document
+        let of = match document.cover.clone() {
+            Some(dm::Cover::Picture { media }) => Of::Picture(
+                document
                     .media
                     .get(media)
                     .map(|media| media.path.clone())
-                    .ok_or_else(|| ApiError::failed("the cover's picture is not in the bin"))?;
-                picture_cover(&file, width, height)?
-            }
-            Some(dm::Cover::Frame { into }) => {
-                self.pixels(
-                    path,
-                    into.display_seconds().min(length),
-                    Some((width, height)),
-                )?
-                .2
-            }
-            _ => {
-                self.pixels(path, early_frame(length), Some((width, height)))?
-                    .2
-            }
+                    .ok_or_else(|| ApiError::failed("the cover's picture is not in the bin"))?,
+            ),
+            Some(dm::Cover::Frame { into }) => Of::Frame(self.shot(
+                path,
+                into.display_seconds().min(length),
+                Some((width, height)),
+            )?),
+            _ => Of::Frame(self.shot(path, early_frame(length), Some((width, height)))?),
         };
-        write_png(Path::new(output), width, height, &pixels)?;
-        Ok(Written {
-            path: output.to_owned(),
-            width,
-            height,
+        Ok(move || {
+            let pixels = match of {
+                Of::Picture(file) => picture_cover(&file, width, height)?,
+                Of::Frame(shot) => shot.pixels()?,
+            };
+            written(output, width, height, &pixels)
         })
     }
 
@@ -1461,24 +1558,23 @@ impl Api {
         time: f64,
         size: Option<(u32, u32)>,
     ) -> Result<Picture, ApiError> {
-        let (width, height, pixels) = self.pixels(path, time, size)?;
-        let mut png = Vec::new();
-        encode_png(&mut png, width, height, &pixels)
-            .map_err(|error| ApiError::failed(format!("could not encode the frame: {error}")))?;
-        Ok(Picture {
-            width,
-            height,
-            png: base64::engine::general_purpose::STANDARD.encode(png),
-        })
+        self.shot(path, time, size)?.picture()
     }
 
     /// The composited RGBA frame at `time`.
+    #[cfg(test)]
     fn pixels(
-        &mut self,
+        &self,
         path: &str,
         time: f64,
         size: Option<(u32, u32)>,
     ) -> Result<(u32, u32, Vec<u8>), ApiError> {
+        let shot = self.shot(path, time, size)?;
+        Ok((shot.spec.width, shot.spec.height, shot.pixels()?))
+    }
+
+    /// The frame at `time` as the edit is now, to be drawn whenever.
+    fn shot(&self, path: &str, time: f64, size: Option<(u32, u32)>) -> Result<Shot, ApiError> {
         let session = self.session(path)?;
         let settings = session.frame();
         let (width, height) = size.unwrap_or((settings.width.get(), settings.height.get()));
@@ -1487,29 +1583,26 @@ impl Api {
         // Painted at the timeline's size in memory, whatever size this
         // frame is: the compositor scales them as it scales any picture.
         clips.extend(self.title_pictures(path)?);
-        let pixels = self
-            .monitor
-            .frame(
-                Arc::new(clips),
-                &settings,
-                FrameSpec {
-                    time,
-                    width,
-                    height,
-                    moving: false,
-                    proxy: false,
-                    color_space: concat_export::ColorSpace::of(&settings.color),
-                    canvas: [
-                        settings.canvas.r,
-                        settings.canvas.g,
-                        settings.canvas.b,
-                        settings.canvas.a,
-                    ],
-                    nearest: false,
-                },
-            )
-            .map_err(ApiError::failed)?;
-        Ok((width, height, pixels))
+        Ok(Shot {
+            monitor: self.monitor.clone(),
+            clips: Arc::new(clips),
+            spec: FrameSpec {
+                time,
+                width,
+                height,
+                moving: false,
+                proxy: false,
+                color_space: concat_export::ColorSpace::of(&settings.color),
+                canvas: [
+                    settings.canvas.r,
+                    settings.canvas.g,
+                    settings.canvas.b,
+                    settings.canvas.a,
+                ],
+                nearest: false,
+            },
+            settings,
+        })
     }
 
     fn session(&self, path: &str) -> Result<&Session, ApiError> {
@@ -2313,6 +2406,74 @@ impl Api {
     }
 }
 
+/// What [`Api::begin`] came to.
+// One is made per request and taken apart at once: a box around the answer
+// would only be one more allocation.
+#[allow(clippy::large_enum_variant)]
+pub enum Begun {
+    /// Done: its answer.
+    Ended(Response),
+    /// The rest of it, which needs the API no more.
+    Rest(Box<dyn FnOnce() -> Response + Send>),
+}
+
+/// The part of a request that is done without the API.
+type Work = Box<dyn FnOnce() -> Result<Reply, ApiError> + Send>;
+
+/// Whether a request changes nothing of the API's and takes its time over a
+/// file or a drawing: the ones [`Api::apart`] knows.
+fn stands_apart(request: &Request) -> bool {
+    matches!(
+        request,
+        Request::MediaProbe { .. }
+            | Request::MediaFilmstrip { .. }
+            | Request::MediaPeaks { .. }
+            | Request::PreviewFrame { .. }
+            | Request::ProjectCover { .. }
+    )
+}
+
+/// One frame of an edit as it was when asked for, not drawn yet.
+struct Shot {
+    monitor: Monitor,
+    clips: Arc<Vec<ExportClip>>,
+    settings: dm::Frame,
+    spec: FrameSpec,
+}
+
+impl Shot {
+    /// The composited RGBA frame.
+    fn pixels(&self) -> Result<Vec<u8>, ApiError> {
+        self.monitor
+            .frame(Arc::clone(&self.clips), &self.settings, self.spec)
+            .map_err(ApiError::failed)
+    }
+
+    /// The frame as a PNG, inline.
+    fn picture(&self) -> Result<Picture, ApiError> {
+        let (width, height) = (self.spec.width, self.spec.height);
+        let pixels = self.pixels()?;
+        let mut png = Vec::new();
+        encode_png(&mut png, width, height, &pixels)
+            .map_err(|error| ApiError::failed(format!("could not encode the frame: {error}")))?;
+        Ok(Picture {
+            width,
+            height,
+            png: base64::engine::general_purpose::STANDARD.encode(png),
+        })
+    }
+}
+
+/// `pixels` written to `output` as a PNG.
+fn written(output: String, width: u32, height: u32, pixels: &[u8]) -> Result<Written, ApiError> {
+    write_png(Path::new(&output), width, height, pixels)?;
+    Ok(Written {
+        path: output,
+        width,
+        height,
+    })
+}
+
 /// [`Request::MediaFilmstrip`].
 fn filmstrip(
     file: &str,
@@ -2446,6 +2607,8 @@ struct ExportJob {
     codec: String,
     masks: Vec<(String, AnalyseRequest)>,
     cutouts: Arc<Cutouts>,
+    regions: Vec<(String, RegionRequest)>,
+    brushes: Arc<Brushes>,
     steadies: Vec<(String, StabilizeRequest)>,
     stabilizers: Arc<Stabilizers>,
     voices: Vec<Split>,
@@ -2463,6 +2626,7 @@ impl ExportJob {
         let mut fell_back = false;
         let outcome = self
             .masks(&slot)
+            .and_then(|()| self.regions(&slot))
             .and_then(|()| self.steadies(&slot))
             .and_then(|()| self.voices(&slot))
             .and_then(|()| self.draw(&slot, &mut fell_back));
@@ -2533,22 +2697,42 @@ impl ExportJob {
                 continue;
             }
             self.cutouts.analyse(request, &mut |progress| {
-                let (fetching, fraction) = match progress {
-                    cutout::Progress::Fetching { received, total } => {
-                        (true, received as f32 / total.max(1) as f32)
-                    }
-                    cutout::Progress::Analysing(fraction) => (false, fraction),
-                };
-                (self.events)(Event::CutoutProgress {
-                    job: self.name.clone(),
-                    path: self.path.clone(),
-                    media_id: media_id.clone(),
-                    fetching,
-                    fraction,
-                });
+                self.cutting(media_id, progress);
             })?;
         }
         Ok(())
+    }
+
+    /// Reads what every smart brush stroke the timeline still needs lies
+    /// on, once the masks they are painted over are there.
+    fn regions(&self, slot: &concat_host::jobs::Job) -> Result<(), Halt> {
+        for (media_id, request) in &self.regions {
+            if slot.cancelled() {
+                return Err(Halt::Cancelled);
+            }
+            if request.outstanding() {
+                self.brushes.read(request, &mut |progress| {
+                    self.cutting(media_id, progress);
+                })?;
+            }
+        }
+        Ok(())
+    }
+
+    fn cutting(&self, media_id: &str, progress: cutout::Progress) {
+        let (fetching, fraction) = match progress {
+            cutout::Progress::Fetching { received, total } => {
+                (true, received as f32 / total.max(1) as f32)
+            }
+            cutout::Progress::Analysing(fraction) => (false, fraction),
+        };
+        (self.events)(Event::CutoutProgress {
+            job: self.name.clone(),
+            path: self.path.clone(),
+            media_id: media_id.to_owned(),
+            fetching,
+            fraction,
+        });
     }
 }
 
@@ -3426,6 +3610,131 @@ mod tests {
         assert_eq!(clips(&api, &path)[0].1.picture.anchor_x, 0.0);
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         check(&api);
+    }
+
+    /// What the phone does with a group: made, opened, titled inside, tied
+    /// and filmed, kept through a closing, and drawn as it was before it was
+    /// one.
+    #[test]
+    fn a_group_with_a_title_a_child_and_a_camera_is_drawn_and_kept() {
+        let (mut api, scratch, _) = api();
+        let location = scratch.path().join("projects");
+        std::fs::create_dir_all(&location).expect("location");
+        let location = location.to_string_lossy().into_owned();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: location.clone(),
+            name: "Grouped".to_owned(),
+            video: None,
+        }));
+        let path = format!("{location}/Grouped");
+        let run = |api: &mut Api, command: serde_json::Value| {
+            view(ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                gesture: None,
+                command: Box::new(serde_json::from_value(command).expect("a command")),
+            })))
+            .created_id
+        };
+        let make = |api: &mut Api, command| run(api, command).expect("minted");
+        let square = make(
+            &mut api,
+            serde_json::json!({"op": "addShapeClip", "start": 0.0, "name": "Square", "duration": 4.0}),
+        );
+        let words = make(
+            &mut api,
+            serde_json::json!({"op": "addTextClip", "start": 1.0, "duration": 2.0, "above": true}),
+        );
+        run(
+            &mut api,
+            serde_json::json!({"op": "batch", "commands": [
+                {"op": "setClipTransform", "clipId": square, "offsetX": -0.2, "scale": 0.8, "rotation": 20.0},
+                {"op": "setClipTransform", "clipId": words, "offsetX": 0.1, "offsetY": 0.2},
+                {"op": "setClipParent", "clipIds": [words], "parent": square, "time": 1.0},
+                {"op": "setClipTransform", "clipId": square, "offsetX": -0.1},
+            ]}),
+        );
+        let camera = run(
+            &mut api,
+            serde_json::json!({"op": "addCamera", "start": 0.0, "duration": 4.0, "name": "Camera"}),
+        )
+        .expect("minted");
+        run(
+            &mut api,
+            serde_json::json!({"op": "batch", "commands": [
+                {"op": "setClipTransform", "clipId": camera, "scale": 1.2},
+                {"op": "updateClip", "clipId": square, "patch": {"depth": 0.5}},
+            ]}),
+        );
+        let seen = |api: &mut Api| -> Option<Vec<Vec<u8>>> {
+            [0.5, 1.5, 3.5]
+                .into_iter()
+                .map(|time| Some(api.pixels(&path, time, Some((320, 180))).ok()?.2))
+                .collect()
+        };
+        let before = seen(&mut api);
+        let near = |what: &str, a: &Option<Vec<Vec<u8>>>, b: &Option<Vec<Vec<u8>>>| {
+            let (Some(a), Some(b)) = (a, b) else {
+                return; // nothing here draws frames
+            };
+            for (a, b) in a.iter().zip(b) {
+                assert!(
+                    a.iter().any(|level| *level > 200),
+                    "{what}: nothing is drawn"
+                );
+                let far = a
+                    .iter()
+                    .zip(b)
+                    .filter(|(a, b)| a.abs_diff(**b) > 24)
+                    .count();
+                assert!(far * 200 < a.len(), "{what}: {far} of {} are off", a.len());
+            }
+        };
+        let group = run(
+            &mut api,
+            serde_json::json!({"op": "groupClips", "clipIds": [square, words, camera], "name": "Group"}),
+        )
+        .expect("minted");
+        near("grouped", &before, &seen(&mut api));
+        let showing = |api: &Api| -> Vec<dm::Item> {
+            let document = doc(api, &path);
+            let on = document.view.showing.expect("a timeline");
+            (document.items.iter())
+                .filter(|(_, item)| {
+                    (document.lanes.get(item.lane)).is_some_and(|lane| lane.sequence == on)
+                })
+                .map(|(_, item)| item.as_ref().clone())
+                .collect()
+        };
+        let one = showing(&api);
+        assert_eq!(one.len(), 1);
+        let nested = one[0].nests().expect("a group").to_string();
+        let outer = doc(&api, &path).view.showing.expect("it").to_string();
+
+        ok(api.dispatch(Request::ProjectClose {
+            path: path.clone(),
+            save: true,
+        }));
+        ok(api.dispatch(Request::ProjectOpen { path: path.clone() }));
+        near("opened again", &before, &seen(&mut api));
+
+        run(
+            &mut api,
+            serde_json::json!({"op": "selectTimeline", "timelineId": nested}),
+        );
+        near("gone into", &before, &seen(&mut api));
+        let held = showing(&api);
+        assert_eq!(held.len(), 3);
+        assert!(held.iter().any(|item| item.picture.depth == 0.5));
+        run(
+            &mut api,
+            serde_json::json!({"op": "selectTimeline", "timelineId": outer}),
+        );
+        run(
+            &mut api,
+            serde_json::json!({"op": "ungroupClips", "clipId": group}),
+        );
+        assert_eq!(showing(&api).len(), 3);
+        near("taken apart", &before, &seen(&mut api));
     }
 
     /// A curve pulled about under a finger: every move shows, and one undo
@@ -4448,6 +4757,72 @@ mod tests {
             assert_eq!(frames[4], frames[5], "{name}: and has settled");
             ok(api.dispatch(Request::EditUndo { path: path.clone() }));
         }
+    }
+
+    /// The phone shares one API between its threads: a request that reads a
+    /// file or draws lets it go first, and an edit made meanwhile goes in.
+    #[test]
+    fn an_edit_goes_in_while_a_picture_is_still_to_be_drawn() {
+        let (mut api, scratch, _) = api();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: scratch.path().to_string_lossy().into_owned(),
+            name: "Apart".to_owned(),
+            video: None,
+        }));
+        let path = scratch.path().join("Apart").to_string_lossy().into_owned();
+        let missing = scratch
+            .path()
+            .join("none.mp4")
+            .to_string_lossy()
+            .into_owned();
+        let output = scratch.path().join("cover.png");
+        let cover = api.begin(Request::ProjectCover {
+            path: path.clone(),
+            output: output.to_string_lossy().into_owned(),
+            width: Some(32),
+            height: Some(18),
+        });
+        let strip = api.begin(Request::MediaFilmstrip {
+            file: missing.clone(),
+            from: None,
+            to: None,
+            count: 4,
+            height: 32,
+        });
+        let peaks = api.begin(Request::MediaPeaks {
+            path: Some(path.clone()),
+            file: missing,
+            stream: None,
+            per_second: None,
+        });
+        // The edit, and the project closed, with all three still to do.
+        assert!(matches!(
+            api.begin(Request::EditUndo { path: path.clone() }),
+            Begun::Ended(Response::Result(_))
+        ));
+        api.close(&path, true).expect("closes");
+        for rest in [strip, peaks] {
+            let Begun::Rest(rest) = rest else {
+                panic!("a file is read with the API let go");
+            };
+            err(rest());
+        }
+        let Begun::Rest(cover) = cover else {
+            panic!("a cover is drawn with the API let go");
+        };
+        ok(cover());
+        assert!(output.is_file());
+        // What it needs of a project is asked at once.
+        assert!(matches!(
+            api.begin(Request::PreviewFrame {
+                path,
+                time: 0.0,
+                output: None,
+                width: None,
+                height: None,
+            }),
+            Begun::Ended(Response::Error(_))
+        ));
     }
 
     #[test]
@@ -6862,5 +7237,40 @@ mod tests {
         let values = || knob.keys.iter().map(|key| key.value);
         assert!(values().all(|value| (-1.0..=1.0).contains(&value)));
         assert!(values().fold(1.0, f64::min) < -0.8 && values().fold(-1.0, f64::max) > 0.95);
+
+        // The clip itself: a quarter larger on the kick, and as it was once
+        // the keys are off. An effect's knob and the clip's own at once is
+        // neither.
+        let report = run(
+            &mut api,
+            json!([
+                { "do": "react", "clip": clip, "property": "scale", "strength": 100.0 },
+                { "do": "react", "clip": clip, "property": "scale", "index": 0, "param": "stops" },
+                { "do": "react", "clip": clip },
+                { "do": "react", "clip": clip, "property": "opacity", "to": 1.5 }
+            ]),
+        );
+        let went: Vec<bool> = report.actions.iter().map(|one| one.ok).collect();
+        assert_eq!(went, [true, false, false, false], "{:?}", report.actions);
+        let (_, item) = &of(&api, &picture)[0];
+        let scale = &item.picture.scale;
+        let at = |key: &dm::Key<f64>| secs(item.start) + (key.at - item.offset).display_seconds();
+        near(
+            scale
+                .keys
+                .iter()
+                .filter(|key| key.value > 1.1)
+                .map(at)
+                .collect(),
+            &inside(&[2.0, 3.0, 4.5, 5.5, 6.5, 7.5]),
+        );
+        assert!(
+            scale
+                .keys
+                .iter()
+                .all(|key| (1.0..=1.25).contains(&key.value))
+        );
+        assert!(scale.keys.iter().any(|key| key.value > 1.2));
+        assert_eq!(scale.value, 1.0);
     }
 }

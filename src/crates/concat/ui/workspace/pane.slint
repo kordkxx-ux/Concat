@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
 import { Theme } from "../theme/theme.slint";
+import { GlassLight } from "../primitives/glass.slint";
 import { ThinScrollbar } from "../primitives/scrollbar.slint";
 
 // The workspace shell: one of the four resizable regions the editor is built
@@ -12,24 +13,38 @@ import { ThinScrollbar } from "../primitives/scrollbar.slint";
 // so nothing in here may set a width or a height — every size is inherited
 // from the parent and every child stretches to fill it.
 export component Pane inherits Rectangle {
-    /// A hairline all the way round. Off by default: the panes float on a
-    /// ground several stops darker than they are, so the gutters already draw
-    /// every edge — and an outline on top of that reads as a box around
-    /// something rather than as the edge of a surface. What is left where a
-    /// pane does need an edge is a single rule on the one side that needs it,
-    /// which is what the timeline does across its top.
-    in property <bool> outlined: false;
+    /// The sheen across the top. Off for the monitor, whose picture a light
+    /// in the glass would tint.
+    in property <bool> sheen: true;
 
-    background: Theme.panel;
-    border-width: root.outlined ? 1px : 0px;
-    border-color: Theme.line;
-    border-radius: Theme.r-lg;
+    // A sheet of glass over the page's lights (primitives/glass.slint).
+    // Nothing is blurred here: the lights are soft already, and a blur under
+    // a pane that redraws at every frame of playback would be paid for at
+    // every frame.
+    background: Theme.glass;
+    border-radius: Theme.r-pane;
     // Rounded corners only cut the pane's own fill; the body has to be clipped
     // to them as well or a full-bleed child squares them off again.
     clip: true;
 
+    if root.sheen: GlassLight {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        rimmed: false;
+    }
+
     VerticalLayout {
         @children
+    }
+
+    GlassLight {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        sheen: false;
     }
 }
 
@@ -102,6 +117,11 @@ export component PaneScroll inherits Rectangle {
     property <length> at: Math.max(-root.overflow, Math.min(0px, root.offset));
 
     clip: true;
+
+    /// Back to the top, for a scroller whose content is another page now.
+    public function top() {
+        root.offset = 0px;
+    }
 
     wheel := TouchArea {
         // A scroll the inner controls do not handle bubbles up to here; this

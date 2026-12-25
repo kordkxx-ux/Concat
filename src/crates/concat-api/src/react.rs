@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use concat_doc::commands::Command as Doc;
 use concat_doc::model::{self as dm, ItemId, Model};
 use concat_doc::{Document, Tick, TickDur};
 use concat_effects::Catalogue;
@@ -20,7 +21,7 @@ use concat_footage::react::{Point, Shape, on_hits, on_level};
 use concat_host::AppDirs;
 
 use crate::beats::{file_of, source_of, tick};
-use crate::bridge::{Run, check, finite, nth};
+use crate::bridge::{Property, Run, check, finite, nth};
 use crate::heads::{long, songs_over, within};
 use crate::message::{Event, HitInfo, ReactAsk, SoundLevels, SoundPart, Started};
 use crate::wire;
@@ -186,14 +187,9 @@ fn knob_of(package: &str, name: &str) -> Result<Knob, ApiError> {
 }
 
 impl Run<'_> {
-    /// Ties a knob of the clip's effect at `index` to the sound over it.
-    pub(crate) fn react(
-        &mut self,
-        id: ItemId,
-        index: usize,
-        param: &str,
-        ask: &ReactAsk,
-    ) -> Result<(), ApiError> {
+    /// The moments a number of the clip goes by when it follows the sound
+    /// over it, and the share of its way that the strength leaves it.
+    fn followed(&self, id: ItemId, ask: &ReactAsk) -> Result<(Vec<Point>, f64), ApiError> {
         let number = |name: &str, asked: Option<f64>, usual: f64, most: f64| {
             let value = asked.unwrap_or(usual);
             finite(name, value, 0.0, most).map(|()| value)
@@ -204,23 +200,18 @@ impl Run<'_> {
             attack: number("attack", ask.attack, 0.0, 5.0)?,
             release: number("release", ask.release, 0.3, 10.0)?,
         };
-        let (points, offset) = {
-            let item = self
-                .document
-                .items
-                .get(id)
-                .ok_or_else(|| ApiError::invalid("no such clip"))?;
-            let asked = ask
-                .song
-                .as_deref()
-                .map(|song| self.item(song))
-                .transpose()?;
-            let (pieces, hits) = heard_over(self.dirs, &self.document, (id, item), asked)?;
-            (
-                ride(&pieces, &hits, ask.part, long(item), &shape),
-                item.offset,
-            )
-        };
+        let item = self
+            .document
+            .items
+            .get(id)
+            .ok_or_else(|| ApiError::invalid("no such clip"))?;
+        let asked = ask
+            .song
+            .as_deref()
+            .map(|song| self.item(song))
+            .transpose()?;
+        let (pieces, hits) = heard_over(self.dirs, &self.document, (id, item), asked)?;
+        let points = ride(&pieces, &hits, ask.part, long(item), &shape);
         if points.is_empty() {
             return Err(ApiError::invalid(match ask.part {
                 SoundPart::Kick => "no kick over the threshold is heard over this clip",
@@ -228,6 +219,23 @@ impl Run<'_> {
                 _ => "nothing over the threshold is heard over this clip",
             }));
         }
+        Ok((points, strength))
+    }
+
+    /// Ties a knob of the clip's effect at `index` to the sound over it.
+    pub(crate) fn react(
+        &mut self,
+        id: ItemId,
+        index: usize,
+        param: &str,
+        ask: &ReactAsk,
+    ) -> Result<(), ApiError> {
+        let (points, strength) = self.followed(id, ask)?;
+        let offset = self
+            .document
+            .items
+            .get(id)
+            .map_or(Tick::ZERO, |item| item.offset);
         self.chain(id, |effects| {
             let effect = nth(effects, index)?;
             let knob = knob_of(&effect.package, param)?;
@@ -240,22 +248,74 @@ impl Run<'_> {
             within("from", from)?;
             within("to", to)?;
             let mut track = dm::Param::fixed(Some(from));
-            track.keys = points
-                .iter()
-                .map(|point| {
-                    let value = from + (to - from) * strength * point.level;
-                    dm::Key {
-                        at: offset + (tick(point.at) - Tick::ZERO),
-                        value: if knob.whole { value.round() } else { value },
-                        ease: wire::ease(point.ease),
-                    }
-                })
-                .collect();
-            track.keys.dedup_by_key(|key| key.at);
+            track.keys = keys(&points, offset, (from, to), strength);
+            if knob.whole {
+                for key in &mut track.keys {
+                    key.value = key.value.round();
+                }
+            }
             effect.params.insert(param.to_owned(), track);
             Ok(())
         })
     }
+
+    /// Ties one of the clip's own numbers to the sound over it. The value it
+    /// has without keys stays, so taking the keys off leaves it as it was.
+    pub(crate) fn react_clip(
+        &mut self,
+        id: ItemId,
+        property: Property,
+        ask: &ReactAsk,
+    ) -> Result<(), ApiError> {
+        let (points, strength) = self.followed(id, ask)?;
+        let item = self
+            .document
+            .items
+            .get(id)
+            .ok_or_else(|| ApiError::invalid("no such clip"))?;
+        let (low, high) = property.range();
+        let from = ask.from.unwrap_or(property.track(item).value);
+        let to = ask.to.unwrap_or(match property {
+            Property::X | Property::Y => from + 0.05,
+            Property::Scale | Property::ScaleX | Property::ScaleY => (from * 1.25).min(high),
+            Property::Rotation => from + 6.0,
+            Property::Opacity | Property::Volume => 0.0,
+        });
+        finite("from", from, low, high)?;
+        finite("to", to, low, high)?;
+        let laid = keys(&points, item.offset, (from, to), strength);
+        let property = property.wire().doc();
+        let mut commands = vec![Doc::ClearClipKeys { item: id, property }];
+        commands.extend(laid.into_iter().map(|key| Doc::SetClipKey {
+            item: id,
+            property,
+            at: key.at,
+            value: key.value,
+            ease: key.ease,
+        }));
+        self.put(Doc::Batch { commands })?;
+        Ok(())
+    }
+}
+
+/// The keys that take a number as far from `from` to `to` as the points
+/// say, no two at one tick.
+fn keys(
+    points: &[Point],
+    offset: Tick,
+    (from, to): (f64, f64),
+    strength: f64,
+) -> Vec<dm::Key<f64>> {
+    let mut keys: Vec<dm::Key<f64>> = points
+        .iter()
+        .map(|point| dm::Key {
+            at: offset + (tick(point.at) - Tick::ZERO),
+            value: from + (to - from) * strength * point.level,
+            ease: wire::ease(point.ease),
+        })
+        .collect();
+    keys.dedup_by_key(|key| key.at);
+    keys
 }
 
 impl Api {
@@ -300,7 +360,9 @@ impl Api {
         let clip_id = clip_id.to_owned();
         let dirs = self.dirs.clone();
         let events = Arc::clone(&self.events);
-        self.background(started, "listening for drums", move || {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let heard = Arc::clone(&cancel);
+        self.stoppable(started, "listening for drums", cancel, move || {
             let mut last = -1.0_f32;
             let mut said = |fraction: f32| {
                 if fraction - last >= 0.02 {
@@ -312,8 +374,7 @@ impl Api {
                     });
                 }
             };
-            let never = AtomicBool::new(false);
-            match Hits::of(&dirs, Path::new(&file), stream, &never, &mut said) {
+            match Hits::of(&dirs, Path::new(&file), stream, &heard, &mut said) {
                 Ok(hits) => Event::HitsDone {
                     job,
                     path: project,

@@ -167,9 +167,10 @@ component SamplePicker inherits Rectangle {
         close-policy: close-on-click-outside;
 
         Rectangle {
-            background: Theme.raised;
+            background: Theme.sheet;
+            backdrop-blur: Theme.blur;
             border-width: 1px;
-            border-color: Theme.line-strong;
+            border-color: Theme.rim;
             border-radius: Theme.r;
             clip: true;
 

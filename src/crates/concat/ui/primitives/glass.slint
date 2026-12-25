@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Zakk Media
+
+// The glass everything that floats is made of, and the lights behind it.
+// How it looks, in numbers any platform can take, is docs/LIQUID_GLASS.md.
+//
+// A surface of glass is three things: its fill (`Theme.glass` for the panes,
+// which lie on the page; `Theme.sheet` for a list, a dialog or a bubble,
+// which lies on other things and blurs them by `Theme.blur`), the light
+// inside it (`GlassLight`, the last child) and its rim (`Theme.rim`). With
+// "Less transparency" on in Settings the fills are plain colours, the lights
+// are out and nothing is blurred.
+
+import { Theme } from "../theme/theme.slint";
+
+// One soft light: its strength in the middle, 36% of that half way out, and
+// nothing at its reach. A radial gradient ends in its box's corner, so the
+// reach is at 1/√2 of it.
+component Light inherits Rectangle {
+    in property <color> tint;
+    in property <float> strength;
+    in property <length> reach;
+    in property <length> cx;
+    in property <length> cy;
+
+    x: root.cx - root.reach;
+    y: root.cy - root.reach;
+    width: 2 * root.reach;
+    height: 2 * root.reach;
+    background: @radial-gradient(circle,
+        root.tint.with-alpha(root.strength) 0%,
+        root.tint.with-alpha(root.strength * 0.68) 17.7%,
+        root.tint.with-alpha(root.strength * 0.36) 35.4%,
+        root.tint.with-alpha(root.strength * 0.12) 53%,
+        root.tint.with-alpha(0) 70.7%);
+}
+
+/// The page: night, or morning, with three soft lights in the accent's
+/// colours far behind the glass.
+export component PageLights inherits Rectangle {
+    property <length> long: Math.max(root.width, root.height);
+    property <float> dim: Theme.dark ? 1 : 0.62;
+
+    clip: true;
+
+    if !Theme.solid: Light {
+        tint: Theme.tone.first;
+        strength: 0.54 * root.dim;
+        reach: 0.5 * root.long;
+        cx: 0.96 * root.width;
+        cy: 0.03 * root.height;
+    }
+    if !Theme.solid: Light {
+        tint: Theme.tone.third;
+        strength: 0.42 * root.dim;
+        reach: 0.46 * root.long;
+        cx: -0.02 * root.width;
+        cy: 0.42 * root.height;
+    }
+    if !Theme.solid: Light {
+        tint: Theme.tone.second;
+        strength: 0.36 * root.dim;
+        reach: 0.42 * root.long;
+        cx: 0.86 * root.width;
+        cy: 1.04 * root.height;
+    }
+}
+
+/// The light in a piece of glass, laid over what it holds and taking no
+/// presses: a sheen that falls from the top, and the rim, brightest at the
+/// top left and caught again at the bottom right.
+export component GlassLight {
+    in property <length> radius: Theme.r-pane;
+    in property <bool> sheen: true;
+    in property <bool> rimmed: true;
+
+    if root.sheen && !Theme.solid: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: Math.min(root.height * 0.42, 110px);
+        border-top-left-radius: root.radius;
+        border-top-right-radius: root.radius;
+        background: @linear-gradient(180deg, Theme.sheen 0%, Theme.sheen.with-alpha(0) 100%);
+    }
+    if root.rimmed: Rectangle {
+        border-radius: root.radius;
+        border-width: 1px;
+        border-color: Theme.rim;
+    }
+}

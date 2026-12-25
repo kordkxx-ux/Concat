@@ -400,6 +400,7 @@ pub fn run(draft: &mut Draft<Model>, op: &Op) {
             sound.link = Some(Link {
                 to: picture,
                 kind: LinkKind::SoundOf,
+                rest: None,
             });
             let id: ItemId = draft.mint().unwrap();
             draft.items.insert(id, sound).unwrap();

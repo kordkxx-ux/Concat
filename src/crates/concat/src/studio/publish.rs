@@ -254,7 +254,10 @@ impl Studio {
         });
     }
 
-    pub fn publish_dock(&self, _app: &App, models: &Models) {
+    pub fn publish_dock(&self, app: &App, models: &Models) {
+        let editor = app.global::<Editor>();
+        editor.set_in_flow(self.in_flow);
+        editor.set_compact(self.compact);
         let out = self.dock_layout();
         sync(&models.seats, out.seats);
         sync(&models.dividers, out.dividers);
@@ -307,7 +310,14 @@ impl Studio {
             (&self.dock, &self.dock_aside)
         };
         let mut layout = self.prefs.layout.clone().unwrap_or_default();
-        layout.wide = Some(wide.to_saved());
+        let (editing, flow) = if self.in_flow {
+            (&self.dock_other, wide)
+        } else {
+            (wide, &self.dock_other)
+        };
+        layout.wide = Some(editing.to_saved());
+        layout.flow = Some(flow.to_saved());
+        layout.in_flow = self.in_flow;
         layout.compact = Some(compact.to_saved());
         let maximized = crate::platform::is_maximized(window);
         layout.maximized = maximized;
@@ -339,6 +349,23 @@ impl Studio {
                 self.speech_to_dock();
             }
         }
+    }
+
+    /// Goes to the OverFlow space or back to editing, each with its own
+    /// arrangement. A narrow window has one arrangement and stays in it.
+    pub fn set_in_flow(&mut self, on: bool) {
+        if on == self.in_flow || self.compact {
+            return;
+        }
+        std::mem::swap(&mut self.dock, &mut self.dock_other);
+        self.in_flow = on;
+        self.speech_to_dock();
+    }
+
+    /// Whether the OverFlow page is up anywhere: as the library's page, or
+    /// in a pane of its own.
+    pub(crate) fn flow_up(&self) -> bool {
+        self.flow.shown || self.dock.contains(crate::ui::PaneKind::Flow)
     }
 
     /// Whether the monitor has the whole window: the full-screen preview,

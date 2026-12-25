@@ -47,6 +47,9 @@ export global Theme {
     /// the tree is a property read away from it, so the window retones in a
     /// frame without anything being rebuilt.
     in-out property <bool> dark: true;
+    /// "Less transparency" in Settings > Appearance: plain colours in place
+    /// of glass, no lights on the page and nothing blurred.
+    in-out property <bool> solid: false;
     /// Whether a dialog's go-ahead button comes before its Cancel, as on
     /// Windows, rather than after it, as on macOS and the Linux desktops
     /// (#681). Set once at start-up from the platform (lib.rs); read by
@@ -150,13 +153,15 @@ export global Theme {
     // ── shape ────────────────────────────────────────────────────────────
     //
     // radii
-    out property <length> r-xs: 3px;
-    out property <length> r-sm: 5px;
-    out property <length> r: 7px;
-    out property <length> r-lg: 12px;
+    out property <length> r-xs: 4px;
+    out property <length> r-sm: 7px;
+    out property <length> r: 10px;
+    out property <length> r-lg: 14px;
+    /// A pane of the workspace: the largest thing that is always up.
+    out property <length> r-pane: 18px;
     /// The dialog sheet, and nothing smaller. A modal is the largest rounded
     /// thing in the window and wants a corner to match.
-    out property <length> r-xl: 16px;
+    out property <length> r-xl: 22px;
 
     // metrics
     out property <length> h: 28px;        // standard control height
@@ -165,23 +170,43 @@ export global Theme {
     out property <length> label-w: 62px;
 
     // ── surfaces ─────────────────────────────────────────────────────────
+    /// The pane's colour with nothing showing through: what a grip, a fade
+    /// or a mark cut out of a pane is painted with. The pane itself is
+    /// `glass`.
     out property <color> panel: dark ? Dark.panel : Light.panel;
-    out property <color> raised: dark ? Dark.raised : Light.raised;
-    out property <color> well: dark ? Dark.well : Light.well;
-    out property <color> field: dark ? Dark.field : Light.field;
-    out property <color> field-hover: dark ? Dark.field-hover : Light.field-hover;
-    out property <color> field-active: dark ? Dark.field-active : Light.field-active;
+    out property <color> glass: solid ? panel : dark ? Dark.glass : Light.glass;
+    /// What lies on other things: a list, a dialog, a bubble. Goes with
+    /// `blur` as its `backdrop-blur` and `rim` as its border.
+    out property <color> sheet: solid ? (dark ? Dark.raised : Light.raised)
+        : dark ? Dark.sheet : Light.sheet;
+    out property <length> blur: solid ? 0px : 18px;
+    out property <brush> rim: solid ? line-strong : dark ? Dark.rim : Light.rim;
+    out property <color> sheen: solid ? transparent : dark ? Dark.sheen : Light.sheen;
+    out property <color> raised: solid ? (dark ? Dark.raised : Light.raised)
+        : dark ? Dark.glass-raised : Light.glass-raised;
+    out property <color> well: solid ? (dark ? Dark.well : Light.well)
+        : dark ? Dark.glass-well : Light.glass-well;
+    out property <color> field: solid ? (dark ? Dark.field : Light.field)
+        : dark ? Dark.glass-field : Light.glass-field;
+    out property <color> field-hover: solid ? (dark ? Dark.field-hover : Light.field-hover)
+        : dark ? Dark.glass-field-hover : Light.glass-field-hover;
+    out property <color> field-active: solid ? (dark ? Dark.field-active : Light.field-active)
+        : dark ? Dark.glass-field-active : Light.glass-field-active;
 
     // the launch screen's ladder: the same five steps, cut deeper. Read by
     // start.slint and by the title strip while it is up, and by nothing
     // else — the editor keeps the ladder above.
     out property <color> launch-page: dark ? Dark.launch-page : Light.launch-page;
-    out property <color> launch-panel: dark ? Dark.launch-panel : Light.launch-panel;
-    out property <color> launch-well: dark ? Dark.launch-well : Light.launch-well;
-    out property <color> launch-raised: dark ? Dark.launch-raised : Light.launch-raised;
-    out property <color> launch-field: dark ? Dark.launch-field : Light.launch-field;
-    out property <color> launch-field-active:
-        dark ? Dark.launch-field-active : Light.launch-field-active;
+    out property <color> launch-panel: solid ? (dark ? Dark.launch-panel : Light.launch-panel)
+        : dark ? Dark.glass-launch-panel : Light.glass-launch-panel;
+    out property <color> launch-well: solid ? (dark ? Dark.launch-well : Light.launch-well)
+        : dark ? Dark.glass-well : Light.glass-well;
+    out property <color> launch-raised: solid ? (dark ? Dark.launch-raised : Light.launch-raised)
+        : dark ? Dark.glass-launch-raised : Light.glass-launch-raised;
+    out property <color> launch-field: solid ? (dark ? Dark.launch-field : Light.launch-field)
+        : dark ? Dark.glass-field : Light.glass-field;
+    out property <color> launch-field-active: solid ? (dark ? Dark.launch-field-active : Light.launch-field-active)
+        : dark ? Dark.glass-field-active : Light.glass-field-active;
 
     // hairlines
     out property <color> line: dark ? Dark.line : Light.line;
@@ -210,6 +235,9 @@ export global Theme {
         hover: dark ? accent-custom.brighter(0.15) : accent-custom.darker(0.15),
         soft: accent-custom.with-alpha(dark ? 0.2 : 0.18),
         on: custom-light > 0.55 ? #16161a : #ffffff,
+        first: accent-custom.darker(0.25),
+        second: accent-custom,
+        third: accent-custom.darker(0.5),
     };
     out property <Accent> tone: accent-is-custom ? custom-tone
         : dark ? Dark.accents[accent-choice] : Light.accents[accent-choice];
@@ -217,6 +245,13 @@ export global Theme {
     out property <color> accent-hover: tone.hover;
     out property <color> accent-soft: tone.soft;
     out property <color> on-accent: tone.on;
+    /// A primary action's ground: from the first light to the second, and
+    /// the ink on it. A colour picked by hand keeps its own ink.
+    out property <brush> accent-fill: solid ? accent
+        : @linear-gradient(105deg, tone.first 0%, tone.second 100%);
+    out property <brush> accent-fill-hover: solid ? accent-hover
+        : @linear-gradient(105deg, tone.first.brighter(0.18) 0%, tone.second.brighter(0.18) 100%);
+    out property <color> on-fill: solid || accent-is-custom ? on-accent : #ffffff;
     out property <color> green: dark ? Dark.green : Light.green;
     out property <color> on-green: dark ? Dark.on-green : Light.on-green;
     /// cautionary: worked, but not as it should

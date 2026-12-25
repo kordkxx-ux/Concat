@@ -173,9 +173,10 @@ export component TooltipLayer inherits Rectangle {
         // Raised, not panel: this floats over panes that are themselves
         // `panel`, and a bubble the colour of what it covers reads as a hole
         // in it. The hairline is the strong one for the same reason.
-        background: Theme.raised;
+        background: Theme.sheet;
+        backdrop-blur: Theme.blur;
         border-width: 1px;
-        border-color: Theme.line-strong;
+        border-color: Theme.rim;
 
         Text {
             x: root.pad-x;

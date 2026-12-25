@@ -141,9 +141,10 @@ component RatioPicker inherits Rectangle {
         close-policy: close-on-click-outside;
 
         Rectangle {
-            background: Theme.raised;
+            background: Theme.sheet;
+            backdrop-blur: Theme.blur;
             border-width: 1px;
-            border-color: Theme.line-strong;
+            border-color: Theme.rim;
             border-radius: Theme.r;
             clip: true;
 
@@ -646,6 +647,39 @@ component MaskItem inherits Rectangle {
     }
 }
 
+/// A line over the frame that reads on any picture: a dark one under a
+/// light one. Its commands are on a thousand-unit box.
+component Outlined inherits Rectangle {
+    in property <string> line;
+
+    background: transparent;
+
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        fit: fill;
+        commands: root.line;
+        stroke: Theme.stage;
+        stroke-width: 4px;
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        fit: fill;
+        commands: root.line;
+        stroke: Theme.accent;
+        stroke-width: 2px;
+    }
+}
+
 /// The head bump's ring: an oval on the head and a point on the neck. The
 /// middle moves both, the point the neck alone, and the side sizes the
 /// ring. Numbered from 30; see `heads::HeadGrip`.
@@ -658,30 +692,10 @@ component HeadItem inherits Rectangle {
 
     background: transparent;
 
-    // A dark line under a light one, so the ring reads over any picture.
-    Path {
-        x: 0;
-        y: 0;
+    Outlined {
         width: root.width;
         height: root.height;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
-        fit: fill;
-        commands: root.item.head-path;
-        stroke: Theme.stage;
-        stroke-width: 4px;
-    }
-    Path {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
-        fit: fill;
-        commands: root.item.head-path;
-        stroke: Theme.accent;
-        stroke-width: 2px;
+        line: root.item.head-path;
     }
 
     Grip {
@@ -703,7 +717,7 @@ component HeadItem inherits Rectangle {
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
-    Grip {
+    if !root.item.aim: Grip {
         turn: true;
         at-x: root.item.head-nx * root.width;
         at-y: root.item.head-ny * root.height;
@@ -926,6 +940,13 @@ component StageOverlay inherits Rectangle {
             grip-pressed(grip, x, y) => { root.grip-pressed(entry.id, grip, x, y); }
             dragged(x, y, snap) => { root.dragged(x, y, snap); }
             released => { root.released(); }
+        }
+        if entry.trace != "": Outlined {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            line: entry.trace;
         }
         // Over both: its page is up because the head is what is being set.
         if entry.head && !entry.cropping && !root.painting && !root.picking: HeadItem {

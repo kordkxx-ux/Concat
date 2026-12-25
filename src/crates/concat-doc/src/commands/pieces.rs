@@ -46,7 +46,7 @@ impl Ed<'_> {
         for (id, pieces) in &of {
             let was = self.item(*id)?;
             // Sound detached from the whole clip is cut as the clip is.
-            let tied: Vec<ItemId> = self.d.items.index().tied_to(*id).collect();
+            let tied: Vec<ItemId> = self.sounds_of(*id);
             let sounds: Vec<(ItemId, std::sync::Arc<Item>)> = tied
                 .into_iter()
                 .filter_map(|id| Some((id, self.d.items.get(id).cloned()?)))

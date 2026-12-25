@@ -71,10 +71,12 @@ import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Radii
 import app.concat.editor.ui.theme.Spacing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -247,6 +249,11 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
         }
     }
 
+    /** Whatever was to be done once the song is heard is not. */
+    fun forget() {
+        pending = null
+    }
+
     private fun handle(event: JSONObject) {
         when (event.optString("event")) {
             "beats.progress" -> _ui.update { it.copy(stage = event.optString("stage") to event.optDouble("fraction", 0.0).toFloat().coerceIn(0f, 1f)) }
@@ -290,9 +297,15 @@ class BeatsViewModel(application: Application, private val path: String) : Andro
             // Nothing done since the last one: this one takes its place,
             // rather than cutting its pieces up again.
             val before = last
-            if (before != null && editor.ui.value.view === before) api.undo(path)
-            last = null
-            val made = api.beatsLay(path, clip.id, song.beats, plan)
+            val again = before != null && editor.ui.value.view === before
+            if (again) api.undo(path)
+            val made = try {
+                api.beatsLay(path, clip.id, song.beats, plan)
+            } catch (error: Exception) {
+                // Nothing took the last one's place: it stays.
+                if (again) withContext(NonCancellable) { api.redo(path) }
+                throw error
+            }
             last = made
             made
         }
@@ -411,7 +424,7 @@ fun BeatsPanel(beats: BeatsViewModel, editor: EditorViewModel, preferClip: Strin
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for ((value, name) in PACES) ChoiceChip(stringResource(name), selected = style.pace == value, onClick = { beats.changeStyle { it.copy(pace = value) } })
         }
-        ValueSlider("Velocity", style.velocity.toFloat(), 0f..100f, { "%.0f%%".format(it) }, onChange = { value -> beats.changeStyle { it.copy(velocity = value.toDouble()) } })
+        ValueSlider(stringResource(R.string.phoneBeats_velocity), style.velocity.toFloat(), 0f..100f, { "%.0f%%".format(it) }, onChange = { value -> beats.changeStyle { it.copy(velocity = value.toDouble()) } })
         ValueSlider(stringResource(R.string.phoneHits_strength), ui.strength, 0f..150f, { "%.0f%%".format(it) }, onChange = beats::setStrength)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             ChoiceChip(stringResource(R.string.phoneBeats_smart), selected = ui.smart, onClick = { beats.setSmart(!ui.smart) })

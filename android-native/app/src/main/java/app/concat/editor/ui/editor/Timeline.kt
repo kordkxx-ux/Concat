@@ -60,8 +60,12 @@ import androidx.compose.ui.unit.sp
 import app.concat.editor.R
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
+import app.concat.editor.api.DrumHit
+import app.concat.editor.api.Drums
 import app.concat.editor.api.Marker
 import app.concat.editor.api.ProjectView
+import app.concat.editor.api.React
+import app.concat.editor.api.SoundPart
 import app.concat.editor.api.shareAt
 import app.concat.editor.media.MediaCache
 import app.concat.editor.media.StripKey
@@ -133,7 +137,7 @@ private class LaneLayout(val rows: List<LaneRow>, val gap: Float) {
 
 /** The main track: the lowest lane with a picture on it, else the lowest lane. */
 fun mainTrackIndex(view: ProjectView): Int {
-    val pictures = view.clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image }.map { it.trackId }.toSet()
+    val pictures = view.clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image || it.kind == ClipKind.Group }.map { it.trackId }.toSet()
     return view.tracks.indexOfFirst { it.id in pictures }.takeIf { it >= 0 } ?: 0
 }
 
@@ -155,6 +159,9 @@ private class TimelineGlyphs(
     val fold: VectorPainter,
     val unfold: VectorPainter,
     val check: VectorPainter,
+    val group: VectorPainter,
+    val camera: VectorPainter,
+    val link: VectorPainter,
 )
 
 /**
@@ -204,6 +211,8 @@ fun Timeline(
     onMovePicked: (GroupShift) -> Unit = {},
     /** The beats heard in each file, by its id. */
     beats: Map<String, List<Beat>> = emptyMap(),
+    /** The kicks and snares heard in the files that show them, by the file's id. */
+    drums: Map<String, Drums> = emptyMap(),
     /** A trimmed edge takes the rest of its lane along. */
     ripple: Boolean = false,
     slipping: Boolean = false,
@@ -257,6 +266,8 @@ fun Timeline(
     val moveMarker by rememberUpdatedState(onMoveMarker)
     val lines = remember(view, beats) { BeatLines(view, beats) }
     val currentLines by rememberUpdatedState(lines)
+    val struck = remember(view, drums) { DrumLines(view, drums) }
+    val currentStruck by rememberUpdatedState(struck)
 
     // The selection fades in; the playhead's knob springs while a finger is down.
     val selection = remember { Animatable(1f) }
@@ -285,6 +296,9 @@ fun Timeline(
         fold = rememberVectorPainter(ConcatIcons.ChevronLeft),
         unfold = rememberVectorPainter(ConcatIcons.ChevronRight),
         check = rememberVectorPainter(ConcatIcons.Check),
+        group = rememberVectorPainter(ConcatIcons.Group),
+        camera = rememberVectorPainter(ConcatIcons.Camera),
+        link = rememberVectorPainter(ConcatIcons.Link),
     )
 
     Canvas(
@@ -303,7 +317,8 @@ fun Timeline(
                 fun holds(moving: Set<String>, scale: Float, playhead: Double, own: Boolean = false): List<Double> {
                     val view = currentView
                     val drawn = currentLines.at(scale.toDouble(), apart).filterKeys { own || it !in moving }.values.flatten().map { it.time }
-                    return snapPoints(view, playhead, moving, drawn + view.markers.map { it.time })
+                    val hits = currentStruck.at(scale.toDouble(), apart).filterKeys { own || it !in moving }.values.flatten().map { it.second.time }
+                    return snapPoints(view, playhead, moving, drawn + hits + view.markers.map { it.time })
                 }
 
                 awaitEachGesture {
@@ -617,6 +632,7 @@ fun Timeline(
         val moving = drag
         val together = group
         val drawn = lines.at(scale.toDouble(), LEAST_GAP.toPx().toDouble())
+        val hits = struck.at(scale.toDouble(), LEAST_GAP.toPx().toDouble())
 
         clipRect(top = RULER.toPx()) {
             // Lanes, then their clips.
@@ -639,6 +655,7 @@ fun Timeline(
                         alpha = if (beingMoved || !track.visible || (track.muted && clip.kind == ClipKind.Audio)) 0.3f else 1f,
                     )
                     if (!beingMoved) drawn[clip.id]?.let { drawBeats(it, row, ::x) }
+                    if (!beingMoved) hits[clip.id]?.let { drawDrums(it, row, ::x) }
                     if (!beingMoved && clip.tracks.isNotEmpty()) {
                         drawKeys(clip, Rect(x(clip.start), row.top, x(clip.end), row.bottom), now, if (clip.id == selected) 1f else 0.55f)
                     }
@@ -735,6 +752,24 @@ private class BeatLines(view: ProjectView, heard: Map<String, List<Beat>>) {
     fun at(scale: Double, apart: Double): Map<String, List<Beat>> {
         if (scale != this.scale) {
             shown = placed.mapValues { (_, beats) -> thinned(beats, scale, apart) }
+            this.scale = scale
+        }
+        return shown
+    }
+}
+
+/** The kicks and snares drawn on each song, by the clip's id: worked out once for a project and a zoom. */
+private class DrumLines(view: ProjectView, heard: Map<String, Drums>) {
+    private val placed: Map<String, List<Pair<SoundPart, List<DrumHit>>>> = view.clips.mapNotNull { clip ->
+        val drums = heard[clip.mediaId] ?: return@mapNotNull null
+        clip.id to listOf(SoundPart.Kick, SoundPart.Snare).map { it to React.placed(clip, drums.hits(it)) }
+    }.toMap()
+    private var scale = 0.0
+    private var shown: Map<String, List<Pair<SoundPart, DrumHit>>> = emptyMap()
+
+    fun at(scale: Double, apart: Double): Map<String, List<Pair<SoundPart, DrumHit>>> {
+        if (scale != this.scale) {
+            shown = placed.mapValues { (_, parts) -> parts.flatMap { (part, hits) -> React.roomy(hits, scale, apart).map { part to it } } }
             this.scale = scale
         }
         return shown
@@ -871,7 +906,7 @@ private fun markerAt(view: ProjectView, at: Offset, x: (Double) -> Float, densit
 private val CUT_BUTTON = 22.dp
 private val PLUS = 40.dp
 
-private fun ruleStyle() = TextStyle(color = ConcatColors.fgDim, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum")
+private fun ruleStyle() = TextStyle(color = ConcatColors.fgDim, fontSize = 11.sp, fontFamily = Inter, fontFeatureSettings = "tnum")
 
 /** Time along the top: a labelled tick every so often and dots between. */
 private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale: Float, centre: Float) {
@@ -949,6 +984,16 @@ private fun DrawScope.drawBeats(beats: List<Beat>, row: LaneRow, x: (Double) -> 
     }
 }
 
+/** A song's drums hanging from its top edge, each in its colour and as long as it is hard. */
+private fun DrawScope.drawDrums(hits: List<Pair<SoundPart, DrumHit>>, row: LaneRow, x: (Double) -> Float) {
+    val top = row.top + 2.dp.toPx()
+    for ((part, hit) in hits) {
+        val at = x(hit.time)
+        if (at < 0f || at > size.width) continue
+        drawLine(partColour(part), Offset(at, top), Offset(at, top + (4 + 9 * hit.force.toFloat()).dp.toPx()), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+    }
+}
+
 /** A clip chosen among several: framed, with a tick at its start. */
 private fun DrawScope.drawPicked(glyphs: TimelineGlyphs, left: Float, right: Float, row: LaneRow) {
     if (right < 0f || left > size.width) return
@@ -1011,6 +1056,8 @@ private fun kindGlyph(glyphs: TimelineGlyphs, clip: Clip): VectorPainter = when 
     ClipKind.Video -> glyphs.film
     ClipKind.Transition -> glyphs.transition
     ClipKind.Layer -> glyphs.filter
+    ClipKind.Group -> glyphs.group
+    ClipKind.Camera -> glyphs.camera
     ClipKind.Other -> glyphs.shapes
 }
 
@@ -1080,7 +1127,7 @@ private fun DrawScope.drawClip(
     val glyphSize = 14.dp.toPx()
     var labelLeft = box.left + 6.dp.toPx()
     val clipLeftOnScreen = max(box.left, 0f)
-    if (!row.main && width > 22.dp.toPx()) {
+    if ((!row.main || clip.kind == ClipKind.Group) && width > 22.dp.toPx()) {
         // A sound's name sits small above its waveform; the rest are centred.
         val sound = clip.kind == ClipKind.Audio
         val size = if (sound) 10.dp.toPx() else glyphSize
@@ -1092,7 +1139,7 @@ private fun DrawScope.drawClip(
         if (room > 12.dp.toPx()) {
             val laid = measurer.measure(
                 clip.name.ifBlank { clip.kind.name },
-                TextStyle(color = Color.White.copy(alpha = if (sound) 0.85f * alpha else alpha), fontSize = if (sound) 9.sp else 11.sp, fontFamily = Inter),
+                TextStyle(color = Color.White.copy(alpha = if (sound) 0.85f * alpha else alpha), fontSize = if (sound) 10.sp else 12.sp, fontFamily = Inter),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 constraints = Constraints(maxWidth = room),
@@ -1112,6 +1159,10 @@ private fun DrawScope.drawClip(
         drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(max(badgeX, 4.dp.toPx()), badgeY), Size(s + 6.dp.toPx(), s + 4.dp.toPx()), CornerRadius(7.dp.toPx()))
         glyph(glyphs.volumeOff, Offset(max(badgeX, 4.dp.toPx()) + 3.dp.toPx(), badgeY + 2.dp.toPx()), s, Color.White)
     }
+    if (clip.parent != null && width > 48.dp.toPx()) {
+        val s = 10.dp.toPx()
+        glyph(glyphs.link, Offset(box.right - s - 5.dp.toPx(), box.bottom - s - 4.dp.toPx()), s, Color.White.copy(alpha = alpha))
+    }
     if (clip.videoEffects.isNotEmpty() && clip.kind != ClipKind.Transition && width > 18.dp.toPx()) {
         drawCircle(ConcatColors.accent, 3.dp.toPx(), Offset(box.right - 9.dp.toPx(), box.top + 9.dp.toPx()))
     }
@@ -1119,7 +1170,7 @@ private fun DrawScope.drawClip(
 
 /** A small dark pill with white text; its width. */
 private fun DrawScope.drawBadge(measurer: TextMeasurer, text: String, at: Offset, background: Color = Color.Black.copy(alpha = 0.6f)): Float {
-    val laid = measurer.measure(text, TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
+    val laid = measurer.measure(text, TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
     val pad = 4.dp.toPx()
     val w = laid.size.width + pad * 2
     drawRoundRect(background, at, Size(w, laid.size.height + 2.dp.toPx()), CornerRadius(7.dp.toPx()))
@@ -1208,7 +1259,7 @@ private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Fl
 
     // The duration badge, at the bottom left inside the clip (on screen).
     if (right - left > 34.dp.toPx()) {
-        val laid = measurer.measure(secondsLabel(clip.duration), TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
+        val laid = measurer.measure(secondsLabel(clip.duration), TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
         val pad = 4.dp.toPx()
         val bx = max(left + 9.dp.toPx(), 4.dp.toPx()).coerceAtMost(right - laid.size.width - pad * 2 - 4.dp.toPx())
         val by = row.bottom - laid.size.height - 7.dp.toPx()
@@ -1263,7 +1314,7 @@ private fun DrawScope.drawMainExtras(
             drawRect(Color.Black.copy(alpha = 0.72f), Offset(rect.left, rect.bottom - 16.dp.toPx()), Size(rect.width, 16.dp.toPx()))
         }
         drawRoundRect(ConcatColors.lineStrong, rect.topLeft, rect.size, CornerRadius(12.dp.toPx()), style = Stroke(1.dp.toPx()))
-        val laid = measurer.measure(words.cover, TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter))
+        val laid = measurer.measure(words.cover, TextStyle(color = Color.White, fontSize = 11.sp, fontFamily = Inter))
         drawText(laid, topLeft = Offset(rect.center.x - laid.size.width / 2f, rect.bottom - 8.dp.toPx() - laid.size.height / 2f))
 
         // The main track's own sound: on or off.

@@ -411,7 +411,27 @@ impl Ed<'_> {
             item.markers
                 .retain(|m| m.known().is_none_or(|m| m.at < cut));
         })?;
-        Ok(Some(self.insert_item(copy)?))
+        let copy = self.insert_item(copy)?;
+        // What it moves goes on being moved by the piece it is over.
+        let children: Vec<ItemId> = self
+            .d
+            .items
+            .index()
+            .tied_to(id)
+            .filter(|child| {
+                self.d.items.get(*child).is_some_and(|child| {
+                    child.start >= at && crate::model::rig::parent_of(child) == Some(id)
+                })
+            })
+            .collect();
+        for child in children {
+            self.update(child, |item| {
+                if let Some(link) = &mut item.link {
+                    link.to = copy;
+                }
+            })?;
+        }
+        Ok(Some(copy))
     }
 
     /// `splitClips`.
@@ -437,14 +457,19 @@ impl Ed<'_> {
         known.sort_by_key(|(id, item)| (std::cmp::Reverse(item.start), *id));
         known.dedup_by_key(|(id, _)| *id);
         let mut copies = Vec::new();
-        for (_, item) in &known {
+        let mut pairs = BTreeMap::new();
+        for (id, item) in &known {
             let mut copy = self.copy_of(item)?;
+            self.own_group(&mut copy)?;
             copy.cut_in = None;
             copy.link = None;
             copy.start =
                 super::place::gap_from(self.d, item.lane, item.start + item.len, item.len, &[]);
-            copies.push(self.insert_item(copy)?);
+            let copy = self.insert_item(copy)?;
+            pairs.insert(*id, copy);
+            copies.push(copy);
         }
+        self.tie_copies(&pairs)?;
         self.out.created = copies.last().map(|id| id.any());
         copies.reverse();
         self.out.selection = Some(copies);
@@ -587,7 +612,7 @@ impl Ed<'_> {
         frozen.offset = Tick::ZERO;
         frozen.len = hold;
         frozen.cut_in = None;
-        frozen.link = None;
+        frozen.link = item.link.clone().filter(|l| l.kind == LinkKind::ChildOf);
         frozen.markers.clear();
         frozen.sound = Sound::default();
         frozen.picture.motion = Default::default();
@@ -631,6 +656,7 @@ impl Ed<'_> {
         for (id, _) in &pieces[1..] {
             self.take_out(*id)?;
         }
+        self.hand_on(keep)?;
         let name = file.name.clone();
         self.update(keep, |item| {
             let mut fresh = Item::new(
@@ -722,7 +748,10 @@ impl Ed<'_> {
             return Ok(());
         };
         let file = self.media(cut.media)?;
-        let tied = self.d.items.index().tied_to(id).next().is_some();
+        let tied = self.d.items.index().tied_to(id).any(|other| {
+            let link = self.d.items.get(other).and_then(|item| item.link.as_ref());
+            link.is_some_and(|link| link.kind != LinkKind::ChildOf)
+        });
         if file.kind != MediaKind::Video
             || !file.has_sound
             || cut.take != Take::Whole
@@ -750,6 +779,7 @@ impl Ed<'_> {
         sound.link = Some(Link {
             to: id,
             kind: LinkKind::SoundOf,
+            rest: None,
         });
         self.update(id, |item| {
             item.sound.muted = true;
@@ -769,6 +799,7 @@ impl Ed<'_> {
             Some(Link {
                 to,
                 kind: LinkKind::SoundOf,
+                ..
             }) => *to,
             _ => id,
         };

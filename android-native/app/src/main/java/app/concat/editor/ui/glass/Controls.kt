@@ -437,7 +437,7 @@ fun GlassTabs(names: List<String>, picked: Int, onPick: (Int) -> Unit, modifier:
     Row(modifier.horizontalScroll(scroll)) {
         Row(
             Modifier.height(height).drawBehind {
-                if (right.value <= left.value) return@drawBehind
+                if (picked !in names.indices || right.value <= left.value) return@drawBehind
                 val round = CornerRadius(size.height / 2)
                 val spot = Size(right.value - left.value, size.height)
                 val at = Offset(left.value, 0f)

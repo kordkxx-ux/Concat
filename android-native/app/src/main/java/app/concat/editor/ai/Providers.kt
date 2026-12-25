@@ -47,8 +47,14 @@ enum class Provider(val id: String, val title: String, val site: String, val mod
 /** What came back: the tool's input when it was called, and what was said beside it. */
 class Answer(val call: JSONObject?, val words: String)
 
+/** What a look found: words, and JPEG pictures for a service that was let see them. */
+class Seen(val text: String, val pictures: List<ByteArray> = emptyList())
+
+/** The service answered, and said no. */
+private class Refused(val code: Int, message: String) : IOException(message)
+
 /** Looks a service may take before it answers. */
-private const val TURNS = 10
+private const val TURNS = 14
 
 /** How much of one look is sent: a long song's every beat is more than anybody needs. */
 private const val LOOK = 24_000
@@ -134,7 +140,21 @@ class Accounts private constructor(private val context: Context) {
         if (provider !in connected) connected.firstOrNull()?.let { choose(it) }
     }
 
+    /** Who was let see frames and read what is said: for a service of no name, the address it was said of. */
+    private var seers by mutableStateOf(Provider.online.filter { prefs.getString("sees-${it.id}", null) != null }.associateWith { prefs.getString("sees-${it.id}", null).orEmpty() })
+
+    private fun seerOf(of: Provider) = if (of == Provider.Other) address else of.id
+
+    /** Whether the person let [of] see frames of the edit and what is said in it. The model on the phone sends nothing, so there is nothing to allow. */
+    fun sees(of: Provider): Boolean = of != Provider.Local && seers[of] == seerOf(of)
+
+    fun letSee(of: Provider, on: Boolean) {
+        seers = if (on) seers + (of to seerOf(of)) else seers - of
+        prefs.edit().apply { if (on) putString("sees-${of.id}", seerOf(of)) else remove("sees-${of.id}") }.apply()
+    }
+
     fun setKey(of: Provider, key: String?) {
+        if (key == null) letSee(of, false)
         runCatching { KeySafe.put(context, of, key) }
         refresh()
         if (key != null && of in connected) choose(of)
@@ -194,13 +214,13 @@ class Accounts private constructor(private val context: Context) {
         question: String,
         looks: List<AiTool>,
         ends: List<AiTool>,
-        read: suspend (String, JSONObject) -> String,
+        read: suspend (String, JSONObject) -> Seen,
         looked: (String) -> Unit = {},
     ): Answer {
         val of = provider
         if (of == Provider.Local) {
             val here = localModel() ?: throw IOException(t(R.string.phoneLocal_none))
-            return LocalEngine.ask(context, here, system, question, looks, ends, read, looked)
+            return LocalEngine.ask(context, here, system, question, looks, ends, { tool, input -> read(tool, input).text }, looked)
         }
         val final = ends.single()
         val key = keyOf(of)
@@ -213,51 +233,63 @@ class Accounts private constructor(private val context: Context) {
             },
         )
         var words = ""
+        // The last pictures sent: where they are in the talk, and the same without them.
+        var shown: Pair<Int, JSONObject>? = null
         for (round in 1..TURNS) {
             // The last turn has the one tool left that ends it.
             val tools = if (round < TURNS) looks + final else listOf(final)
-            val heard = turn(of, key, name, system, talk, tools)
+            val heard = try {
+                turn(of, key, name, system, talk, tools)
+            } catch (error: Refused) {
+                // Not every model takes pictures: once more in words only.
+                val (at, plain) = shown?.takeIf { error.code in setOf(400, 404, 415, 422) } ?: throw error
+                talk.put(at, plain)
+                turn(of, key, name, system, talk, tools)
+            }
+            shown = null
             if (heard.words.isNotEmpty()) words = heard.words
             heard.calls.firstOrNull { it.name == final.name }?.let { return Answer(it.input, words) }
             if (heard.calls.isEmpty()) return Answer(null, words)
             val answers = heard.calls.map { call ->
                 looked(call.name)
                 val known = looks.any { it.name == call.name }
-                val found = if (!known) "There is no tool of that name." else try {
+                val found = if (!known) Seen("There is no tool of that name.") else try {
                     read(call.name, call.input)
                 } catch (error: kotlinx.coroutines.CancellationException) {
                     throw error
                 } catch (error: Exception) {
-                    "It could not be read: ${error.message}"
+                    Seen("It could not be read: ${error.message}")
                 }
-                call to if (found.length > LOOK) found.take(LOOK) + "\n(cut short here)" else found
+                call to if (found.text.length > LOOK) Seen(found.text.take(LOOK) + "\n(cut short here)", found.pictures) else found
             }
             talk.put(heard.raw)
-            when (of) {
-                Provider.Claude -> talk.put(
-                    JSONObject().put("role", "user").put(
-                        "content",
-                        JSONArray().apply { for ((call, text) in answers) put(JSONObject().put("type", "tool_result").put("tool_use_id", call.id).put("content", text)) },
-                    ),
-                )
-                Provider.Gemini -> talk.put(
-                    JSONObject().put("role", "user").put(
-                        "parts",
-                        JSONArray().apply {
-                            for ((call, text) in answers) {
-                                val reply = JSONObject().put("name", call.name).put("response", JSONObject().put("result", text))
-                                if (call.id.isNotEmpty()) reply.put("id", call.id)
-                                put(JSONObject().put("functionResponse", reply))
-                            }
-                        },
-                    ),
-                )
-                Provider.OpenAi, Provider.Other -> for ((call, text) in answers) talk.put(JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", text))
-                Provider.Local -> error("answered on the phone")
+            val asWords = answers.map { (call, seen) -> call to if (seen.pictures.isEmpty()) seen else Seen("The pictures could not be shown to this model.") }
+            if (of == Provider.OpenAi || of == Provider.Other) {
+                for ((call, seen) in answers) talk.put(JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", seen.text))
+                // A tool's answer holds only words there, so pictures come after it as a message of ours.
+                val pictures = answers.flatMap { it.second.pictures }
+                if (pictures.isNotEmpty()) {
+                    shown = talk.length() to JSONObject().put("role", "user").put("content", "The pictures could not be shown to this model.")
+                    talk.put(JSONObject().put("role", "user").put("content", Pictures.openAi(pictures)))
+                }
+            } else {
+                if (answers.any { it.second.pictures.isNotEmpty() }) shown = talk.length() to answered(of, name, asWords)
+                talk.put(answered(of, name, answers))
             }
         }
         return Answer(null, words)
     }
+
+    /** What the looks found, as one message of Claude's or Gemini's. */
+    private fun answered(of: Provider, model: String, answers: List<Pair<Call, Seen>>): JSONObject =
+        if (of == Provider.Claude) {
+            JSONObject().put("role", "user").put(
+                "content",
+                JSONArray(answers.map { (call, seen) -> JSONObject().put("type", "tool_result").put("tool_use_id", call.id).put("content", if (seen.pictures.isEmpty()) seen.text else Pictures.claude(seen)) }),
+            )
+        } else {
+            JSONObject().put("role", "user").put("parts", JSONArray(answers.flatMap { (call, seen) -> Pictures.gemini(model, call.id, call.name, seen) }))
+        }
 
     private fun said(text: String) = JSONArray().put(JSONObject().put("text", text))
 
@@ -355,7 +387,8 @@ class Accounts private constructor(private val context: Context) {
             val text = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code in 200..299) return JSONObject(text)
             val why = runCatching { JSONObject(text).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty().take(300)
-            throw IOException(
+            throw Refused(
+                code,
                 when {
                     code == 401 || code == 403 || (code == 400 && "API key" in why) -> t(R.string.phoneAi_badKey, of.title)
                     code == 429 -> t(R.string.phoneAi_tooMany)

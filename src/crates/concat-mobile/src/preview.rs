@@ -117,7 +117,8 @@ impl Preview {
 
     /// What of the edit the preview draws, from the next frame on: "all",
     /// "no-blur" or "no-effects" - lighter to play, and what a held "before
-    /// and after" shows as before. Exports and the edit are untouched.
+    /// and after" shows as before - or "painting:<track>:<start>", the clip
+    /// under a cutout's brushes; see [`Showing`]. Exports and the edit are untouched.
     pub fn set_showing(&self, showing: String) -> Result<(), MobileError> {
         let showing = Showing::named(&showing).ok_or_else(|| MobileError::Failed {
             reason: format!("a preview cannot show \"{showing}\""),
@@ -231,17 +232,11 @@ impl Preview {
     /// Takes the ANativeWindow of the preview's Surface (from
     /// `ConcatNative.windowFromSurface`, whose reference this now owns) and
     /// draws on it: `mode` "vulkan" (falling back to OpenGL ES), "gl" or
-    /// "cpu". Which renderer took it.
-    pub fn attach_surface(
-        &self,
-        window: u64,
-        width: u32,
-        height: u32,
-        mode: String,
-    ) -> Result<String, MobileError> {
-        let described = self.renderer.attach(window, width, height, &mode)?;
+    /// "cpu". Returns at once: the render thread takes it after the frame it
+    /// is on, and the log says which renderer took it.
+    pub fn attach_surface(&self, window: u64, width: u32, height: u32, mode: String) {
+        self.renderer.attach_soon(window, width, height, &mode);
         self.renderer.seek(self.playback.position_now());
-        Ok(described)
     }
 
     /// Lets the Surface go; returns once nothing draws on it, as

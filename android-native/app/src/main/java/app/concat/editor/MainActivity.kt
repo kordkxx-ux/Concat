@@ -5,6 +5,7 @@ package app.concat.editor
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
@@ -35,6 +36,7 @@ import app.concat.editor.engine.Wakefulness
 import app.concat.editor.settings.AppSettings
 import app.concat.editor.ui.EngineFailedScreen
 import app.concat.editor.ui.editor.EditorScreen
+import app.concat.editor.ui.editor.OwnModels
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.settings.SettingsScreen
 import app.concat.editor.ui.settings.AppLanguage
@@ -108,6 +110,11 @@ class MainActivity : ComponentActivity() {
                 var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
                 if (BuildConfig.SMOKE) {
                     LaunchedEffect(Unit) {
+                        Smoke.sideways.collect { on ->
+                            requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        }
+                    }
+                    LaunchedEffect(Unit) {
                         Smoke.show.collect { shown ->
                             session += 1
                             tool = shown?.second
@@ -138,10 +145,12 @@ class MainActivity : ComponentActivity() {
                 } else {
                     // Another opening is another screen: nothing of the last one's stays up.
                     key(session) {
-                        EditorScreen(path, session, onClosed = {
-                            open = null
-                            tool = null
-                        }, startTool = tool)
+                        OwnModels(session) {
+                            EditorScreen(path, session, onClosed = {
+                                open = null
+                                tool = null
+                            }, startTool = tool)
+                        }
                     }
                 }
                 Box(Modifier.fillMaxSize()) { CopyingCard(concat.storage, Modifier.align(Alignment.TopCenter)) }

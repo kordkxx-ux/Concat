@@ -118,6 +118,8 @@ object ConcatIcons {
     val Image: ImageVector by lazy { glyph("image", Layer(Paint.Stroked, "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2Z M7 9a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21")) }
     val Transition: ImageVector by lazy { glyph("transition", Layer(Paint.Stroked, "M8 9a7 7 0 1 0 14 0a7 7 0 1 0 -14 0 M2 15a7 7 0 1 0 14 0a7 7 0 1 0 -14 0")) }
     val Slot: ImageVector by lazy { glyph("slot", Layer(Paint.Stroked, "M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1Z M4 14h7a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-7a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1Z M17 14h3a1 1 0 0 1 1 1v5a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-5a1 1 0 0 1 1 -1Z")) }
+    val Expand: ImageVector by lazy { glyph("expand", Layer(Paint.Stroked, "M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3")) }
+    val Shrink: ImageVector by lazy { glyph("shrink", Layer(Paint.Stroked, "M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3")) }
     val Maximize: ImageVector by lazy { glyph("maximize", Layer(Paint.Stroked, "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z")) }
     val Reset: ImageVector by lazy { glyph("reset", Layer(Paint.Stroked, "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5")) }
     val Keyframe: ImageVector by lazy { glyph("keyframe", Layer(Paint.Stroked, "M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41l-7.59-7.59a2.41 2.41 0 0 0-3.41 0Z")) }
@@ -138,6 +140,8 @@ object ConcatIcons {
     val Magnet: ImageVector by lazy { glyph("magnet", Layer(Paint.Stroked, "M12 15l4 4 M2.352 10.648a1.205 1.205 0 0 0 0 1.704l2.296 2.296a1.205 1.205 0 0 0 1.704 0l6.029-6.029a1 1 0 1 1 3 3l-6.029 6.029a1.205 1.205 0 0 0 0 1.704l2.296 2.296a1.205 1.205 0 0 0 1.704 0l6.365-6.367A1 1 0 0 0 8.716 4.282z M5 8l4 4")) }
     val Fold: ImageVector by lazy { glyph("fold", Layer(Paint.Stroked, "M2 12h6 M22 12h-6 M12 2v2 M12 8v2 M12 14v2 M12 20v2 M19 9l-3 3 3 3 M5 15l3-3-3-3")) }
     val Link: ImageVector by lazy { glyph("link", Layer(Paint.Stroked, "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71 M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71")) }
+    val Group: ImageVector by lazy { glyph("group", Layer(Paint.Stroked, "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12 M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17")) }
+    val Camera: ImageVector by lazy { glyph("camera", Layer(Paint.Stroked, "M16 13l5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5 M4 6h10a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2Z")) }
     val Axis: ImageVector by lazy { glyph("axis", Layer(Paint.Stroked, "M7 3v18 M11 8l9 4.2-4 1.2-1.6 4z")) }
     val TrimFollow: ImageVector by lazy { glyph("trim-follow", Layer(Paint.Stroked, "M12 3v18 M9 3h6 M6 9l-3 3 3 3 M18 9l3 3-3 3 M3 12h5 M16 12h5")) }
     val Filter: ImageVector by lazy { glyph("filter", Layer(Paint.Stroked, "M16 9a7 7 0 1 1-14 0a7 7 0 1 1 14 0 M22 15a7 7 0 1 1-14 0a7 7 0 1 1 14 0")) }
@@ -236,6 +240,8 @@ object ConcatIcons {
             "image" to Image,
             "transition" to Transition,
             "slot" to Slot,
+            "expand" to Expand,
+            "shrink" to Shrink,
             "maximize" to Maximize,
             "reset" to Reset,
             "keyframe" to Keyframe,

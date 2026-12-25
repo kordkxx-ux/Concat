@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -617,7 +618,9 @@ private fun ProjectTile(card: ProjectCard, large: Boolean, onOpen: () -> Unit, o
     val touches = remember { MutableInteractionSource() }
     val project = card.info
     val shape = RoundedCornerShape(if (large) Radii.glass else Radii.xl)
-    val ratio = if (large) 1.45f else 0.82f
+    // The large one runs the screen's width: on a wide screen it is held to half its height.
+    val screen = LocalConfiguration.current
+    val ratio = if (large) maxOf(1.45f, screen.screenWidthDp / (screen.screenHeightDp * 0.5f)) else 0.82f
     Box(
         Modifier.fillMaxWidth().aspectRatio(ratio).givesWay(touches, 0.97f).clip(shape).background(ConcatColors.launchRaised)
             .combinedClickable(

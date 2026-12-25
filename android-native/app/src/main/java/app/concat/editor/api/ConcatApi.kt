@@ -48,7 +48,11 @@ class ConcatApi(val engine: EngineBridge) {
         reply.opt("result") ?: JSONObject()
     }
 
-    private suspend fun view(request: JSONObject) = ProjectView.from(request(request) as JSONObject)
+    /** The project a reply carries, read off the main thread: a long edit is a lot of it. */
+    private suspend fun view(request: JSONObject): ProjectView {
+        val reply = request(request) as JSONObject
+        return withContext(Dispatchers.Default) { ProjectView.from(reply) }
+    }
 
     suspend fun listProjects(): List<ProjectInfo> =
         (request(method("project.list")) as? JSONArray)?.objects()?.map(ProjectInfo::from) ?: emptyList()
@@ -277,6 +281,12 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun beatsFind(path: String, clipId: String, watch: Boolean = false): String =
         (request(method("beats.find").put("path", path).put("clipId", clipId).put("watch", watch)) as JSONObject).getString("job")
 
+    /** Starts listening for a clip's kicks, snares and bands; the job's name. What was heard before comes at once. */
+    suspend fun hitsFind(path: String, clipId: String): String =
+        (request(method("hits.find").put("path", path).put("clipId", clipId)) as JSONObject).getString("job")
+
+    suspend fun hitsCancel(job: String) = request(method("hits.cancel").put("job", job))
+
     /** The pictures over the song [clipId] edited to its [beats] as [plan] says, one undo step. */
     suspend fun beatsLay(path: String, clipId: String, beats: JSONArray, plan: JSONObject) = view(
         method("beats.lay").put("path", path).put("clipId", clipId).put("beats", beats).put("plan", plan),
@@ -394,9 +404,9 @@ class ConcatApi(val engine: EngineBridge) {
 
     suspend fun trackCancel(job: String) = request(method("track.cancel").put("job", job))
 
-    /** The engine's own named actions, tried one by one and done together; how each went. */
-    suspend fun bridgeRun(path: String, actions: JSONArray): JSONObject =
-        request(method("bridge.run").put("path", path).put("actions", actions)) as JSONObject
+    /** The engine's own named actions, tried one by one and done together; how each went. With [dry] only how each would go. */
+    suspend fun bridgeRun(path: String, actions: JSONArray, dry: Boolean = false): JSONObject =
+        request(method("bridge.run").put("path", path).put("actions", actions).put("dryRun", dry)) as JSONObject
 
     /** Starts writing the files [actions] would use if they were there, as a football edit's ways back; the job's name. It ends in `bridge.done`. */
     suspend fun bridgePrepare(path: String, actions: JSONArray): String =
@@ -411,6 +421,26 @@ class ConcatApi(val engine: EngineBridge) {
 
     /** Finds the masks the timeline's cutouts are missing; the job's name. `cutout.done` says they are there. */
     suspend fun cutoutPrepare(path: String): String = (request(method("cutout.prepare").put("path", path)) as JSONObject).getString("job")
+
+    /**
+     * A brush stroke over the clip's cutout, which is made when there is
+     * none: [tool] is `smartBrush`, `brush`, `smartEraser` or `eraser`,
+     * [size] a share of the frame's width, [points] shares of the frame,
+     * [at] the timeline's second it was painted at.
+     */
+    suspend fun cutoutPaint(path: String, clipId: String, tool: String, size: Double, points: List<Pair<Double, Double>>, at: Double, subject: String) = view(
+        method("cutout.paint").put("path", path).put("clipId", clipId).put("tool", tool).put("size", size).put("at", at).put("subject", subject)
+            .put("points", JSONArray().apply { points.forEach { (x, y) -> put(JSONArray().put(x).put(y)) } }),
+    )
+
+    /** Part of a cutout changed: only its first [strokes] kept, its edge, what it keeps by itself. What is left out stays. */
+    suspend fun cutoutTune(path: String, clipId: String, strokes: Int? = null, feather: Double? = null, subject: String? = null) = view(
+        method("cutout.tune").put("path", path).put("clipId", clipId).apply {
+            if (strokes != null) put("strokes", strokes)
+            if (feather != null) put("feather", feather)
+            if (subject != null) put("subject", subject)
+        },
+    )
 
     suspend fun cutoutCancel(job: String) = request(method("cutout.cancel").put("job", job))
 
@@ -580,6 +610,21 @@ object Commands {
      */
     fun setClipTransform(clipId: String, values: Map<String, Double>) =
         op("setClipTransform").put("clipId", clipId).apply { values.forEach { (name, value) -> put(name, value) } }
+
+    /** Clips moved by [parent] from here on, or on their own without one; at [time] nothing jumps. */
+    fun setClipParent(clipIds: List<String>, parent: String?, time: Double) =
+        op("setClipParent").put("clipIds", ids(clipIds)).put("parent", parent ?: JSONObject.NULL).put("time", time)
+
+    /** Clips made one, on a timeline of their own; the group's id comes back. */
+    fun groupClips(clipIds: List<String>, name: String) = op("groupClips").put("clipIds", ids(clipIds)).put("name", name)
+
+    fun ungroupClips(clipId: String) = op("ungroupClips").put("clipId", clipId)
+
+    /** A camera over everything beneath the lane it lands on. */
+    fun addCamera(start: Double, duration: Double, name: String) =
+        op("addCamera").put("start", start).put("duration", duration).put("name", name)
+
+    fun selectTimeline(timelineId: String) = op("selectTimeline").put("timelineId", timelineId)
 
     /** The point the scale and the turn leave where it is: shares of the fitted picture from its centre. */
     fun setAnchor(clipId: String, x: Double, y: Double) =

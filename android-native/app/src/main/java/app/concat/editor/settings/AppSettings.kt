@@ -99,6 +99,9 @@ object AppSettings {
     var beatSmart by flag("beatSmart", true)
     var beatFill by flag("beatFill", true)
 
+    /** What the AI proposes is shown before it is done. */
+    var aiPlan by flag("aiPlan", true)
+
     /** Who listens for the video's text: a speech model's id and a language's code, empty for the first there is and for by ear. */
     var scriptModel by words("scriptModel", "")
     var scriptLanguage by words("scriptLanguage", "")
@@ -112,6 +115,13 @@ object AppSettings {
     var toolsHidden: Set<String>
         get() = hiddenText.split(',').filter { it.isNotEmpty() }.toSet()
         set(value) { hiddenText = value.joinToString(",") }
+
+    /** The main menu's page last open, by its section's name, and the tools last used, the newest first. */
+    var menuSection by words("menuSection", "")
+    private var recentText by words("toolsRecent", "")
+    var toolsRecent: List<String>
+        get() = recentText.split(',').filter { it.isNotEmpty() }
+        set(value) { recentText = value.joinToString(",") }
 
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

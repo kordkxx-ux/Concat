@@ -77,7 +77,7 @@ mod edit;
 mod flow;
 pub(crate) use flow::mixtape_heads;
 mod gestures;
-mod heads;
+pub(crate) mod heads;
 mod inspector;
 mod keyboard;
 mod keyframes;
@@ -633,6 +633,14 @@ pub enum Gesture {
         clip: String,
         grip: heads::HeadGrip,
         frame: heads::HeadFrame,
+        from: (f64, f64),
+    },
+    /// The mark over what is to be followed dragged: the mark as the press
+    /// found it, and the press in fractions of the frame. Nothing of the
+    /// document is touched.
+    StageAim {
+        grip: heads::HeadGrip,
+        aim: crate::panes::flow::Aim,
         from: (f64, f64),
     },
     /// A brush on the stage: the stroke so far, in source fractions for
@@ -1238,6 +1246,12 @@ pub struct Studio {
     pub dock_aside: Dock,
     /// Whether `dock` is the compact one.
     pub compact: bool,
+    /// The wide dock of the space not on: the OverFlow one while editing,
+    /// the editing one while in OverFlow. Swapped as the title bar's switch
+    /// is pressed, so each keeps its shape.
+    pub dock_other: Dock,
+    /// The window is in the OverFlow space.
+    pub in_flow: bool,
     /// Whether `dock` held the Text to speech pane when last looked at, so
     /// a dock change can tell the pane taken out from one never put in.
     pub speech_docked: bool,
@@ -2073,6 +2087,13 @@ fn command_kind(command: &Command) -> &'static str {
         Command::AddLayerClip { sound: true, .. } => "Add audio effect layer",
         Command::AddLayerClip { .. } => "Add effect layer",
         Command::AddTransitionClip { .. } => "Add transition",
+        Command::SetClipParent {
+            parent: Some(_), ..
+        } => "Tie to a layer",
+        Command::SetClipParent { .. } => "Untie from its layer",
+        Command::AddCamera { .. } => "Add camera",
+        Command::GroupClips { .. } => "Group",
+        Command::UngroupClips { .. } => "Ungroup",
         Command::SetClipSpeedCurve { curve: Some(_), .. } => "Speed ramp",
         Command::SetClipSpeedCurve { .. } => "Remove speed ramp",
         Command::SetClipKey { .. } | Command::SetEffectKey { .. } | Command::SetMaskKey { .. } => {
@@ -2181,6 +2202,7 @@ fn patch_words(patch: &ItemPatch) -> String {
         (patch.volume.is_some(), "volume"),
         (patch.fade_in.is_some() || patch.fade_out.is_some(), "fade"),
         (patch.opacity.is_some(), "opacity"),
+        (patch.depth.is_some(), "distance from the camera"),
         (patch.keep_pitch.is_some(), "keep pitch"),
         (patch.muted.is_some(), "mute"),
         (patch.flip_h.is_some() || patch.flip_v.is_some(), "flip"),
@@ -3055,6 +3077,16 @@ impl Studio {
             .and_then(|layout| layout.compact.as_ref())
             .and_then(Dock::from_saved)
             .unwrap_or_else(crate::dock::compact_dock);
+        let dock_flow = saved
+            .and_then(|layout| layout.flow.as_ref())
+            .and_then(Dock::from_saved)
+            .unwrap_or_else(crate::dock::flow_dock);
+        let in_flow = saved.is_some_and(|layout| layout.in_flow);
+        let (dock, dock_other) = if in_flow {
+            (dock_flow, dock)
+        } else {
+            (dock, dock_flow)
+        };
         // The remembered log level, unless this run's environment named
         // one: CONCAT_LOG is the louder ask.
         if concat_host::logs::environment_level().is_none()
@@ -3143,6 +3175,8 @@ impl Studio {
             project_name: crate::panes::start::untitled_word(),
             dock,
             dock_aside,
+            dock_other,
+            in_flow,
             compact: false,
             speech_docked: false,
             workspace: (0.0, 0.0),

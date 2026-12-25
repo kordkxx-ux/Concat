@@ -200,6 +200,8 @@ fi
 # lie over the app in every picture. The app's own failures are read off
 # the log, not off a dialog.
 adb shell settings put global hide_error_dialogs 1 < /dev/null || true
+# Nor the system's own word on how to leave full screen.
+adb shell settings put secure immersive_mode_confirmations confirmed < /dev/null || true
 
 if [ "$install" = 1 ]; then
   say "install"
@@ -362,6 +364,16 @@ while [ "$SECONDS" -lt "$deadline" ]; do
       [ -n "$shot" ] && [ ! -e "$out/shot-$shot.png" ] || continue
       adb exec-out screencap -p < /dev/null > "$out/shot-$shot.png" 2>/dev/null || rm -f "$out/shot-$shot.png"
     done < <(sed -n 's/.*smoke: shot: \([A-Za-z.]*\).*/\1/p' "$logcat_file" | tail -n 1)
+  fi
+  # Another screen the app asks to be shown on, "WIDTHxHEIGHT DENSITY" or
+  # "reset reset", each once.
+  if [ -n "$export_clip" ]; then
+    size=$(sed -n 's/.*smoke: size: \([0-9a-z]* [0-9a-z]*\).*/\1/p' "$logcat_file" | tail -n 1)
+    if [ -n "$size" ] && [ "$size" != "${sized:-}" ]; then
+      sized=$size
+      adb shell wm size "${size% *}" < /dev/null > /dev/null 2>&1 || true
+      adb shell wm density "${size#* }" < /dev/null > /dev/null 2>&1 || true
+    fi
   fi
   app_pids
   found=$(fatal_lines)

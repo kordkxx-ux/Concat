@@ -83,8 +83,10 @@ impl Ed<'_> {
         };
         let at = at.max(Tick::ZERO);
         let mut copies = Vec::with_capacity(held.len());
-        for (_, item) in &held {
+        let mut pairs = std::collections::BTreeMap::new();
+        for (id, item) in &held {
             let mut copy = self.copy_of(item)?;
+            self.own_group(&mut copy)?;
             copy.cut_in = None;
             copy.link = None;
             copy.start = at + (item.start - origin);
@@ -95,8 +97,11 @@ impl Ed<'_> {
             } else {
                 self.free_from(item.lane, copy.start, copy.len, &[])?
             };
-            copies.push(self.insert_item(copy)?);
+            let copy = self.insert_item(copy)?;
+            pairs.insert(*id, copy);
+            copies.push(copy);
         }
+        self.tie_copies(&pairs)?;
         self.out.created = copies.first().map(|id| id.any());
         self.out.selection = Some(copies);
         Ok(())

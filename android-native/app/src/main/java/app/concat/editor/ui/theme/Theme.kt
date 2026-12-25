@@ -117,6 +117,8 @@ object KindColors {
     val adjustment = KindColor(Color(0xFFD153E0), Color(0xFF36173B))
     val transition = KindColor(Color(0xFF8FC23A), Color(0xFF24300F))
     val shape = KindColor(Color(0xFFD4A24B), Color(0xFF3A2D14))
+    val group = KindColor(Color(0xFF35B5B0), Color(0xFF12302F))
+    val camera = KindColor(Color(0xFFAAB2C5), Color(0xFF262A34))
 
     fun of(kind: ClipKind): KindColor = when (kind) {
         ClipKind.Video -> video
@@ -127,6 +129,8 @@ object KindColors {
         ClipKind.Layer -> adjustment
         ClipKind.SoundLayer -> filter
         ClipKind.Transition -> transition
+        ClipKind.Group -> group
+        ClipKind.Camera -> camera
         ClipKind.Other -> shape
     }
 }
@@ -146,8 +150,8 @@ object ConcatType {
     val heading = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
     val body = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Normal, fontSize = 14.sp)
     val label = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 12.sp)
-    val caption = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 11.sp)
-    val badge = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 10.sp)
+    val caption = TextStyle(fontFamily = Inter, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+    val badge = TextStyle(fontFamily = Inter, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
     val timecode = TextStyle(
         fontFamily = Inter,
         fontWeight = FontWeight.Medium,
@@ -184,7 +188,9 @@ object Dimens {
     val transport = 56.dp
     val toolbar = 72.dp
     /** The pages of a clip's tools, on top of the toolbar in the same glass. */
-    val groups = 42.dp
+    val groups = 48.dp
+    /** The least a chip or a small button is high. */
+    val chip = 40.dp
     /** From floating glass to the screen's sides, and between two of them. */
     val float = 10.dp
     val mainTrack = 60.dp
