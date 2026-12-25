@@ -205,6 +205,10 @@ export enum Glyph {
     move,
     wand,
     sliders,
+    /// a football
+    ball,
+    /// a sight on what is followed
+    target,
 }
 
 component Stroked inherits Path {
@@ -802,6 +806,18 @@ export component Icon inherits Rectangle {
         size: root.size; tint: root.tint; weight: root.weight;
         commands: "M15 15l6 6 M15 9l6-6 M21 16v5h-5 M21 8V3h-5 M3 16v5h5 M3 21l6-6"
             + " M3 8V3h5 M9 9L3 3";
+    }
+
+    // A ball: its ring, the patch in the middle and the seams from it.
+    if root.glyph == Glyph.ball: Stroked {
+        size: root.size; tint: root.tint; weight: root.weight;
+        commands: "M2.5 12a9.5 9.5 0 1 0 19 0a9.5 9.5 0 1 0 -19 0 M12 7.6l4.2 3-1.6 4.9H9.4l-1.6-4.9z M12 7.6V2.6 M16.2 10.6l4.9-1.5 M14.6 15.5l3 4 M9.4 15.5l-3 4 M7.8 10.6L2.9 9.1";
+    }
+
+    // lucide/locate
+    if root.glyph == Glyph.target: Stroked {
+        size: root.size; tint: root.tint; weight: root.weight;
+        commands: "M2 12h3 M19 12h3 M12 2v3 M12 19v3 M5 12a7 7 0 1 0 14 0a7 7 0 1 0 -14 0 M10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0";
     }
 
     // lucide/crop

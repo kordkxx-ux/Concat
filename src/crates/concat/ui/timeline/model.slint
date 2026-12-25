@@ -723,6 +723,11 @@ export struct StageItemData {
     head-ny: float,
     head-sx: float,
     head-sy: float,
+    /// The ring is the mark over what is to be followed: it has no neck.
+    aim: bool,
+    /// What was followed in it: where it is and the way it goes, as path
+    /// commands on the same box. Only drawn. Empty for none.
+    trace: string,
     /// The picture can be cropped on the monitor - a video or a still,
     /// selected on its own - and is being cropped now: its grips trim, and
     /// the whole of its source is outlined around it.

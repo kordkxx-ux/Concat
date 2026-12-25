@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Zakk Media
 
-//! The OverFlow page's Mixtape, Head Bump and Check: the engine's named
+//! The OverFlow page's Mixtape, Football, Head Bump, Smart Reframe and Check: the engine's named
 //! actions and its look over the edit, as the phone's panels of the same
 //! names have them. What each needs first - the song heard, the videos
 //! looked through for heads - is done on a worker and can be stopped; what
@@ -59,6 +59,22 @@ const LENGTHS: [u32; 5] = [0, 10, 15, 20, 30];
 /// How many beats from one white cut to the next.
 const FLASHES: [u32; 3] = [2, 4, 8];
 
+/// Which way a football edit's shots zoom.
+const ZOOMS: [(&str, &str); 3] = [
+    ("in_turn", "phoneFootball.inTurn"),
+    ("in", "phoneFootball.zoomIn"),
+    ("out", "phoneFootball.zoomOut"),
+];
+
+/// The shapes a project is reframed to.
+const SHAPES: [(&str, u32, u32); 5] = [
+    ("9:16", 1080, 1920),
+    ("4:5", 1080, 1350),
+    ("1:1", 1080, 1080),
+    ("4:3", 1440, 1080),
+    ("16:9", 1920, 1080),
+];
+
 /// What the check has words for in every language; anything newer is said
 /// in the engine's own.
 const KINDS: [&str; 17] = [
@@ -91,6 +107,9 @@ pub struct BridgeModels {
     lengths: Rc<VecModel<FlowChip>>,
     flashes: Rc<VecModel<FlowChip>>,
     mix_bumps: Rc<VecModel<FlowChip>>,
+    foot_zooms: Rc<VecModel<FlowChip>>,
+    foot_lengths: Rc<VecModel<FlowChip>>,
+    shapes: Rc<VecModel<FlowChip>>,
     findings: Rc<VecModel<FlowFinding>>,
 }
 
@@ -99,7 +118,75 @@ pub struct BridgeModels {
 enum Job {
     Bump(Vec<Value>),
     Mixtape(Value),
+    /// The shots' ways back are written between the listening and this.
+    Football(Value),
+    Reframe(Vec<String>, u32, u32),
     Check,
+}
+
+/// The football style as it is asked for: the phone's own page and what it
+/// starts from.
+struct Football {
+    caption: String,
+    tag: String,
+    power: f64,
+    zoom: String,
+    length: u32,
+    intro: bool,
+    back: bool,
+    smear: bool,
+    light: bool,
+    look: bool,
+    strobe: bool,
+    doubles: bool,
+    seed: u32,
+}
+
+impl Default for Football {
+    fn default() -> Football {
+        Football {
+            caption: String::new(),
+            tag: String::new(),
+            power: 50.0,
+            zoom: ZOOMS[0].0.to_owned(),
+            length: 0,
+            intro: true,
+            back: true,
+            smear: true,
+            light: true,
+            look: true,
+            strobe: false,
+            doubles: false,
+            seed: 0,
+        }
+    }
+}
+
+impl Football {
+    fn asked(&self, song: &str) -> Value {
+        let mut ask = json!({
+            "do": "football", "song": song, "intensity": self.power, "zoom": self.zoom,
+            "shuffle": self.seed, "no_intro": !self.intro, "no_reverse": !self.back,
+            "motion_blur": if self.smear { 150 } else { 0 },
+            "light": if self.light { 30 } else { 0 },
+            "no_look": !self.look, "strobe": self.strobe, "doubles": self.doubles,
+        });
+        write_words(&mut ask, &[("caption", &self.caption), ("tag", &self.tag)]);
+        if self.length > 0 {
+            ask["length"] = json!(self.length);
+        }
+        ask
+    }
+}
+
+/// The words that say something, into an ask.
+fn write_words(ask: &mut Value, words: &[(&str, &String)]) {
+    for (name, text) in words {
+        let text = text.trim();
+        if !text.is_empty() {
+            ask[*name] = json!(text);
+        }
+    }
 }
 
 /// The work under way for a job.
@@ -108,9 +195,13 @@ struct Work {
     stage: &'static str,
     done: f32,
     cancel: Arc<AtomicBool>,
+    /// The timeline the job was begun on.
+    on: Document<Model>,
+    /// The shots' ways back are written, or none is needed.
+    reversed: bool,
 }
 
-/// The three pages' state.
+/// The five pages' state.
 pub struct BridgePane {
     /// The page of the library's OverFlow that is up; none while it is not.
     page: String,
@@ -143,12 +234,25 @@ pub struct BridgePane {
     cutouts: bool,
     dark: bool,
     smear: bool,
+    /// A second question and drop after the first.
+    wave: bool,
+    /// The pictures turn round on every beat.
+    mirror: bool,
     /// The head bump before the drop; empty for none.
     bump: String,
     seed: u32,
-    /// The timeline as the last mixtape left it, and as it was before: the
-    /// next one takes its place rather than cutting its pieces up again.
+    /// The timeline as the last whole edit, a mixtape or a football one,
+    /// left it, and as it was before: the next one takes its place rather than cutting its pieces up again.
     made: Option<(Revision, Document<Model>)>,
+
+    // ── football ──
+    football: Football,
+
+    // ── smart reframe ──
+    /// The shape picked; none is the shape the project has.
+    shape: Option<usize>,
+    /// The clips chosen alone, rather than every video.
+    reframe_one: bool,
 
     // ── the check ──
     found: Option<Vec<Suggestion>>,
@@ -179,9 +283,14 @@ impl Default for BridgePane {
             cutouts: true,
             dark: false,
             smear: true,
+            wave: false,
+            mirror: false,
             bump: PRESETS[0].0.to_owned(),
             seed: 0,
             made: None,
+            football: Football::default(),
+            shape: None,
+            reframe_one: false,
             found: None,
             checked: None,
         }
@@ -192,6 +301,11 @@ impl BridgePane {
     /// Whether the ring is drawn over the monitor.
     pub fn rings(&self) -> bool {
         self.page == "head"
+    }
+
+    /// Whether the monitor is for showing what to follow.
+    pub fn tracks(&self) -> bool {
+        self.page == "track"
     }
 
     /// The clip's head was put there by hand.
@@ -299,6 +413,8 @@ impl BridgePane {
             "mix-cutouts" => self.cutouts = !self.cutouts,
             "mix-dark" => self.dark = !self.dark,
             "mix-smear" => self.smear = !self.smear,
+            "mix-wave" => self.wave = !self.wave,
+            "mix-mirror" => self.mirror = !self.mirror,
             "mix-bump" => self.bump = on.to_owned(),
             "mix-make" => self.mix(studio),
             "mix-other" => {
@@ -307,6 +423,27 @@ impl BridgePane {
                     self.mix(studio);
                 }
             }
+
+            "foot-length" => self.football.length = on.parse().unwrap_or(0),
+            "foot-zoom" => self.football.zoom = on.to_owned(),
+            "foot-intro" => self.football.intro = !self.football.intro,
+            "foot-back" => self.football.back = !self.football.back,
+            "foot-smear" => self.football.smear = !self.football.smear,
+            "foot-light" => self.football.light = !self.football.light,
+            "foot-look" => self.football.look = !self.football.look,
+            "foot-strobe" => self.football.strobe = !self.football.strobe,
+            "foot-doubles" => self.football.doubles = !self.football.doubles,
+            "foot-make" => self.kick_off(studio),
+            "foot-other" => {
+                if self.work.is_none() {
+                    self.football.seed = self.football.seed.wrapping_add(1);
+                    self.kick_off(studio);
+                }
+            }
+
+            "shape" => self.shape = SHAPES.iter().position(|(name, ..)| *name == on),
+            "reframe-everywhere" => self.reframe_one = !self.reframe_one,
+            "reframe" => self.reframe(studio),
 
             "check-again" => self.look(studio),
             "check-show" => {
@@ -324,6 +461,10 @@ impl BridgePane {
     pub fn set(&mut self, what: &str, value: f64, studio: &mut Studio) -> bool {
         if what == "mix-power" {
             self.power = value;
+            return true;
+        }
+        if what == "foot-power" {
+            self.football.power = value;
             return true;
         }
         let Some(knob) = what.strip_prefix("head-") else {
@@ -355,6 +496,8 @@ impl BridgePane {
             "mix-question" => self.question = text.to_owned(),
             "mix-answer" => self.answer = text.to_owned(),
             "mix-tag" => self.tag = text.to_owned(),
+            "foot-caption" => self.football.caption = text.to_owned(),
+            "foot-tag" => self.football.tag = text.to_owned(),
             _ => return false,
         }
         true
@@ -369,16 +512,15 @@ impl BridgePane {
         }
         self.said.clear();
         self.error.clear();
-        // A mixtape in the place of the last one is made of what was there
-        // before it.
-        let on = match (&job, &self.made) {
-            (Job::Mixtape(_), Some((left, before))) if *left == studio.flow_revision() => {
-                before.clone()
-            }
+        // A whole edit in the place of the last one is made of what was
+        // there before it.
+        let on = match &job {
+            Job::Mixtape(_) | Job::Football(_) => self.ground(studio),
             _ => studio.flow_document(),
         };
         let song = match &job {
-            Job::Mixtape(ask) => ask["song"].as_str().map(str::to_owned),
+            Job::Mixtape(ask) | Job::Football(ask) => ask["song"].as_str().map(str::to_owned),
+            Job::Reframe(..) => None,
             _ => studio.flow_music().into_iter().next().map(|(id, _)| id),
         };
         let watch = !matches!(job, Job::Bump(_));
@@ -391,6 +533,8 @@ impl BridgePane {
                     stage: if song.is_some() { "listening" } else { "heads" },
                     done: 0.0,
                     cancel,
+                    on,
+                    reversed: false,
                 });
             }
             Err(error) => self.error = error,
@@ -405,9 +549,30 @@ impl BridgePane {
     }
 
     pub fn worked(&mut self, went: Result<(), Halt>, studio: &mut Studio) {
-        let Some(work) = self.work.take() else {
+        let Some(mut work) = self.work.take() else {
             return;
         };
+        // The song is heard, so which shots there will be is known: their
+        // ways back are written before they are laid.
+        if let (Ok(()), Job::Football(ask)) = (&went, &work.job)
+            && !work.reversed
+            && ask["no_reverse"] != json!(true)
+        {
+            work.reversed = true;
+            match studio.flow_ways_back(&work.on, ask, Arc::clone(&work.cancel)) {
+                Ok(false) => {}
+                Ok(true) => {
+                    work.stage = "reversing";
+                    work.done = 0.0;
+                    self.work = Some(work);
+                    return;
+                }
+                Err(error) => {
+                    self.error = error;
+                    return;
+                }
+            }
+        }
         match (went, work.job) {
             (Err(Halt::Failed(error)), job) => {
                 self.error = error;
@@ -421,7 +586,10 @@ impl BridgePane {
                 Ok(went) => self.tell_nods(&went, studio),
                 Err(error) => self.error = error,
             },
-            (Ok(()), Job::Mixtape(ask)) => self.lay(&ask, studio),
+            (Ok(()), Job::Mixtape(ask) | Job::Football(ask)) => self.lay(&ask, studio),
+            (Ok(()), Job::Reframe(clips, width, height)) => {
+                self.reframed(&clips, width, height, studio);
+            }
         }
         self.told = Some(studio.flow_revision());
     }
@@ -522,18 +690,17 @@ impl BridgePane {
         let mut ask = json!({
             "do": "mixtape", "song": song, "intensity": self.power, "flash_every": self.flash,
             "shuffle": self.seed, "cutouts": self.cutouts, "dark_look": self.dark,
+            "second_wave": self.wave, "mirror": self.mirror,
             "motion_blur": if self.smear { 55 } else { 0 },
         });
-        for (name, text) in [
-            ("question", &self.question),
-            ("answer", &self.answer),
-            ("tag", &self.tag),
-        ] {
-            let text = text.trim();
-            if !text.is_empty() {
-                ask[name] = json!(text);
-            }
-        }
+        write_words(
+            &mut ask,
+            &[
+                ("question", &self.question),
+                ("answer", &self.answer),
+                ("tag", &self.tag),
+            ],
+        );
         if self.length > 0 {
             ask["length"] = json!(self.length);
         }
@@ -551,12 +718,31 @@ impl BridgePane {
             return;
         };
         studio.flush_commit();
-        let on = match &self.made {
-            Some((left, before)) if *left == studio.flow_revision() => before.clone(),
-            _ => studio.flow_document(),
-        };
+        let on = self.ground(studio);
         let heads = crate::studio::mixtape_heads(&on, self.cutouts, !self.bump.is_empty());
         self.start(Job::Mixtape(self.asked(&song)), heads, studio);
+    }
+
+    /// What a whole edit is made of: the clips as they were before the last
+    /// one while nothing was done since, else as they are.
+    fn ground(&self, studio: &Studio) -> Document<Model> {
+        match &self.made {
+            Some((left, before)) if *left == studio.flow_revision() => before.clone(),
+            _ => studio.flow_document(),
+        }
+    }
+
+    fn kick_off(&mut self, studio: &mut Studio) {
+        let Some(song) = self.music(studio) else {
+            self.error = t("phoneBeats.needSong");
+            return;
+        };
+        studio.flush_commit();
+        self.start(
+            Job::Football(self.football.asked(&song)),
+            Vec::new(),
+            studio,
+        );
     }
 
     /// Lays the edit, in the place of the last one when nothing was done
@@ -583,11 +769,24 @@ impl BridgePane {
         match went {
             Ok(note) => {
                 studio.flow_let_go();
-                let shots = studio.flow_shots();
+                // A football edit counts its own shots: a goal played up to
+                // the drop is none of them.
+                let shots = (ask["do"] == "football")
+                    .then(|| note.split_once(" shots")?.0.parse().ok())
+                    .flatten()
+                    .unwrap_or_else(|| studio.flow_shots());
                 self.said = tf("phoneMixtape.done", &[&shots.to_string()]);
                 if note.contains("no head was found") {
                     self.said.push(' ');
                     self.said.push_str(&t("phoneMixtape.headless"));
+                }
+                if note.contains("no room for a second wave") {
+                    self.said.push(' ');
+                    self.said.push_str(&t("phoneMixtape.noWave"));
+                }
+                if note.contains("nothing is shown before the drop") {
+                    self.said.push(' ');
+                    self.said.push_str(&t("phoneFootball.early"));
                 }
                 self.made = Some((studio.flow_revision(), before));
             }
@@ -598,6 +797,51 @@ impl BridgePane {
                     self.made = Some((studio.flow_revision(), before));
                 }
             }
+        }
+    }
+
+    // ── smart reframe ──
+
+    /// The shape asked for: the one picked, or the project's own.
+    fn shape(&self, studio: &Studio) -> (u32, u32) {
+        self.shape
+            .map_or_else(|| studio.output_size(), |at| (SHAPES[at].1, SHAPES[at].2))
+    }
+
+    /// Finds the people in the clips, then moves the crop after them.
+    fn reframe(&mut self, studio: &mut Studio) {
+        let clips = studio.flow_reframes(!self.reframe_one);
+        if clips.is_empty() {
+            self.error = t("phoneCatalogue.selectToApply");
+            return;
+        }
+        let (width, height) = self.shape(studio);
+        self.start(Job::Reframe(clips.clone(), width, height), clips, studio);
+    }
+
+    fn reframed(&mut self, clips: &[String], width: u32, height: u32, studio: &mut Studio) {
+        let upright: Vec<&String> = clips.iter().filter(|id| !studio.flow_turned(id)).collect();
+        if upright.is_empty() {
+            self.error = t("phoneReframe.turned");
+            return;
+        }
+        let action = json!({
+            "do": "reframe", "clips": upright, "width": width, "height": height,
+        });
+        let before = studio.flow_revision();
+        let went = studio.flow_bridge(std::slice::from_ref(&action), None);
+        match went.map(|went| went.into_iter().find_map(|one| one.error)) {
+            Err(error) | Ok(Some(error)) => self.error = error,
+            Ok(None) if before == studio.flow_revision() => {
+                self.said = t("phoneReframe.already");
+            }
+            Ok(None) if upright.len() < clips.len() => {
+                self.said = tf(
+                    "phoneReframe.some",
+                    &[&upright.len().to_string(), &clips.len().to_string()],
+                );
+            }
+            Ok(None) => self.said = tf("phoneReframe.done", &[&clips.len().to_string()]),
         }
     }
 
@@ -669,6 +913,7 @@ impl BridgePane {
             let words = match work.stage {
                 "watching" => t("phoneBeats.watching"),
                 "heads" => t("phoneHead.looking"),
+                "reversing" => t("phoneFootball.reversing"),
                 _ => t("beats.listening"),
             };
             page.set_work_note(words.into());
@@ -724,6 +969,7 @@ impl BridgePane {
                         high: *high,
                         rest: *rest as f32,
                         unit: (*unit).into(),
+                        step: 1.0,
                     }
                 })
                 .collect();
@@ -737,6 +983,7 @@ impl BridgePane {
                 high: 100.0,
                 rest: own as f32,
                 unit: "%".into(),
+                step: 1.0,
             });
             sync(&models.dials, dials);
         }
@@ -765,8 +1012,9 @@ impl BridgePane {
         page.set_mix_cutouts(self.cutouts);
         page.set_mix_dark(self.dark);
         page.set_mix_smear(self.smear);
-        sync(
-            &models.lengths,
+        page.set_mix_wave(self.wave);
+        page.set_mix_mirror(self.mirror);
+        let lengths = |held: u32| -> Vec<FlowChip> {
             LENGTHS
                 .iter()
                 .map(|seconds| {
@@ -776,10 +1024,11 @@ impl BridgePane {
                     } else {
                         tf("phoneMixtape.seconds", &[&seconds_text])
                     };
-                    chip(&seconds_text, &label, self.length == *seconds)
+                    chip(&seconds_text, &label, held == *seconds)
                 })
-                .collect(),
-        );
+                .collect()
+        };
+        sync(&models.lengths, lengths(self.length));
         sync(
             &models.flashes,
             FLASHES
@@ -798,6 +1047,39 @@ impl BridgePane {
                 .map(|(id, name)| chip(id, name, self.bump == *id)),
         );
         sync(&models.mix_bumps, bumps);
+
+        // ── football ──
+        let football = &self.football;
+        page.set_foot_caption(football.caption.as_str().into());
+        page.set_foot_tag(football.tag.as_str().into());
+        page.set_foot_power(football.power as f32);
+        page.set_foot_intro(football.intro);
+        page.set_foot_back(football.back);
+        page.set_foot_smear(football.smear);
+        page.set_foot_light(football.light);
+        page.set_foot_look(football.look);
+        page.set_foot_strobe(football.strobe);
+        page.set_foot_doubles(football.doubles);
+        sync(&models.foot_lengths, lengths(football.length));
+        sync(
+            &models.foot_zooms,
+            ZOOMS
+                .iter()
+                .map(|(id, key)| chip(id, &t(key), football.zoom == *id))
+                .collect(),
+        );
+
+        // ── smart reframe ──
+        let (width, height) = self.shape(studio);
+        page.set_reframe_everywhere(!self.reframe_one);
+        page.set_reframe_ready(!studio.flow_reframes(!self.reframe_one).is_empty());
+        sync(
+            &models.shapes,
+            SHAPES
+                .iter()
+                .map(|(name, wide, high)| chip(name, name, width * high == height * wide))
+                .collect(),
+        );
 
         // ── the check ──
         page.set_checked(self.found.is_some());
@@ -827,6 +1109,9 @@ impl BridgeModels {
         page.set_mix_lengths(of(&self.lengths));
         page.set_mix_flashes(of(&self.flashes));
         page.set_mix_bumps(of(&self.mix_bumps));
+        page.set_foot_zooms(of(&self.foot_zooms));
+        page.set_foot_lengths(of(&self.foot_lengths));
+        page.set_shapes(of(&self.shapes));
         page.set_findings(of(&self.findings));
     }
 }
@@ -928,6 +1213,35 @@ mod tests {
         };
         assert_eq!(ask.preset, Some(BumpPreset::BassImpact));
         assert_eq!((ask.bass, ask.place), (Some(30.0), Some(place)));
+    }
+
+    #[test]
+    fn a_football_edit_is_asked_for_as_the_engine_takes_it() {
+        let football = Football {
+            tag: " @me ".to_owned(),
+            length: 20,
+            back: false,
+            ..Football::default()
+        };
+        let ask = serde_json::from_value(football.asked("song")).expect("an action");
+        let concat_api::bridge::Action::Football(ask) = ask else {
+            panic!("not a football edit");
+        };
+        assert_eq!((ask.caption, ask.tag.as_deref()), (None, Some("@me")));
+        assert_eq!((ask.length, ask.no_reverse), (Some(20.0), true));
+        for (zoom, _) in ZOOMS {
+            let ask = Football {
+                zoom: zoom.to_owned(),
+                ..Football::default()
+            };
+            let ask = serde_json::from_value::<concat_api::bridge::Action>(ask.asked("song"));
+            assert!(ask.is_ok(), "{zoom}");
+        }
+        for (name, wide, high) in SHAPES {
+            let ask = json!({ "do": "reframe", "clips": ["a"], "width": wide, "height": high });
+            let ask = serde_json::from_value::<concat_api::bridge::Action>(ask);
+            assert!(ask.is_ok(), "{name}");
+        }
     }
 
     #[test]

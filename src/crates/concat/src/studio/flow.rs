@@ -7,9 +7,12 @@
 //! one command, so one undo step. The page itself is `panes::flow`.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_api::hands;
-use concat_api::message::{BeatInfo, BeatPlan, BridgeResult, CurvePoint, Suggestion};
+use concat_api::message::{
+    BeatInfo, BeatPlan, BridgeResult, CurvePoint, Suggestion, TrackFix, TrackSpace, TrackTarget,
+};
 use concat_api::wire;
 use concat_core::Halt;
 use concat_doc::commands::{self, Command, ItemPatch, speed_from_decimal};
@@ -417,7 +420,7 @@ impl Studio {
         &mut self,
         song: &str,
         watch: bool,
-        cancel: Arc<std::sync::atomic::AtomicBool>,
+        cancel: Arc<AtomicBool>,
     ) -> Result<(), String> {
         let listening =
             hands::listen(&self.document, song, watch).map_err(|error| error.to_string())?;
@@ -786,7 +789,7 @@ impl Studio {
         on: &Document<Model>,
         song: Option<(&str, bool)>,
         heads: &[String],
-        cancel: Arc<std::sync::atomic::AtomicBool>,
+        cancel: Arc<AtomicBool>,
     ) -> Result<(), String> {
         let listening = song
             .map(|(song, watch)| hands::listen(on, song, watch))
@@ -837,6 +840,84 @@ impl Studio {
             |studio, _, _, went| studio.handle(Msg::Flow(FlowMsg::Worked(went))),
         );
         Ok(())
+    }
+
+    /// Writes the shots' ways back a football edit of `on` would use, on a
+    /// worker; the page is told as it goes and when it is over. False when
+    /// all are there already.
+    pub(crate) fn flow_ways_back(
+        &mut self,
+        on: &Document<Model>,
+        ask: &Value,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<bool, String> {
+        let project = self
+            .session
+            .as_ref()
+            .map(|session| std::path::PathBuf::from(session.path()))
+            .unwrap_or_default();
+        let mut wanted = hands::ways_back(&self.host.dirs, &project, on, std::slice::from_ref(ask))
+            .map_err(|error| error.to_string())?;
+        wanted.retain(|request| !request.target.is_file());
+        if wanted.is_empty() {
+            return Ok(false);
+        }
+        if self.host.reversers.is_busy() {
+            return Err(t("studio.reverseAlreadyWorkOne"));
+        }
+        let reversers = Arc::clone(&self.host.reversers);
+        let epoch = crate::host::project_epoch();
+        spawn_long_in_project(
+            move || {
+                let count = wanted.len() as f32;
+                let mut last = -1.0_f32;
+                for (index, request) in wanted.iter().enumerate() {
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(Halt::Cancelled);
+                    }
+                    reversers.reverse(request, &mut |fraction| {
+                        if cancel.load(Ordering::Relaxed) {
+                            reversers.cancel();
+                        }
+                        let along = (index as f32 + fraction) / count;
+                        if along - last >= 0.01 {
+                            last = along;
+                            on_ui_in_project(epoch, move |studio, _, _| {
+                                studio.handle(Msg::Flow(FlowMsg::Working("reversing", along)));
+                            });
+                        }
+                    })?;
+                }
+                Ok(())
+            },
+            |studio, _, _, went| studio.handle(Msg::Flow(FlowMsg::Worked(went))),
+        );
+        Ok(true)
+    }
+
+    /// The videos Smart Reframe is for: the ones chosen, or the one under
+    /// the playhead when none is; everywhere, every one but those made
+    /// smaller than the frame, which are laid over another.
+    pub(crate) fn flow_reframes(&self, everywhere: bool) -> Vec<String> {
+        if !everywhere {
+            return self.flow_videos(false);
+        }
+        doc_view::items(self.doc())
+            .into_iter()
+            .filter(|(_, item)| self.kind(item) == Kind::Video && !self.lane_locked(item.lane))
+            .filter(|(_, item)| {
+                item.picture.scale.value > 0.999 || !item.picture.scale.keys.is_empty()
+            })
+            .map(|(id, _)| id.to_string())
+            .collect()
+    }
+
+    /// Turned, now or by keys: people are followed only in an upright
+    /// picture.
+    pub(crate) fn flow_turned(&self, id: &str) -> bool {
+        self.clip(id).is_some_and(|clip| {
+            clip.picture.rotation.value != 0.0 || !clip.picture.rotation.keys.is_empty()
+        })
     }
 
     /// Does the engine's named actions, all that work as one step, or as a
@@ -921,6 +1002,166 @@ impl Studio {
     pub(crate) fn flow_fix(&mut self, fix: &Value) -> bool {
         let made = hands::fix(&self.document, fix);
         self.flow_made(made)
+    }
+
+    // ── motion tracking ──
+
+    /// The playhead, in the timeline's seconds.
+    pub(crate) fn flow_now(&self) -> f64 {
+        f64::from(self.playhead)
+    }
+
+    /// The videos on screen at the playhead, the lowest first: that is what
+    /// was filmed, and the rest lies over it. Nothing goes anywhere in a
+    /// still, so one is offered only where there is no video.
+    pub(crate) fn flow_films(&self) -> Vec<String> {
+        let here = |kind: Kind| -> Vec<String> {
+            self.stage_clips()
+                .into_iter()
+                .filter(|(_, clip)| self.kind(clip) == kind)
+                .map(|(id, _)| id)
+                .collect()
+        };
+        let videos = here(Kind::Video);
+        if videos.is_empty() {
+            here(Kind::Image)
+        } else {
+            videos
+        }
+    }
+
+    pub(crate) fn flow_known(&self, id: &str) -> bool {
+        self.clip(id).is_some()
+    }
+
+    /// Where a clip begins and ends on the timeline.
+    pub(crate) fn flow_span(&self, id: &str) -> Option<(f64, f64)> {
+        let clip = self.clip(id)?;
+        Some((doc_view::start_s(clip), doc_view::end_s(clip)))
+    }
+
+    /// The playhead is on the clip.
+    pub(crate) fn flow_on(&self, id: &str) -> bool {
+        let now = self.flow_now();
+        self.flow_span(id)
+            .is_some_and(|(start, end)| now >= start && now < end)
+    }
+
+    /// What a clip is called on a chip: a title by its words.
+    pub(crate) fn flow_called(&self, id: &str) -> String {
+        let Some(clip) = self.clip(id) else {
+            return String::new();
+        };
+        let words = doc_view::title(clip).and_then(|title| {
+            let line = title.content.lines().find(|line| !line.trim().is_empty())?;
+            Some(line.trim().to_owned())
+        });
+        words
+            .or_else(|| (!clip.name.is_empty()).then(|| clip.name.clone()))
+            .or_else(|| doc_view::media_of(self.doc(), clip).map(|media| media.name.clone()))
+            .unwrap_or_default()
+    }
+
+    /// What can go along with something in a clip: whatever lies over it
+    /// and is on screen with it, but for captions, which are many and have
+    /// a place of their own.
+    pub(crate) fn flow_riders(&self, film: &str) -> Vec<(String, String)> {
+        let Some(under) = self.clip(film) else {
+            return Vec::new();
+        };
+        let lanes = doc_view::lanes(self.doc());
+        lanes
+            .iter()
+            .skip_while(|lane| **lane != under.lane)
+            .skip(1)
+            .filter(|lane| {
+                doc_view::lane(self.doc(), **lane).is_some_and(|lane| lane.captions.is_none())
+            })
+            .flat_map(|lane| doc_view::on_lane(self.doc(), *lane))
+            .filter(|(_, clip)| {
+                self.kind(clip).is_visual()
+                    && doc_view::start_s(clip) < doc_view::end_s(under)
+                    && doc_view::end_s(clip) > doc_view::start_s(under)
+            })
+            .map(|(id, _)| (id.to_string(), self.flow_called(&id.to_string())))
+            .collect()
+    }
+
+    pub(crate) fn flow_chosen(&self, id: &str) -> bool {
+        self.selection.iter().any(|one| one == id)
+    }
+
+    pub(crate) fn flow_choose(&mut self, id: &str) {
+        if self.flow_known(id) {
+            self.selection = vec![id.to_owned()];
+        }
+    }
+
+    /// What moves a clip's picture on the frame, as text to compare: a path
+    /// found is right on the monitor while this is the same.
+    pub(crate) fn flow_placed(&self, id: &str) -> String {
+        let Some(clip) = self.clip(id) else {
+            return String::new();
+        };
+        let mut picture = clip.picture.clone();
+        picture.opacity = concat_doc::model::Animated::fixed(1.0);
+        picture.cutout = None;
+        picture.background = None;
+        picture.blend = concat_doc::model::Blend::Normal;
+        format!(
+            "{:?} {:?} {:?} {:?} {picture:?} {:?}",
+            clip.start,
+            clip.len,
+            clip.offset,
+            clip.content,
+            self.output_size()
+        )
+    }
+
+    /// Follows a spot or a head of a clip on a worker; the page is told as
+    /// it goes and when it is over.
+    pub(crate) fn flow_follow(
+        &mut self,
+        clip: &str,
+        target: &TrackTarget,
+        at: f64,
+        fixes: &[TrackFix],
+        cancel: Arc<AtomicBool>,
+    ) -> Result<(), String> {
+        let project = self
+            .session
+            .as_ref()
+            .map(|session| std::path::PathBuf::from(session.path()))
+            .unwrap_or_default();
+        let following = hands::Following::of(
+            &self.document,
+            &project,
+            clip,
+            target,
+            Some(at),
+            fixes,
+            TrackSpace::Frame,
+        )
+        .map_err(|error| error.to_string())?;
+        let dirs = self.host.dirs.clone();
+        let epoch = crate::host::project_epoch();
+        spawn_long_in_project(
+            move || {
+                let mut last = -1.0_f32;
+                following
+                    .run(&dirs, &cancel, &mut |done| {
+                        if done - last >= 0.01 {
+                            last = done;
+                            on_ui_in_project(epoch, move |studio, _, _| {
+                                studio.handle(Msg::Flow(FlowMsg::Following(done)));
+                            });
+                        }
+                    })
+                    .map_err(|error| error.to_string())
+            },
+            |studio, _, _, went| studio.handle(Msg::Flow(FlowMsg::Followed(went))),
+        );
+        Ok(())
     }
 
     /// Goes to a moment, and chooses the clip it is about when it is one.

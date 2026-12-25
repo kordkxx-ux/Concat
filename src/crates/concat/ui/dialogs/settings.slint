@@ -686,6 +686,8 @@ export component SettingsDialog inherits Sheet {
     /// say "the other one"; a page with two named options can say which one is
     /// on, which is the whole reason it moved in here.
     callback theme-changed(dark: bool);
+    /// "Less transparency": plain colours in place of glass.
+    callback solid-changed(on: bool);
     /// The accent, as an index into `Theme.accent-names`.
     callback accent-changed(index: int);
     /// A colour picked by hand in place of any on the list.
@@ -1180,6 +1182,16 @@ export component SettingsDialog inherits Sheet {
                     }
                 }
 
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.lessTransparency");
+                    hint: I18n.t("settings.lessTransparencyHint");
+                    switchable: true;
+                    on: Theme.solid;
+                    open: false;
+                    switched(on) => { root.solid-changed(on); }
+                }
+
                 // The accent: the colour every selection, activated tool and
                 // focus ring is drawn in. Read off the Theme global for the
                 // same reason the theme is, and each one is shown in the
@@ -1227,9 +1239,10 @@ export component SettingsDialog inherits Sheet {
                                 close-policy: close-on-click-outside;
 
                                 Rectangle {
-                                    background: Theme.raised;
+                                    background: Theme.sheet;
+                                    backdrop-blur: Theme.blur;
                                     border-width: 1px;
-                                    border-color: Theme.line-strong;
+                                    border-color: Theme.rim;
                                     border-radius: Theme.r;
 
                                     ColorPicker {
@@ -1303,9 +1316,10 @@ export component SettingsDialog inherits Sheet {
                                 close-policy: close-on-click-outside;
 
                                 Rectangle {
-                                    background: Theme.raised;
+                                    background: Theme.sheet;
+                                    backdrop-blur: Theme.blur;
                                     border-width: 1px;
-                                    border-color: Theme.line-strong;
+                                    border-color: Theme.rim;
                                     border-radius: Theme.r;
 
                                     ColorPicker {

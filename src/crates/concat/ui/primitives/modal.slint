@@ -68,10 +68,10 @@ export component Modal inherits Rectangle {
             root.raised();
         }
     }
-    // Dark rather than blurred: Slint has no backdrop filter, and a scrim that
-    // only dims is honest about that where a fake blur would not be.
     background: root.floating ? Colors.transparent
         : root.fill ? Theme.panel : Theme.overlay;
+    // What the dialog stands over is put out of focus as well as dimmed.
+    backdrop-blur: root.floating || root.fill ? 0px : Theme.blur / 3;
 
     // Declared first, so the surface and everything in it sits above and takes
     // its own presses. A click that lands here landed outside the dialog.
@@ -115,9 +115,10 @@ export component Modal inherits Rectangle {
         height: root.fill ? root.room-h : Math.min(
             root.surface-height > 0px ? root.surface-height : body.preferred-height,
             root.room-h - 24px);
-        background: Theme.panel;
+        background: root.fill ? Theme.panel : Theme.sheet;
+        backdrop-blur: root.fill ? 0px : Theme.blur;
         border-width: root.fill ? 0px : 1px;
-        border-color: Theme.line-strong;
+        border-color: Theme.rim;
         border-radius: root.fill ? 0px : Theme.r-xl;
         // Lifted off the editor it floats over, as the voiceover card is.
         drop-shadow-blur: root.floating ? 24px : 0px;
@@ -294,7 +295,8 @@ export component Sheet inherits Rectangle {
         y: root.height * root.lowered;
         width: root.width;
         height: root.height;
-        background: Theme.panel;
+        background: Theme.sheet;
+        backdrop-blur: Theme.blur;
 
         TouchArea { }
 
@@ -415,22 +417,23 @@ export component Button inherits Rectangle {
         : root.square ? (root.large ? 34px : 28px)
         : text.preferred-width + root.mark + root.gap + (root.large ? 32px : 24px);
     max-width: root.square ? (root.large ? 34px : 28px) : 100000px;
-    border-radius: Theme.r;
+    // A capsule, and a disc for a mark on its own.
+    border-radius: self.height / 2;
     opacity: root.enabled ? 1.0 : 0.45;
-    border-width: root.ghost ? 0px : 1px;
-    border-color: root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
+    border-width: root.ghost || (root.primary && Theme.solid) ? 0px : 1px;
+    border-color: root.primary ? #ffffff40
         : (root.danger && root.lit) ? root.danger-edge
         : root.lit ? Theme.line-strong
         : Theme.line;
-    background: root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
+    background: root.primary ? (root.lit ? Theme.accent-fill-hover : Theme.accent-fill)
         : root.ghost ? (root.lit ? Theme.field : Colors.transparent)
         : (root.danger && root.lit) ? root.danger-wash
         : root.lit ? Theme.field-hover
         : Theme.field;
 
-    animate background, border-color { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+    animate border-color { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
 
-    property <brush> ink: root.primary ? Theme.on-accent
+    property <brush> ink: root.primary ? Theme.on-fill
         : root.ghost ? (root.lit ? Theme.fg : Theme.fg-muted)
         : Theme.fg;
 
@@ -629,7 +632,7 @@ export component Progress inherits Rectangle {
         animate width { duration: 280ms; easing: ease-out; }
         height: parent.height;
         border-radius: self.height / 2;
-        background: root.done ? Theme.green : Theme.accent;
+        background: root.done ? Theme.green : Theme.accent-fill;
         clip: true;
 
         if root.live && !root.done: Rectangle {
@@ -854,7 +857,8 @@ export component DialogRow inherits HorizontalLayout {
     spacing: 10px;
 
     if root.label != "": Text {
-        width: 78px;
+        // "Frame rate" is short, "Частота кадров" and "Bildfrequenz" are not.
+        width: 108px;
         text: root.label;
         color: Theme.fg-muted;
         font-size: Theme.fs;

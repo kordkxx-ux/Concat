@@ -79,12 +79,12 @@ export global Dark {
     // separating a pane from the ground; without one the value step has to do
     // all of it, and a darker ladder leaves the panes reading as holes in the
     // window rather than as surfaces on it.
-    out property <color> panel: #161b36;
-    out property <color> raised: #20274b;
-    out property <color> well: #0d1128;
-    out property <color> field: #262e58;
-    out property <color> field-hover: #303a6b;
-    out property <color> field-active: #3b467d;
+    out property <color> panel: #12162c;
+    out property <color> raised: #1d2342;
+    out property <color> well: #0a0d1e;
+    out property <color> field: #252c50;
+    out property <color> field-hover: #303862;
+    out property <color> field-active: #3c4575;
 
     // the launch screen's own ladder — a deeper cut of the one above
     //
@@ -100,7 +100,7 @@ export global Dark {
     // reads: `launch-well` is sunken under the card, `launch-raised` is the
     // lift a hover gives, `launch-field` is a chip that is the answer. Only
     // the whole ladder has moved down.
-    out property <color> launch-page: #070a18;
+    out property <color> launch-page: #05060f;
     out property <color> launch-panel: #10142b;
     out property <color> launch-well: #0a0e20;
     out property <color> launch-raised: #181e3d;
@@ -108,18 +108,38 @@ export global Dark {
     out property <color> launch-field-active: #2e386a;
 
     // hairlines — white-alpha, so they hold on panel, well, and ground alike.
-    out property <color> line: #ffffff1a;         // rgb(255 255 255 / 0.1)
-    out property <color> line-strong: #ffffff33;  // rgb(255 255 255 / 0.2)
+    out property <color> line: #ffffff1f;         // rgb(255 255 255 / 0.12)
+    out property <color> line-strong: #ffffff3d;  // rgb(255 255 255 / 0.24)
 
     // text
-    out property <color> fg: #eef1ff;
-    out property <color> fg-muted: #aab2d6;
-    out property <color> fg-dim: #7781ab;
+    out property <color> fg: #f4f5ff;
+    out property <color> fg-muted: #c3c9e8;
+    out property <color> fg-dim: #949dc8;
     // One step past `fg`, away from the ground: pure white here, pure black
     // on the light palette. For the one button whose fill *is* the ink —
     // the launch screen's Create — where hover has to mean more contrast
     // and there is no surface left above `fg` to go to.
     out property <color> fg-hot: #ffffff;
+
+    // the glass
+    //
+    // The same ladder with the page's lights showing through: a pane is a
+    // tint over them, and everything on a pane is white let through, so it
+    // holds over any light. `sheet` lies on other things - a list, a
+    // dialog, a bubble - and is nearly closed, with what is under it
+    // blurred. The opaque ladder above is what "Less transparency" wears,
+    // and what a mark cut out of a surface is painted with.
+    out property <color> glass: #14183294;
+    out property <color> sheet: #12162edb;
+    out property <color> glass-raised: #ffffff12;
+    out property <color> glass-well: #02030a5c;
+    out property <color> glass-field: #ffffff17;
+    out property <color> glass-field-hover: #ffffff26;
+    out property <color> glass-field-active: #ffffff38;
+    out property <color> glass-launch-panel: #1a1f4285;
+    out property <color> glass-launch-raised: #ffffff1f;
+    out property <color> sheen: #ffffff14;
+    out property <brush> rim: @linear-gradient(135deg, #ffffff70 0%, #ffffff24 30%, #ffffff14 65%, #ffffff3d 100%);
 
     // accents
     //
@@ -136,12 +156,18 @@ export global Dark {
     // The same order as `light.slint` and as `accent-names` in theme.slint,
     // which is where each one's name lives.
     out property <[Accent]> accents: [
-        { accent: #b49bff, hover: #c6b0ff, soft: #b49bff33, on: #1d0f3d },   // violet
-        { accent: #cbf53f, hover: #d9ff63, soft: #cbf53f33, on: #15220a },   // lime
-        { accent: #5fb8ff, hover: #82c9ff, soft: #5fb8ff33, on: #061c33 },   // sky
-        { accent: #ff6fa3, hover: #ff8fb8, soft: #ff6fa333, on: #38091c },   // rose
-        { accent: #ffb340, hover: #ffc46a, soft: #ffb34033, on: #2d1a00 },   // amber
-        { accent: #3fdcc4, hover: #6ae7d4, soft: #3fdcc433, on: #05261f },   // mint
+        { accent: #b49bff, hover: #c6b0ff, soft: #b49bff33, on: #1d0f3d,
+            first: #7d4dff, second: #c247e8, third: #2d7dff },   // violet
+        { accent: #cbf53f, hover: #d9ff63, soft: #cbf53f33, on: #15220a,
+            first: #3fae2a, second: #12b39a, third: #2d7dff },   // lime
+        { accent: #5fb8ff, hover: #82c9ff, soft: #5fb8ff33, on: #061c33,
+            first: #1e7bff, second: #23b6e8, third: #4b5bff },   // sky
+        { accent: #ff6fa3, hover: #ff8fb8, soft: #ff6fa333, on: #38091c,
+            first: #f0447f, second: #ff7a59, third: #9b3dff },   // rose
+        { accent: #ffb340, hover: #ffc46a, soft: #ffb34033, on: #2d1a00,
+            first: #ff6a2b, second: #ff3d6e, third: #b03bff },   // amber
+        { accent: #3fdcc4, hover: #6ae7d4, soft: #3fdcc433, on: #05261f,
+            first: #0fa48f, second: #2d8cff, third: #3f5bff },   // mint
     ];
     out property <color> green: #5ce8b0;
     out property <color> on-green: #06210f;
@@ -234,14 +260,14 @@ export global Dark {
     // still reads as a well cut into the pane, and a clip's own dark ground
     // now sits *on* something rather than floating in a hole. Both stay well
     // under `panel`, or the empty stretches would read as content.
-    out property <color> lane: #10152d;
-    out property <color> lane-alt: #141a35;
+    out property <color> lane: #0b0e20;
+    out property <color> lane-alt: #0f1328;
     // The ruler is its own surface, not the first row of the stack: a step
     // under the darker lane, so the strip carrying the timestamps reads as
     // the floor of the pane and the banding starts below it. It followed
     // `raised` before, which put it above the panel and made it the brightest
     // thing in the pane — the opposite of what a ruler should be.
-    out property <color> ruler: #0c1024;
+    out property <color> ruler: #090b1a;
     /// The vertical rules. 6% white was set against a lane that was still a
     /// dark grey, and all but vanished when the lanes went black — a grid that
     /// costs elements and reads as nothing. 14% clears both of the tones the
@@ -329,6 +355,6 @@ export global Dark {
 
     // window ground the panes float on — a shade under the darkest panel so
     // the gutters read as gaps and not as seams
-    out property <color> page: #090c1d;
+    out property <color> page: #05060f;
     out property <color> page-fg-muted: #aab2d6;
 }

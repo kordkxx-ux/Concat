@@ -2180,6 +2180,32 @@ fn tried<'a>(
     Ok((run, out))
 }
 
+/// The files the actions would use if they were there: the videos' ways
+/// back, each once.
+pub(crate) fn ways_back(
+    dirs: &AppDirs,
+    project: PathBuf,
+    document: &Document<Model>,
+    actions: &[Value],
+) -> Result<Vec<concat_host::ReverseRequest>, ApiError> {
+    let (run, _) = tried(dirs, project.clone(), document, actions)?;
+    let mut wanted: Vec<concat_host::ReverseRequest> = Vec::new();
+    for way in run.wants {
+        let target = target_of(&project, &way)
+            .ok_or_else(|| ApiError::failed(format!("could not read {}", way.media)))?;
+        if wanted.iter().all(|other| other.target != target) {
+            wanted.push(concat_host::ReverseRequest {
+                media_path: way.media,
+                audio_only: false,
+                start: way.start,
+                duration: way.covered,
+                target,
+            });
+        }
+    }
+    Ok(wanted)
+}
+
 impl Api {
     /// [`crate::Request::BridgeRun`].
     pub(crate) fn bridge(
@@ -2214,27 +2240,13 @@ impl Api {
             return Err(ApiError::failed("a reverse is already running"));
         }
         let dirs = self.dirs.clone();
-        let (project, ways) = {
+        let (project, wanted) = {
             let session = self.session(path)?;
             let document = Document::clone(&session.document());
             let project = PathBuf::from(session.path());
-            let (run, _) = tried(&dirs, project.clone(), &document, actions)?;
-            (project, run.wants)
+            let wanted = ways_back(&dirs, project.clone(), &document, actions)?;
+            (project, wanted)
         };
-        let mut wanted: Vec<concat_host::ReverseRequest> = Vec::new();
-        for way in ways {
-            let target = target_of(&project, &way)
-                .ok_or_else(|| ApiError::failed(format!("could not read {}", way.media)))?;
-            if wanted.iter().all(|other| other.target != target) {
-                wanted.push(concat_host::ReverseRequest {
-                    media_path: way.media,
-                    audio_only: false,
-                    start: way.start,
-                    duration: way.covered,
-                    target,
-                });
-            }
-        }
         let path = project.to_string_lossy().into_owned();
         let started = Started {
             job: self.jobs.mint(),

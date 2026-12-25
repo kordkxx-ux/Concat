@@ -187,11 +187,9 @@ export component Rail inherits Rectangle {
     track := Rectangle {
         y: (parent.height - self.height) / 2;
         width: parent.width;
-        height: 4px;
-        border-radius: 2px;
-        border-width: 1px;
-        border-color: Theme.line;
-        background: Theme.well;
+        height: 5px;
+        border-radius: 2.5px;
+        background: Theme.field-active;
 
         // Runs to the dragger's middle rather than to its near edge, so the
         // fill and the chip meet instead of leaving a gap that grows with
@@ -202,22 +200,22 @@ export component Rail inherits Rectangle {
             width: root.inset + root.usable * root.percent;
             height: parent.height;
             border-radius: parent.border-radius;
-            background: Theme.accent;
+            background: Theme.accent-fill;
         }
     }
 
     grip := Rectangle {
         x: root.inset + root.usable * root.percent - self.width / 2;
         y: (parent.height - self.height) / 2;
-        width: 11px;
-        // Grows under the pointer: the chip is small enough that the target
+        // A drop of the same glass, solid and white: 20 by 14, so the end of
+        // the fill is under its middle and not beside it.
+        width: 20px;
+        // Grows under the pointer: the pill is small enough that the target
         // wants confirming, and the growth is the confirmation.
-        height: touch.pressed ? 22px : (root.live ? 20px : 18px);
-        border-radius: Theme.r-xs;
-        border-width: 1px;
-        border-color: Theme.grip-edge;
-        background: touch.pressed ? Theme.grip-active : Theme.grip;
-        drop-shadow-blur: 3px;
+        height: touch.pressed ? 18px : (root.live ? 16px : 14px);
+        border-radius: self.height / 2;
+        background: touch.pressed ? #ffffff : #f1f3ff;
+        drop-shadow-blur: 5px;
         drop-shadow-offset-y: 1px;
         drop-shadow-color: Theme.grip-edge;
 
@@ -367,9 +365,10 @@ export component HelpButton inherits Rectangle {
         Tooltip {
             Rectangle {
                 width: 260px;
-                background: Theme.raised;
+                background: Theme.sheet;
+                backdrop-blur: Theme.blur;
                 border-width: 1px;
-                border-color: Theme.line-strong;
+                border-color: Theme.rim;
                 border-radius: Theme.r;
 
                 HorizontalLayout {
@@ -1092,9 +1091,10 @@ export component ColourField inherits HorizontalLayout {
                 close-policy: close-on-click-outside;
 
                 Rectangle {
-                    background: Theme.raised;
+                    background: Theme.sheet;
+                    backdrop-blur: Theme.blur;
                     border-width: 1px;
-                    border-color: Theme.line-strong;
+                    border-color: Theme.rim;
                     border-radius: Theme.r;
 
                     ColorPicker {

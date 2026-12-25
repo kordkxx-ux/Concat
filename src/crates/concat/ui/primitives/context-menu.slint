@@ -251,9 +251,10 @@ export component ContextMenu inherits Rectangle {
         }
 
         Rectangle {
-            background: Theme.raised;
+            background: Theme.sheet;
+            backdrop-blur: Theme.blur;
             border-width: 1px;
-            border-color: Theme.line-strong;
+            border-color: Theme.rim;
             border-radius: Theme.r-lg;
             clip: true;
 
