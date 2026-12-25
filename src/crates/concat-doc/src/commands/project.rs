@@ -332,20 +332,7 @@ impl Ed<'_> {
         if self.d.items.index().nesting(sequence).next().is_some() {
             return refuse("That timeline is placed inside another; take it out of there first.");
         }
-        for lane in lanes(self.d, sequence) {
-            let on: Vec<ItemId> = self
-                .d
-                .items
-                .index()
-                .on_lane(lane)
-                .map(|(id, _, _)| id)
-                .collect();
-            for id in on {
-                self.d.items.remove(id)?;
-            }
-            self.d.lanes.remove(lane)?;
-        }
-        self.d.sequences.remove(sequence)?;
+        self.drop_sequence(sequence)?;
         let tabs = &mut self.d.view.tabs;
         let place = tabs.iter().position(|t| *t == sequence);
         tabs.retain(|t| *t != sequence);
@@ -370,7 +357,10 @@ impl Ed<'_> {
             return Ok(());
         }
         self.d.view.showing = Some(sequence);
-        if !self.d.view.tabs.contains(&sequence) {
+        // A group's timeline opened is no tab of its own: it is part of the
+        // one the group is on.
+        let group = self.d.items.index().nesting(sequence).next().is_some();
+        if !group && !self.d.view.tabs.contains(&sequence) {
             self.d.view.tabs.push(sequence);
         }
         Ok(())

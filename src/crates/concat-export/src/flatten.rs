@@ -13,13 +13,18 @@
 //!
 //! Titles and shapes are not flattened here: they are drawn to pictures
 //! by the host and join the list as stills (`concat-host`'s titles).
-//! Nested sequences are not drawn yet.
+//!
+//! A group is a clip of its own kind, and what is seen of the sequence in
+//! it is listed after everything on the sequence itself, marked with the
+//! sequence it is on ([`ExportClip::within`]). What is heard of it is listed
+//! as clips of sound on the sequence flattened, at the times and the levels
+//! the group gives them, so nothing that mixes sound knows of groups.
 
 use std::path::Path;
 
 use concat_core::animate::{Ease as AnimEase, Key as AnimKey, MaskTracks, RidingMask, Track};
 use concat_core::mask::{MaskMode as EngineMode, MaskShape as EngineShape, ShapeMask, StackedMask};
-use concat_core::motion::{Cycle, Looping, Motion as EngineMotion, Move as EngineMove, Moving};
+use concat_core::motion::Motion as EngineMotion;
 use concat_doc::model::{
     Animated, Background, Blend, Content, Ease, Effect, Entry, Item, ItemId, LaneId, Mask,
     MaskMode, MaskShape, MaskSource, Media, MediaKind, Model, Motion, SequenceId, Take, TimeMap,
@@ -36,8 +41,8 @@ use crate::{ClipKind, ExportBackdrop, ExportClip, ExportKey, TransitionSpec};
 const PIECES: u32 = 8;
 
 /// Every item of `sequence` the renderer draws, in lane order from the
-/// bottom, as [`ExportClip`]s. Titles, shapes and nested sequences are
-/// left out; an item whose file or lane has gone is skipped.
+/// bottom, as [`ExportClip`]s, and after them what is in its groups. Titles
+/// and shapes are left out; an item whose file or lane has gone is skipped.
 ///
 /// With the project folder, a clip with a cutout is told where its file's
 /// masks are, a stabilized one where its file's movement is, and one whose
@@ -48,17 +53,78 @@ pub fn clips(model: &Model, sequence: SequenceId, project_dir: Option<&Path>) ->
 }
 
 /// [`clips`] of some of the sequence's items alone, `only`, as if nothing
-/// else were on it: what a render of a selection draws.
+/// else were on it: what a render of a selection draws. Nothing on the
+/// sequence moves them then, neither a parent nor a camera.
 pub fn clips_of(
     model: &Model,
     sequence: SequenceId,
     only: Option<&[ItemId]>,
     project_dir: Option<&Path>,
 ) -> Vec<ExportClip> {
+    let mut out = Vec::new();
+    items_of(model, sequence, only, project_dir, &mut out);
+    let mut inside = Vec::new();
+    for item in on(model, sequence, only) {
+        if item.nests().is_some() {
+            sound_in(model, item, project_dir, DEEPEST, &mut out);
+            inside.extend(item.nests());
+        }
+    }
+    // What is seen of every group's sequence, once however many show it.
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(next) = inside.pop() {
+        if !seen.insert(next) {
+            continue;
+        }
+        inside.extend(on(model, next, None).filter_map(|item| item.nests()));
+        let from = out.len();
+        items_of(model, next, None, project_dir, &mut out);
+        let mut at = from;
+        while at < out.len() {
+            let clip = &mut out[at];
+            if matches!(clip.kind, ClipKind::Audio | ClipKind::SoundLayer) {
+                out.remove(at);
+                continue;
+            }
+            clip.within = Some(next);
+            clip.muted = true;
+            at += 1;
+        }
+    }
+    out
+}
+
+/// How deep groups in groups are heard: a stop for a file that nests a
+/// sequence in itself, which the document's rules refuse.
+const DEEPEST: usize = 16;
+
+/// The items on `sequence`, or those of them in `only`, lane by lane.
+fn on<'a>(
+    model: &'a Model,
+    sequence: SequenceId,
+    only: Option<&'a [ItemId]>,
+) -> impl Iterator<Item = &'a Item> {
+    model
+        .lanes
+        .index()
+        .of(sequence)
+        .flat_map(|(lane, _)| model.items.index().on_lane(lane))
+        .filter(move |(id, _, _)| only.is_none_or(|only| only.contains(id)))
+        .filter_map(|(id, _, _)| model.items.get(id).map(|item| &**item))
+}
+
+/// The items of one sequence, without what is in its groups.
+fn items_of(
+    model: &Model,
+    sequence: SequenceId,
+    only: Option<&[ItemId]>,
+    project_dir: Option<&Path>,
+    out: &mut Vec<ExportClip>,
+) {
     let wanted = |id: ItemId| only.is_none_or(|only| only.contains(&id));
     let lanes: Vec<LaneId> = model.lanes.index().of(sequence).map(|(id, _)| id).collect();
     let Some(seq) = model.sequences.get(sequence) else {
-        return Vec::new();
+        return;
     };
     // The lowest lane with a picture on it: where the backgrounds draw.
     let ground = lanes.iter().position(|lane| {
@@ -70,7 +136,6 @@ pub fn clips_of(
                     .is_some_and(|item| is_picture(model, item))
         })
     });
-    let mut out = Vec::new();
     for (index, lane_id) in lanes.iter().enumerate() {
         let Some(lane) = model.lanes.get(*lane_id) else {
             continue;
@@ -91,26 +156,176 @@ pub fn clips_of(
             if let Some(mut clip) = clip_of(model, item, index, project_dir) {
                 clip.hidden |= !lane.visible;
                 clip.muted |= lane.muted;
-                clip.backdrop = backdrop.filter(|_| clip.kind.is_visual());
+                // A group's sequence has a background of its own.
+                clip.backdrop =
+                    backdrop.filter(|_| clip.kind.is_visual() && clip.kind != ClipKind::Group);
+                if only.is_none() && clip.kind.is_visual() {
+                    clip.rig = rig(model, id);
+                }
                 out.push(clip);
             }
         }
     }
-    out
 }
 
-/// Whether an item puts a picture of a file on the screen.
+/// What moves an item from outside it - its parents and the cameras over it
+/// - as the renderer is given it.
+pub fn rig(model: &Model, id: ItemId) -> Option<std::sync::Arc<concat_core::rig::Rig>> {
+    concat_doc::model::rig::rig(model, id, true).map(std::sync::Arc::new)
+}
+
+/// Whether an item puts a picture of a file on the screen, or a group's.
 fn is_picture(model: &Model, item: &Item) -> bool {
-    match &item.content {
-        Content::Media(cut) => {
-            cut.take == Take::Whole
-                && model
-                    .media
-                    .get(cut.media)
-                    .is_some_and(|media| media.kind.has_picture() == Some(true))
-        }
-        _ => false,
+    matches!(item.content, Content::Media(_) | Content::Nest(_))
+        && concat_doc::model::rig::is_seen(model, item)
+}
+
+/// What is heard of a group, as clips of sound on the sequence the group is
+/// on: each thing in it that sounds, cut to what the group shows, at the
+/// group's pace and level, through its filters and its fades.
+fn sound_in(
+    model: &Model,
+    group: &Item,
+    project_dir: Option<&Path>,
+    deep: usize,
+    out: &mut Vec<ExportClip>,
+) {
+    let Content::Nest(nest) = &group.content else {
+        return;
+    };
+    let lane = model.lanes.get(group.lane);
+    if deep == 0 || group.sound.muted || lane.is_none_or(|lane| lane.muted) {
+        return;
     }
+    let (Some(from), Some(to)) = (
+        nest.time.source_of(group.offset),
+        nest.time.source_of(group.offset + group.len),
+    ) else {
+        return;
+    };
+    let timing = timing_of(&nest.time, group);
+    let track = lane
+        .into_iter()
+        .flat_map(|lane| model.lanes.index().of(lane.sequence))
+        .position(|(lane, _)| lane == group.lane)
+        .unwrap_or(0);
+    let mut heard = Vec::new();
+    for item in on(model, nest.sequence, None) {
+        let mut piece = item.clone();
+        if !concat_doc::commands::cut_to(&mut piece, from, to) {
+            continue;
+        }
+        if model.lanes.get(item.lane).is_none_or(|lane| lane.muted) {
+            continue;
+        }
+        if piece.nests().is_some() {
+            sound_in(model, &piece, project_dir, deep - 1, &mut heard);
+            continue;
+        }
+        let Some(clip) = clip_of(model, &piece, track, project_dir) else {
+            continue;
+        };
+        let sounds = matches!(clip.kind, ClipKind::Video | ClipKind::Audio)
+            && !clip.muted
+            && clip.has_audio != Some(false);
+        if sounds {
+            heard.push(ExportClip {
+                kind: ClipKind::Audio,
+                path: clip.path,
+                audio_stream: clip.audio_stream,
+                source_start: clip.source_start,
+                volume: clip.volume,
+                fade_in: clip.fade_in,
+                fade_out: clip.fade_out,
+                filter_chain: clip.filter_chain,
+                speed: clip.speed,
+                preserve_pitch: clip.preserve_pitch,
+                speed_curve: clip.speed_curve,
+                animation: clip
+                    .animation
+                    .into_iter()
+                    .filter(|key| key.property == "volume")
+                    .collect(),
+                media_duration: clip.media_duration,
+                has_audio: clip.has_audio,
+                voice: clip.voice,
+                ..ExportClip::blank(ClipKind::Audio, clip.start, clip.duration, track)
+            });
+        }
+    }
+    let chain = audio_filter_chain(&links(group, &group.filters));
+    let pace = timing.speed.max(f64::EPSILON);
+    let (start, length) = (secs(group.start), len(group.len));
+    for mut clip in heard {
+        clip.track = track;
+        clip.start = start + (clip.start - secs(from)) / pace;
+        clip.duration /= pace;
+        clip.fade_in /= pace;
+        clip.fade_out /= pace;
+        clip.speed *= pace;
+        for (_, speed) in &mut clip.speed_curve {
+            *speed *= pace;
+        }
+        clip.preserve_pitch &= group.sound.keep_pitch;
+        clip.filter_chain = [clip.filter_chain.as_str(), chain.as_str()]
+            .into_iter()
+            .filter(|chain| !chain.is_empty())
+            .collect::<Vec<_>>()
+            .join(",");
+        level(&mut clip, group, start, length);
+        out.push(clip);
+    }
+}
+
+/// How far apart the points are a group's changing level is told to its
+/// clips at, in seconds.
+const LEVEL_STEP: f64 = 0.05;
+
+/// The group's level over a clip of its sound, by the clip's own keys: the
+/// group's number, or where that is keyed or fades, the two multiplied at
+/// points close enough that no step is heard.
+fn level(clip: &mut ExportClip, group: &Item, start: f64, length: f64) {
+    let (fade_in, fade_out) = (dur(group.sound.fade_in), dur(group.sound.fade_out));
+    let volume = &group.sound.volume;
+    let fades = (fade_in > 0.0 && clip.start < start + fade_in)
+        || (fade_out > 0.0 && clip.start + clip.duration > start + length - fade_out);
+    if !volume.is_keyed() && !fades {
+        clip.volume *= volume.value;
+        return;
+    }
+    let ramp = |into: f64| {
+        let up = if fade_in > 0.0 { into / fade_in } else { 1.0 };
+        let down = if fade_out > 0.0 {
+            (length - into) / fade_out
+        } else {
+            1.0
+        };
+        up.min(down).clamp(0.0, 1.0)
+    };
+    let own = Track::new(
+        clip.animation
+            .iter()
+            .map(|key| AnimKey {
+                at: key.at,
+                value: key.value,
+                ease: AnimEase::new(key.ease[0], key.ease[1], key.ease[2], key.ease[3]),
+            })
+            .collect(),
+    );
+    let steps = ((clip.duration / LEVEL_STEP).ceil() as usize).clamp(1, 2000);
+    clip.animation = (0..=steps)
+        .map(|step| {
+            let at = step as f64 / steps as f64;
+            let into = clip.start + at * clip.duration - start;
+            let over = value_at(group, volume, (into / length.max(1e-9)).clamp(0.0, 1.0));
+            ExportKey {
+                property: "volume".to_owned(),
+                at,
+                value: own.value_at(at, 1.0) * over * ramp(into),
+                ease: [0.0, 0.0, 1.0, 1.0],
+            }
+        })
+        .collect();
 }
 
 /// Seconds, from a place.
@@ -138,8 +353,35 @@ fn clip_of(
     let (start, duration) = (secs(item.start), len(item.len));
     let blank = |kind| ExportClip::blank(kind, start, duration, index);
     match &item.content {
-        // Drawn to pictures by the host; not drawn yet.
-        Content::Title(_) | Content::Shape(_) | Content::Nest(_) | Content::Unknown { .. } => None,
+        // Drawn to pictures by the host; and what draws nothing itself,
+        // only moves what is beneath it (see `rig`).
+        Content::Title(_) | Content::Shape(_) | Content::Camera | Content::Unknown { .. } => None,
+        // Its sound is listed by `sound_in`.
+        Content::Nest(nest) => {
+            let sequence = model.sequences.get(nest.sequence)?;
+            let timing = timing_of(&nest.time, item);
+            let length = on(model, nest.sequence, None)
+                .map(|item| item.start + item.len)
+                .max()
+                .map_or(0.0, secs);
+            Some(ExportClip {
+                source_start: timing.source_start,
+                muted: true,
+                volume: 0.0,
+                speed: timing.speed,
+                speed_curve: timing.curve,
+                media_width: Some(sequence.frame.width.get()),
+                media_height: Some(sequence.frame.height.get()),
+                media_duration: Some(length),
+                has_audio: Some(false),
+                masks: masks(item),
+                group: Some(crate::ExportGroup {
+                    key: nest.sequence,
+                    length,
+                }),
+                ..pictured(item, blank(ClipKind::Group))
+            })
+        }
         // A treatment of the pictures beneath: its chain over the stack
         // under its lane for its span, its opacity the strength, its fades
         // the ramps.
@@ -209,31 +451,6 @@ fn clip_of(
                 speed: timing.speed,
                 preserve_pitch: item.sound.keep_pitch,
                 speed_curve: timing.curve,
-                animation: keys(item),
-                motion: motion(&item.picture.motion),
-                flip_h: item.picture.flip_h,
-                flip_v: item.picture.flip_v,
-                blend: blend_name(&item.picture.blend).to_owned(),
-                crop: item
-                    .picture
-                    .crop
-                    .filter(|c| c.left != 0.0 || c.top != 0.0 || c.right != 0.0 || c.bottom != 0.0)
-                    .map(|c| [c.left, c.top, c.right, c.bottom]),
-                effects: links(item, &item.effects),
-                scale: base(item, &item.picture.scale),
-                offset_x: base(item, &item.picture.offset_x),
-                offset_y: base(item, &item.picture.offset_y),
-                rotation: base(item, &item.picture.rotation),
-                stretch_x: base(item, &item.picture.stretch_x),
-                stretch_y: base(item, &item.picture.stretch_y),
-                anchor_x: item.picture.anchor_x,
-                anchor_y: item.picture.anchor_y,
-                opacity: base(item, &item.picture.opacity),
-                transition: item.cut_in.as_ref().map(|cut_in| TransitionSpec {
-                    kind: cut_in.effect.package.clone(),
-                    duration: len(cut_in.len),
-                    params: values(&cut_in.effect),
-                }),
                 media_width: file.size.map(|size| size.width.get()),
                 media_height: file.size.map(|size| size.height.get()),
                 media_duration: file.length.map(len),
@@ -272,9 +489,42 @@ fn clip_of(
                     _ => String::new(),
                 },
                 voice: voice_of(item, file, cut.stream, kind, project_dir),
-                ..blank(kind)
+                ..pictured(item, blank(kind))
             })
         }
+    }
+}
+
+/// `clip` placed, keyed, treated and cut into as an item's picture is,
+/// whatever the picture is of.
+fn pictured(item: &Item, clip: ExportClip) -> ExportClip {
+    ExportClip {
+        animation: keys(item),
+        motion: motion(&item.picture.motion),
+        flip_h: item.picture.flip_h,
+        flip_v: item.picture.flip_v,
+        blend: blend_name(&item.picture.blend).to_owned(),
+        crop: item
+            .picture
+            .crop
+            .filter(|c| c.left != 0.0 || c.top != 0.0 || c.right != 0.0 || c.bottom != 0.0)
+            .map(|c| [c.left, c.top, c.right, c.bottom]),
+        effects: links(item, &item.effects),
+        scale: base(item, &item.picture.scale),
+        offset_x: base(item, &item.picture.offset_x),
+        offset_y: base(item, &item.picture.offset_y),
+        rotation: base(item, &item.picture.rotation),
+        stretch_x: base(item, &item.picture.stretch_x),
+        stretch_y: base(item, &item.picture.stretch_y),
+        anchor_x: item.picture.anchor_x,
+        anchor_y: item.picture.anchor_y,
+        opacity: base(item, &item.picture.opacity),
+        transition: item.cut_in.as_ref().map(|cut_in| TransitionSpec {
+            kind: cut_in.effect.package.clone(),
+            duration: len(cut_in.len),
+            params: values(&cut_in.effect),
+        }),
+        ..clip
     }
 }
 
@@ -563,24 +813,7 @@ pub fn blend_name(blend: &Blend) -> &'static str {
 /// An item's entrance, exit and loop as the engine plays them; a move this
 /// build does not know is left out.
 pub fn motion(motion: &Motion) -> Option<EngineMotion> {
-    let moving = |m: &concat_doc::model::Move| {
-        Some(Moving {
-            kind: EngineMove::parse(&m.name)?,
-            seconds: len(m.len),
-        })
-    };
-    let engine = EngineMotion {
-        enter: motion.enter.as_ref().and_then(moving),
-        exit: motion.exit.as_ref().and_then(moving),
-        cycle: motion.repeat.as_ref().and_then(|l| {
-            Some(Looping {
-                kind: Cycle::parse(&l.name)?,
-                seconds: len(l.lap),
-                amount: l.amount,
-            })
-        }),
-    };
-    (!engine.is_empty()).then_some(engine)
+    concat_doc::model::rig::motion(motion)
 }
 
 /// An item's masks, top first, as the engine draws them; a mask this build

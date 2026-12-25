@@ -184,6 +184,11 @@ pub enum Rule {
         /// What it is tied to.
         to: ItemId,
     },
+    /// An item is moved by one that it moves itself, at some remove.
+    LinkCycle {
+        /// What it is tied to.
+        to: ItemId,
+    },
     /// An item is tied to one that is itself the sound of another.
     LinkChain {
         /// What it is tied to.
@@ -763,7 +768,7 @@ fn one_item(cx: &mut Check<'_>, id: ItemId, item: &Item) {
         Content::Title(title) => self::title(cx, any, title),
         Content::Shape(shape) => self::shape(cx, any, shape),
         Content::Transition(effect) => cx.effect(effect, &BTreeSet::new()),
-        Content::Layer | Content::SoundLayer | Content::Unknown { .. } => {}
+        Content::Layer | Content::SoundLayer | Content::Camera | Content::Unknown { .. } => {}
     }
 
     // Its picture.
@@ -776,6 +781,7 @@ fn one_item(cx: &mut Check<'_>, id: ItemId, item: &Item) {
     cx.animated(any, "picture.stretch_y", &p.stretch_y, Domain::Positive);
     cx.number(any, "picture.anchor_x", p.anchor_x, Domain::Any);
     cx.number(any, "picture.anchor_y", p.anchor_y, Domain::Any);
+    cx.number(any, "picture.depth", p.depth, Domain::Between(-1.0, 100.0));
     cx.animated(any, "picture.opacity", &p.opacity, Domain::Unit);
     if let Some(crop) = &p.crop {
         let sides = [crop.left, crop.top, crop.right, crop.bottom];
@@ -875,6 +881,12 @@ fn one_item(cx: &mut Check<'_>, id: ItemId, item: &Item) {
     // What it is tied to.
     if let Some(link) = &item.link {
         self::link(cx, id, item, link.to, &link.kind);
+        if let Some(rest) = &link.rest {
+            cx.number(any, "link.rest", rest.x, Domain::Any);
+            cx.number(any, "link.rest", rest.y, Domain::Any);
+            cx.number(any, "link.rest", rest.scale, Domain::Positive);
+            cx.number(any, "link.rest", rest.rotation, Domain::Any);
+        }
     }
 
     // Where it was heard, and what it keeps hidden.
@@ -1154,6 +1166,18 @@ fn link(cx: &mut Check<'_>, id: ItemId, item: &Item, to: ItemId, kind: &LinkKind
         && mine != theirs
     {
         cx.fault(id, Rule::LinkAcrossSequences { to });
+    }
+    if *kind == LinkKind::ChildOf {
+        // Up from the parent, through what each is itself moved by.
+        let mut seen = BTreeSet::from([id]);
+        let mut at = Some(to);
+        while let Some(parent) = at {
+            if !seen.insert(parent) {
+                cx.fault(id, Rule::LinkCycle { to });
+                break;
+            }
+            at = after.items.get(parent).and_then(super::rig::parent_of);
+        }
     }
     if *kind == LinkKind::SoundOf {
         let matches = match (&item.content, &target.content) {

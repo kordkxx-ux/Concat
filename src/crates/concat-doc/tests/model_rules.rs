@@ -492,6 +492,7 @@ fn detached(fx: &mut Fixture) -> (ItemId, ItemId) {
     sound.link = Some(Link {
         to: picture,
         kind: LinkKind::SoundOf,
+        rest: None,
     });
     let sound = place(&mut fx.doc, sound);
     (picture, sound)
@@ -2305,6 +2306,7 @@ fn a_sound_tied_to_a_sound_is_refused() {
         again.link = Some(Link {
             to: sound,
             kind: LinkKind::SoundOf,
+            rest: None,
         });
         let id: ItemId = draft.mint().unwrap();
         draft.items.insert(id, again).unwrap();

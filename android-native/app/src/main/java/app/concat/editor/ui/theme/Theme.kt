@@ -117,6 +117,8 @@ object KindColors {
     val adjustment = KindColor(Color(0xFFD153E0), Color(0xFF36173B))
     val transition = KindColor(Color(0xFF8FC23A), Color(0xFF24300F))
     val shape = KindColor(Color(0xFFD4A24B), Color(0xFF3A2D14))
+    val group = KindColor(Color(0xFF35B5B0), Color(0xFF12302F))
+    val camera = KindColor(Color(0xFFAAB2C5), Color(0xFF262A34))
 
     fun of(kind: ClipKind): KindColor = when (kind) {
         ClipKind.Video -> video
@@ -127,6 +129,8 @@ object KindColors {
         ClipKind.Layer -> adjustment
         ClipKind.SoundLayer -> filter
         ClipKind.Transition -> transition
+        ClipKind.Group -> group
+        ClipKind.Camera -> camera
         ClipKind.Other -> shape
     }
 }

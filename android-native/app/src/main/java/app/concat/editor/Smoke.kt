@@ -191,7 +191,7 @@ object Smoke {
      */
     private suspend fun panels(app: ConcatApplication, path: String) {
         spoken(app, path)
-        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "football", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "mask", "brush", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export.line", "export", "export.own", "before", "editor", "marks", "react", "export.gif", "pick", "ai.plan", "ai.done")) {
+        for (tool in listOf("transform", "curve", "library", "presets", "layer", "transitions", "colour", "cutout", "headbump", "mixtape", "football", "motionblur", "reframe", "sounds", "voice", "volume", "duck", "track", "stabilize", "mask", "brush", "beats", "ai", "critic", "script", "captionlist", "remap", "hits", "speed", "text", "export.line", "export", "export.own", "before", "editor", "marks", "react", "export.gif", "pick", "rig", "camera", "ai.plan", "ai.done")) {
             if (tool == "marks") song(app, path)
             if (tool == "react") struck(app, path)
             // The line as the exports before left it, then the settings three

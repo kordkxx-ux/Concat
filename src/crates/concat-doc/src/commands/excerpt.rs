@@ -103,6 +103,7 @@ impl Ed<'_> {
             for id in there {
                 let item = self.item(id)?;
                 let mut piece = self.copy_of(&item)?;
+                self.own_group(&mut piece)?;
                 if !cut_to(&mut piece, from, to) {
                     continue;
                 }
@@ -143,6 +144,7 @@ impl Ed<'_> {
                 })?;
             }
         }
+        self.tie_copies(&copies)?;
         if reshaped {
             for now in copies.values() {
                 let item = self.item(*now)?;
@@ -210,7 +212,7 @@ fn resize(title: &mut Title, by: f64, narrower: bool) {
 
 /// Cuts an item to `[from, to)` where it is, with what its beginning or its
 /// end had going with the part that went. Whether any of it is left.
-pub(super) fn cut_to(item: &mut Item, from: Tick, to: Tick) -> bool {
+pub fn cut_to(item: &mut Item, from: Tick, to: Tick) -> bool {
     let (start, end) = (item.start, item.start + item.len);
     let (low, high) = (start.max(from), end.min(to));
     let Some(len) = (high - low).to_len() else {

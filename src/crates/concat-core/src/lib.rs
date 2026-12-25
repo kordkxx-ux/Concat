@@ -29,6 +29,7 @@ pub mod halt;
 pub mod mask;
 pub mod motion;
 pub mod retime;
+pub mod rig;
 pub mod shader;
 #[cfg(test)]
 mod speed_curve_tests;

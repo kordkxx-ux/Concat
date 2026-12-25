@@ -59,6 +59,7 @@ val MAIN_TOOLS: List<MainTool> = listOf(
     MainTool("cutout", ConcatIcons.Razor, R.string.phoneCutout_title, Section.Frame),
     MainTool("track", ConcatIcons.Pointer, R.string.phoneTrack_title, Section.Frame),
     MainTool("stabilize", ConcatIcons.Hand, R.string.clipInspector_stabilize, Section.Frame),
+    MainTool("camera", ConcatIcons.Camera, R.string.phoneRig_camera, Section.Frame),
     MainTool("ai", ConcatIcons.Sparkle, R.string.phoneAi_title, Section.Ai),
     MainTool("critic", ConcatIcons.Eye, R.string.phoneCheck_title, Section.Ai),
 )

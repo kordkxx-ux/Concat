@@ -595,7 +595,17 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Football) -> Result<String, ApiError
         // The song alone from the drop on: half a beat of a stadium, and
         // then the same backwards, is noise.
         if shot.before.is_none() {
-            let sounds: Vec<ItemId> = run.document.items.index().tied_to(id).collect();
+            let sounds: Vec<ItemId> = run
+                .document
+                .items
+                .index()
+                .tied_to(id)
+                .filter(|tied| {
+                    let tied = run.document.items.get(*tied);
+                    let link = tied.and_then(|item| item.link.as_ref());
+                    link.is_some_and(|link| link.kind == dm::LinkKind::SoundOf)
+                })
+                .collect();
             for sound in std::iter::once(id).chain(sounds) {
                 run.put(Doc::UpdateClip {
                     item: sound,

@@ -1270,6 +1270,7 @@ fn rule_words(rule: &Rule) -> String {
         Rule::LinkChain { to } => {
             format!("it is tied to {to}, which is itself the sound of another")
         }
+        Rule::LinkCycle { to } => format!("it is moved by {to}, which it moves itself"),
         Rule::IdTwice { with } => format!("its id is held by {with} too"),
         Rule::BadRun { index } => format!(
             "run {} of its words is empty, past the words, or out of order",

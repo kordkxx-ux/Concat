@@ -27,8 +27,8 @@ use concat_core::shader::RevealMap;
 use concat_media::SparseStill;
 
 use concat_doc::model::{
-    Color, Content, Item, ItemId, LineHead, Model, ShapeKind, ShapeStyle, StrokeAlign, StrokeDash,
-    TextAlign, TextRun, Title, WordMotion, WordMotionKind, WordTime,
+    Color, Content, Item, ItemId, LineHead, Model, SequenceId, ShapeKind, ShapeStyle, StrokeAlign,
+    StrokeDash, TextAlign, TextRun, Title, WordMotion, WordMotionKind, WordTime,
 };
 use concat_export::{ClipKind, ExportClip};
 use concat_text::{Align, Figure, Fonts, TitleRun, TitleStyle, WordRect};
@@ -349,7 +349,7 @@ impl Titles {
             keys_of(project, width, height)
                 .into_iter()
                 .flatten()
-                .filter(|(key, _)| seen.insert(*key) && !live.has(*key))
+                .filter(|Keyed { key, .. }| seen.insert(*key) && !live.has(*key))
                 .count()
         };
         if missing <= most {
@@ -363,9 +363,14 @@ impl Titles {
     /// on every core: the work [`Titles::ready_live`] leaves.
     pub fn paint_live_all(&self, project: &Model, width: u32, height: u32) {
         let keys = keys_of(project, width, height);
-        self.paint_ahead(project, width, height, true, &keys, &|| false);
+        self.paint_ahead(project, true, &keys, &|| false);
         // One alone is left to the pass by paint_ahead; paint it here.
-        for (key, painting) in keys.into_iter().flatten() {
+        for Keyed {
+            key,
+            painting,
+            size: (width, height),
+        } in keys.into_iter().flatten()
+        {
             if !self.live.lock().unwrap_or_else(|e| e.into_inner()).has(key) {
                 let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
                 let fonts = self.fonts_for(project, &mut fonts);
@@ -603,7 +608,7 @@ impl Titles {
         }
         let keys = keys_of(project, width, height);
         if paint {
-            self.paint_ahead(project, width, height, live, &keys, &stopped);
+            self.paint_ahead(project, live, &keys, &stopped);
         }
         if stopped() {
             return None;
@@ -614,15 +619,14 @@ impl Titles {
         // caption's lane at once, and a lane draws one picture at a time:
         // it goes on a lane of its own above every lane, in the order of
         // the lanes the words are on.
-        let lanes = project
-            .view
-            .showing
-            .map_or(0, |sequence| project.lanes.index().of(sequence).count());
-        for (placed, key) in placed(project).into_iter().zip(keys) {
+        for (placed, key) in placed(project, (width, height)).into_iter().zip(keys) {
             let Placed {
                 id,
                 item: clip,
                 index,
+                lanes,
+                within,
+                size: (width, height),
                 visible,
                 word,
             } = placed;
@@ -630,7 +634,7 @@ impl Titles {
                 id,
                 word.map_or(0, |word| 3 * word.index + word.layer as usize),
             );
-            let Some((key, painting)) = key else {
+            let Some(Keyed { key, painting, .. }) = key else {
                 continue;
             };
             if stopped() {
@@ -746,6 +750,8 @@ impl Titles {
                 media_height: Some(art.canvas.1),
                 overscan: overscan_of(art.canvas, width, height),
                 has_audio: Some(false),
+                rig: concat_export::flatten::rig(project, id),
+                within,
                 // A shape has no words to reveal one at a time.
                 reveal_map: painting.text().map(|_| Arc::clone(&art.reveal)),
                 ..ExportClip::blank(ClipKind::Image, base.start, base.duration, index)
@@ -997,19 +1003,17 @@ impl Titles {
     fn paint_ahead(
         &self,
         project: &Model,
-        width: u32,
-        height: u32,
         live: bool,
-        keys: &[Option<(u64, Painting<'_>)>],
+        keys: &[Option<Keyed<'_>>],
         stopped: &(dyn Fn() -> bool + Sync),
     ) {
         let mut seen = HashSet::new();
-        let todo: Vec<(u64, Painting<'_>)> = keys
+        let todo: Vec<Keyed<'_>> = keys
             .iter()
             .flatten()
             .copied()
-            .filter(|(key, _)| seen.insert(*key))
-            .filter(|(key, _)| {
+            .filter(|keyed| seen.insert(keyed.key))
+            .filter(|Keyed { key, size, .. }| {
                 if live {
                     self.live_painting(*key).is_none()
                 } else {
@@ -1021,7 +1025,7 @@ impl Titles {
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .contains_key(key)
-                        && self.kept_painting(*key, width, height).is_none()
+                        && self.kept_painting(*key, size.0, size.1).is_none()
                 }
             })
             .collect();
@@ -1043,7 +1047,12 @@ impl Titles {
                             return;
                         }
                         let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some(&(key, painting)) = todo.get(at) else {
+                        let Some(&Keyed {
+                            key,
+                            painting,
+                            size: (width, height),
+                        }) = todo.get(at)
+                        else {
                             return;
                         };
                         // A failure is said by the pass, which paints that
@@ -1091,8 +1100,8 @@ impl Titles {
 /// Each clip's key and painting, in the timeline's order - `None` for a
 /// clip that is neither a title nor a shape - so a pass names each once.
 /// A clip with no style of its own is painted in `plain`.
-fn keys_of(project: &Model, width: u32, height: u32) -> Vec<Option<(u64, Painting<'_>)>> {
-    placed(project)
+fn keys_of(project: &Model, width: u32, height: u32) -> Vec<Option<Keyed<'_>>> {
+    placed(project, (width, height))
         .into_iter()
         .map(|placed| {
             let painting = match (&placed.item.content, placed.word) {
@@ -1108,18 +1117,38 @@ fn keys_of(project: &Model, width: u32, height: u32) -> Vec<Option<(u64, Paintin
                 (Content::Shape(shape), _) => Painting::Shape(shape),
                 _ => return None,
             };
-            Some((key_of(project, painting, width, height), painting))
+            let (width, height) = placed.size;
+            Some(Keyed {
+                key: key_of(project, painting, width, height),
+                painting,
+                size: placed.size,
+            })
         })
         .collect()
 }
 
-/// An item of the sequence showing, where it is drawn: the whole of it, or
-/// for a title drawn a word at a time, one word's share.
+/// A painting, what it is kept under, and the size it is painted at.
+#[derive(Clone, Copy)]
+struct Keyed<'a> {
+    key: u64,
+    painting: Painting<'a>,
+    size: (u32, u32),
+}
+
+/// An item of the sequence showing or of a group on it, where it is drawn:
+/// the whole of it, or for a title drawn a word at a time, one word's share.
 struct Placed<'a> {
     id: ItemId,
     item: &'a Item,
     /// Its lane's place in the stack, from the bottom.
     index: usize,
+    /// How many lanes its sequence has.
+    lanes: usize,
+    /// The group's sequence it is on, or none for the one showing.
+    within: Option<SequenceId>,
+    /// The frame it is painted for: the one drawn, or for an item in a
+    /// group whose timeline is another shape, that one as it fits in it.
+    size: (u32, u32),
     /// Whether its lane's pictures are drawn.
     visible: bool,
     /// The word said in this share of the title, or none for the whole.
@@ -1198,12 +1227,59 @@ fn word_parts(item: &Item, title: &Title, tint: Option<Color>) -> Vec<WordPart> 
 
 /// Every item of the sequence showing, lane by lane from the bottom and in
 /// time order on each: the order the flattener lists them in. A title
-/// drawn a word at a time is there once a word, in order.
-fn placed(model: &Model) -> Vec<Placed<'_>> {
-    let Some(sequence) = model.view.showing else {
+/// drawn a word at a time is there once a word, in order. What is in the
+/// sequence's groups follows, group by group, once however many show it.
+fn placed(model: &Model, frame: (u32, u32)) -> Vec<Placed<'_>> {
+    let Some(showing) = model.view.showing else {
         return Vec::new();
     };
     let mut out = Vec::new();
+    let mut seen = HashSet::from([showing]);
+    let mut todo = std::collections::VecDeque::from([(showing, frame)]);
+    while let Some((sequence, size)) = todo.pop_front() {
+        let within = (sequence != showing).then_some(sequence);
+        placed_on(model, sequence, within, size, &mut out);
+        for (lane, _) in model.lanes.index().of(sequence) {
+            for (id, _, _) in model.items.index().on_lane(lane) {
+                let inner = model.items.get(id).and_then(|item| item.nests());
+                if let Some(inner) = inner
+                    && seen.insert(inner)
+                {
+                    todo.push_back((inner, shaped(model, inner, sequence, size)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The frame of the sequence `inner` as it fits in one of `size`, which is
+/// the frame of the sequence `outer`: the same where the two are alike.
+fn shaped(model: &Model, inner: SequenceId, outer: SequenceId, size: (u32, u32)) -> (u32, u32) {
+    let frame = |id| {
+        let frame = &model.sequences.get(id)?.frame;
+        Some((f64::from(frame.width.get()), f64::from(frame.height.get())))
+    };
+    let (Some((iw, ih)), Some((ow, oh))) = (frame(inner), frame(outer)) else {
+        return size;
+    };
+    if (iw * oh - ih * ow).abs() < 1e-6 {
+        return size;
+    }
+    let fit = (f64::from(size.0) / iw).min(f64::from(size.1) / ih);
+    let side = |full: f64| ((full * fit).round() as u32).max(2) & !1;
+    (side(iw), side(ih))
+}
+
+/// [`placed`] for one sequence.
+fn placed_on<'a>(
+    model: &'a Model,
+    sequence: SequenceId,
+    within: Option<SequenceId>,
+    size: (u32, u32),
+    out: &mut Vec<Placed<'a>>,
+) {
+    let lanes = model.lanes.index().of(sequence).count();
     for (index, (lane_id, _)) in model.lanes.index().of(sequence).enumerate() {
         let visible = model.lanes.get(lane_id).is_none_or(|lane| lane.visible);
         // The captions along the lane that take a variety's colours in
@@ -1234,6 +1310,9 @@ fn placed(model: &Model) -> Vec<Placed<'_>> {
                         id,
                         item,
                         index,
+                        lanes,
+                        within,
+                        size,
                         visible,
                         word: None,
                     });
@@ -1242,13 +1321,15 @@ fn placed(model: &Model) -> Vec<Placed<'_>> {
                     id,
                     item,
                     index,
+                    lanes,
+                    within,
+                    size,
                     visible,
                     word: Some(part),
                 }));
             }
         }
     }
-    out
 }
 
 /// What a title or a shape shares with any picture of a file: its time,
@@ -2371,7 +2452,7 @@ mod tests {
         doc.apply(command);
         let tints = |doc: &Doc| -> Vec<Color> {
             let mut seen = Vec::new();
-            for placed in placed(doc.model()) {
+            for placed in placed(doc.model(), (1920, 1080)) {
                 if let Some(tint) = placed.word.and_then(|word| word.tint)
                     && placed
                         .word

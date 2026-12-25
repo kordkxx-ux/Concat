@@ -611,6 +611,21 @@ object Commands {
     fun setClipTransform(clipId: String, values: Map<String, Double>) =
         op("setClipTransform").put("clipId", clipId).apply { values.forEach { (name, value) -> put(name, value) } }
 
+    /** Clips moved by [parent] from here on, or on their own without one; at [time] nothing jumps. */
+    fun setClipParent(clipIds: List<String>, parent: String?, time: Double) =
+        op("setClipParent").put("clipIds", ids(clipIds)).put("parent", parent ?: JSONObject.NULL).put("time", time)
+
+    /** Clips made one, on a timeline of their own; the group's id comes back. */
+    fun groupClips(clipIds: List<String>, name: String) = op("groupClips").put("clipIds", ids(clipIds)).put("name", name)
+
+    fun ungroupClips(clipId: String) = op("ungroupClips").put("clipId", clipId)
+
+    /** A camera over everything beneath the lane it lands on. */
+    fun addCamera(start: Double, duration: Double, name: String) =
+        op("addCamera").put("start", start).put("duration", duration).put("name", name)
+
+    fun selectTimeline(timelineId: String) = op("selectTimeline").put("timelineId", timelineId)
+
     /** The point the scale and the turn leave where it is: shares of the fitted picture from its centre. */
     fun setAnchor(clipId: String, x: Double, y: Double) =
         updateClip(clipId, JSONObject().put("anchor", JSONObject().put("x", x).put("y", y)))

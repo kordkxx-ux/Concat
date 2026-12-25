@@ -137,7 +137,7 @@ private class LaneLayout(val rows: List<LaneRow>, val gap: Float) {
 
 /** The main track: the lowest lane with a picture on it, else the lowest lane. */
 fun mainTrackIndex(view: ProjectView): Int {
-    val pictures = view.clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image }.map { it.trackId }.toSet()
+    val pictures = view.clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image || it.kind == ClipKind.Group }.map { it.trackId }.toSet()
     return view.tracks.indexOfFirst { it.id in pictures }.takeIf { it >= 0 } ?: 0
 }
 
@@ -159,6 +159,9 @@ private class TimelineGlyphs(
     val fold: VectorPainter,
     val unfold: VectorPainter,
     val check: VectorPainter,
+    val group: VectorPainter,
+    val camera: VectorPainter,
+    val link: VectorPainter,
 )
 
 /**
@@ -293,6 +296,9 @@ fun Timeline(
         fold = rememberVectorPainter(ConcatIcons.ChevronLeft),
         unfold = rememberVectorPainter(ConcatIcons.ChevronRight),
         check = rememberVectorPainter(ConcatIcons.Check),
+        group = rememberVectorPainter(ConcatIcons.Group),
+        camera = rememberVectorPainter(ConcatIcons.Camera),
+        link = rememberVectorPainter(ConcatIcons.Link),
     )
 
     Canvas(
@@ -1050,6 +1056,8 @@ private fun kindGlyph(glyphs: TimelineGlyphs, clip: Clip): VectorPainter = when 
     ClipKind.Video -> glyphs.film
     ClipKind.Transition -> glyphs.transition
     ClipKind.Layer -> glyphs.filter
+    ClipKind.Group -> glyphs.group
+    ClipKind.Camera -> glyphs.camera
     ClipKind.Other -> glyphs.shapes
 }
 
@@ -1119,7 +1127,7 @@ private fun DrawScope.drawClip(
     val glyphSize = 14.dp.toPx()
     var labelLeft = box.left + 6.dp.toPx()
     val clipLeftOnScreen = max(box.left, 0f)
-    if (!row.main && width > 22.dp.toPx()) {
+    if ((!row.main || clip.kind == ClipKind.Group) && width > 22.dp.toPx()) {
         // A sound's name sits small above its waveform; the rest are centred.
         val sound = clip.kind == ClipKind.Audio
         val size = if (sound) 10.dp.toPx() else glyphSize
@@ -1150,6 +1158,10 @@ private fun DrawScope.drawClip(
         val s = 12.dp.toPx()
         drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(max(badgeX, 4.dp.toPx()), badgeY), Size(s + 6.dp.toPx(), s + 4.dp.toPx()), CornerRadius(7.dp.toPx()))
         glyph(glyphs.volumeOff, Offset(max(badgeX, 4.dp.toPx()) + 3.dp.toPx(), badgeY + 2.dp.toPx()), s, Color.White)
+    }
+    if (clip.parent != null && width > 48.dp.toPx()) {
+        val s = 10.dp.toPx()
+        glyph(glyphs.link, Offset(box.right - s - 5.dp.toPx(), box.bottom - s - 4.dp.toPx()), s, Color.White.copy(alpha = alpha))
     }
     if (clip.videoEffects.isNotEmpty() && clip.kind != ClipKind.Transition && width > 18.dp.toPx()) {
         drawCircle(ConcatColors.accent, 3.dp.toPx(), Offset(box.right - 9.dp.toPx(), box.top + 9.dp.toPx()))

@@ -1805,6 +1805,9 @@ pub struct ClipPatch {
     /// The point its scale and its turn leave where it is, from its centre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Anchor>,
+    /// How far behind the frame a camera sees it, -0.9 to 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<f64>,
     /// The blend mode's name: normal, multiply, screen, add, lighten,
     /// darken, overlay, soft_light, hard_light, color_dodge, color_burn,
     /// difference, exclusion, subtract, color or luminosity.
@@ -1978,6 +1981,31 @@ pub enum Command {
         duration: Option<f64>,
         #[serde(default)]
         track_id: Option<String>,
+    },
+    /// Clips move with `parent`, or on their own without one. Nothing
+    /// jumps at `time`.
+    SetClipParent {
+        clip_ids: Vec<String>,
+        #[serde(default)]
+        parent: Option<String>,
+        time: f64,
+    },
+    /// A camera over everything beneath its lane.
+    AddCamera {
+        start: f64,
+        name: String,
+        #[serde(default)]
+        duration: Option<f64>,
+        #[serde(default)]
+        track_id: Option<String>,
+    },
+    /// Clips become one, on a timeline of their own.
+    GroupClips {
+        clip_ids: Vec<String>,
+        name: String,
+    },
+    UngroupClips {
+        clip_id: String,
     },
     SetClipSpeedCurve {
         clip_id: String,
@@ -2672,6 +2700,7 @@ fn patch(item: &m::Item, model: &Model, patch: &ClipPatch) -> Result<doc::ItemPa
             .anchor
             .map(|a| Ok::<_, String>((finite(a.x, "anchor.x")?, finite(a.y, "anchor.y")?)))
             .transpose()?,
+        depth: patch.depth.map(|d| finite(d, "depth")).transpose()?,
         crop: patch.crop.map(|crop| {
             crop.map(|c| m::Crop {
                 left: c.left,
@@ -2895,6 +2924,31 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
             name: name.clone(),
             lane: track_id.as_deref().map(id).transpose()?,
         },
+        W::SetClipParent {
+            clip_ids,
+            parent,
+            time,
+        } => D::SetClipParent {
+            items: ids(clip_ids)?,
+            parent: parent.as_deref().map(id).transpose()?,
+            at: place(*time, "time")?,
+        },
+        W::AddCamera {
+            start,
+            name,
+            duration,
+            track_id,
+        } => D::AddCamera {
+            start: floored(start, "start")?,
+            len: optional_length(*duration, "duration")?,
+            name: name.clone(),
+            lane: track_id.as_deref().map(id).transpose()?,
+        },
+        W::GroupClips { clip_ids, name } => D::GroupClips {
+            items: ids(clip_ids)?,
+            name: name.clone(),
+        },
+        W::UngroupClips { clip_id } => D::UngroupClips { item: id(clip_id)? },
         W::SetClipSpeedCurve {
             clip_id,
             curve,

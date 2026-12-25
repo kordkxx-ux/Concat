@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::model::{Item, ItemId, Lane, LaneId, Model, OrderKey, SequenceId};
+use crate::model::{Item, ItemId, Lane, LaneId, LinkKind, Model, OrderKey, SequenceId};
 use crate::time::{Tick, TickDur, TickLen};
 
 use super::{CommandError, Ed};
@@ -339,11 +339,26 @@ impl Ed<'_> {
         Ok(())
     }
 
+    /// What is tied to an item as more than a child it moves: the sound
+    /// detached from it.
+    pub(crate) fn sounds_of(&self, id: ItemId) -> Vec<ItemId> {
+        self.d
+            .items
+            .index()
+            .tied_to(id)
+            .filter(|other| {
+                let link = self.d.items.get(*other).and_then(|item| item.link.as_ref());
+                link.is_some_and(|link| link.kind != LinkKind::ChildOf)
+            })
+            .collect()
+    }
+
     /// Takes an item out, untying what was tied to it.
     pub(crate) fn take_out(&mut self, id: ItemId) -> Result<(), CommandError> {
         if !self.d.items.contains(id) {
             return Ok(());
         }
+        self.hand_on(id)?;
         let tied: Vec<ItemId> = self.d.items.index().tied_to(id).collect();
         for other in tied {
             self.update(other, |item| item.link = None)?;

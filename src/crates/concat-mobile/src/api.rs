@@ -730,6 +730,88 @@ mod tests {
         assert_eq!(after["project"], before["project"]);
     }
 
+    /// Layers that move as one, as the phone ties, films and groups them,
+    /// and the way into a group and out of it.
+    #[test]
+    fn the_phone_ties_films_and_groups_layers() {
+        let (api, dir) = api();
+        let (_, path) = create(&api, &dir);
+        let text = |start: f64, content: &str| json!({ "op": "addTextClip", "start": start, "duration": 2.0, "above": true, "style": { "content": content } });
+        edit(&api, &path, text(0.0, "Parent"));
+        let view = edit(&api, &path, text(0.0, "Child"));
+        let called = |view: &Value, content: &str| {
+            (clips(view, "text").into_iter())
+                .find(|clip| clip["text"]["content"] == content)
+                .cloned()
+                .expect("the title")
+        };
+        let (parent, child) = (called(&view, "Parent"), called(&view, "Child"));
+        assert!(
+            ["parent", "rest", "depth"].map(|field| child.get(field)) == [None; 3],
+            "{child}"
+        );
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "batch", "commands": [
+                { "op": "setClipTransform", "clipId": parent["id"], "offsetX": 0.25, "rotation": 10.0 },
+                { "op": "setClipParent", "clipIds": [child["id"]], "parent": parent["id"], "time": 1.0 },
+                { "op": "updateClip", "clipId": child["id"], "patch": { "depth": 1.5 } },
+            ]}),
+        );
+        let tied = called(&view, "Child");
+        assert_eq!(tied["parent"], parent["id"]);
+        assert!(near(&tied["depth"], 1.5), "{tied}");
+        assert!(near(&tied["rest"]["x"], 0.25), "{tied}");
+        assert!(near(&tied["rest"]["rotation"], 10.0), "{tied}");
+        assert!(near(&tied["rest"]["scale"], 1.0), "{tied}");
+
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "addCamera", "start": 0.0, "duration": 2.0, "name": "Camera" }),
+        );
+        let camera = clips(&view, "camera")[0];
+        assert_eq!(
+            (&camera["name"], &view["createdId"]),
+            (&json!("Camera"), &camera["id"])
+        );
+
+        let outer = id(&view["project"]["activeTimelineId"]);
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "groupClips", "clipIds": [parent["id"], child["id"]], "name": "Group" }),
+        );
+        let group = clips(&view, "group")[0].clone();
+        assert_eq!(view["createdId"], group["id"]);
+        assert!(clips(&view, "text").is_empty(), "{view}");
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "selectTimeline", "timelineId": group["timelineId"] }),
+        );
+        let inside = showing(&view);
+        assert_eq!(
+            (&inside["groupId"], &inside["outerId"]),
+            (&group["id"], &json!(outer))
+        );
+        assert_eq!(called(&view, "Child")["parent"], parent["id"]);
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "selectTimeline", "timelineId": outer }),
+        );
+        assert!(showing(&view).get("groupId").is_none());
+        let view = edit(
+            &api,
+            &path,
+            json!({ "op": "ungroupClips", "clipId": group["id"] }),
+        );
+        assert!(clips(&view, "group").is_empty());
+        assert_eq!(clips(&view, "text").len(), 2);
+    }
+
     /// What the timeline sends to arrange by hand, as `Commands` in the
     /// app builds it, and what it reads back.
     #[test]

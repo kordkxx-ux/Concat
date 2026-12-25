@@ -164,7 +164,7 @@ pub(super) fn lay_copy(doc: &Doc, source: &Item, lane: LaneId) -> Option<Command
             name: source.name.clone(),
             lane: Some(lane),
         },
-        Content::Nest(_) | Content::Unknown { .. } => return None,
+        Content::Nest(_) | Content::Camera | Content::Unknown { .. } => return None,
     })
 }
 
@@ -306,6 +306,7 @@ pub(super) fn match_commands(source: &Item, copy: ItemId, shift: TickDur) -> Vec
     let title = doc_view::title(source).cloned();
     let patch = ItemPatch {
         anchor: Some((picture.anchor_x, picture.anchor_y)),
+        depth: Some(picture.depth),
         stream: match &source.content {
             Content::Media(cut) => Some(cut.stream),
             _ => None,

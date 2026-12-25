@@ -2073,6 +2073,13 @@ fn command_kind(command: &Command) -> &'static str {
         Command::AddLayerClip { sound: true, .. } => "Add audio effect layer",
         Command::AddLayerClip { .. } => "Add effect layer",
         Command::AddTransitionClip { .. } => "Add transition",
+        Command::SetClipParent {
+            parent: Some(_), ..
+        } => "Tie to a layer",
+        Command::SetClipParent { .. } => "Untie from its layer",
+        Command::AddCamera { .. } => "Add camera",
+        Command::GroupClips { .. } => "Group",
+        Command::UngroupClips { .. } => "Ungroup",
         Command::SetClipSpeedCurve { curve: Some(_), .. } => "Speed ramp",
         Command::SetClipSpeedCurve { .. } => "Remove speed ramp",
         Command::SetClipKey { .. } | Command::SetEffectKey { .. } | Command::SetMaskKey { .. } => {
@@ -2181,6 +2188,7 @@ fn patch_words(patch: &ItemPatch) -> String {
         (patch.volume.is_some(), "volume"),
         (patch.fade_in.is_some() || patch.fade_out.is_some(), "fade"),
         (patch.opacity.is_some(), "opacity"),
+        (patch.depth.is_some(), "distance from the camera"),
         (patch.keep_pitch.is_some(), "keep pitch"),
         (patch.muted.is_some(), "mute"),
         (patch.flip_h.is_some() || patch.flip_v.is_some(), "flip"),
