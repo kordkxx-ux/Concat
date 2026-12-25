@@ -200,6 +200,8 @@ fi
 # lie over the app in every picture. The app's own failures are read off
 # the log, not off a dialog.
 adb shell settings put global hide_error_dialogs 1 < /dev/null || true
+# Nor the system's own word on how to leave full screen.
+adb shell settings put secure immersive_mode_confirmations confirmed < /dev/null || true
 
 if [ "$install" = 1 ]; then
   say "install"

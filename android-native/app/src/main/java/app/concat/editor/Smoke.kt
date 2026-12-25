@@ -202,7 +202,7 @@ object Smoke {
             if (tool == "stabilize") Log.i(TAG, "smoke: note: stabilized: ${runCatching { app.api.stabilizeStatus(path) }}")
         }
         shapes(path)
-        for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "settings.Storage", "home")) {
+        for (page in listOf("settings", "settings.Ai", "settings.Look", "settings.Editing", "settings.Tools", "settings.Storage")) {
             show.value = "" to page
             delay(2_000)
             Log.i(TAG, "smoke: shot: $page")
@@ -224,13 +224,18 @@ object Smoke {
             delay(4_000)
         }
         shot("full", "full")
+        // Turned with no preview up, so each picture is of a screen that came to rest.
+        shot("home", "home")
         sideways.value = true
+        delay(4_000)
         for (tool in listOf("editor", "transform", "library", "mixtape", "export", "home", "settings")) shot("side.$tool", tool)
         Log.i(TAG, "smoke: size: 1600x2560 320")
         delay(8_000)
         for (tool in listOf("editor", "transform", "library", "home")) shot("tablet.side.$tool", tool)
         sideways.value = false
         for (tool in listOf("editor", "mixtape")) shot("tablet.$tool", tool)
+        show.value = "" to "home"
+        delay(2_000)
         Log.i(TAG, "smoke: size: reset reset")
         delay(8_000)
     }

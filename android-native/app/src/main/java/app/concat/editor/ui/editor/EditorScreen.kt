@@ -98,6 +98,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -580,7 +581,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = label) { controls = !controls })
                     }
                     if (inlineEdit == null && !fullscreen) {
-                        GlassIconButton(ConcatIcons.Maximize, stringResource(R.string.phoneEditor_fullScreen), { fullscreen = true }, Modifier.align(Alignment.TopEnd).padding(horizontal = Dimens.float))
+                        GlassIconButton(ConcatIcons.Expand, stringResource(R.string.phoneEditor_fullScreen), { fullscreen = true }, Modifier.align(Alignment.TopEnd).padding(horizontal = Dimens.float))
                         ShowingNote(ui.showing, ui.before, { model.show(Showing.Everything) }, Modifier.align(Alignment.BottomStart).padding(horizontal = Dimens.float))
                         if (view.hasEffects() && ui.showing != Showing.NoEffects) {
                             BeforeButton(ui.before, model::showBefore, Modifier.align(Alignment.BottomEnd).padding(horizontal = Dimens.float))
@@ -813,6 +814,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         Dock(
                             tools, key = "${ui.picking}-${selected?.kind}-${selected != null}-${if (selected == null) page?.label else if (selected.isPicture()) group else null}",
                             pages = names.takeIf { paged && it.isNotEmpty() },
+                            pinned = pages.lastIndex.takeIf { selected == null && pages.lastOrNull()?.section == Section.Ai },
                             picked = if (selected == null) pages.indexOf(page).coerceAtLeast(0) else group.ordinal,
                             onBack = if (selected == null) null else {
                                 {
@@ -916,14 +918,15 @@ private fun FullScreen(on: Boolean, wide: Boolean) {
     val phone = LocalConfiguration.current.smallestScreenWidthDp < 600
     DisposableEffect(on, wide) {
         if (!on) return@DisposableEffect onDispose {}
+        val turned = phone && wide
         val before = activity.requestedOrientation
         val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars.hide(WindowInsetsCompat.Type.systemBars())
-        if (phone && wide) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (turned) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
             bars.show(WindowInsetsCompat.Type.systemBars())
-            activity.requestedOrientation = before
+            if (turned) activity.requestedOrientation = before
         }
     }
 }
@@ -1116,7 +1119,7 @@ private fun Transport(
             IconAction(ConcatIcons.Undo, stringResource(R.string.studio_undo), onUndo, enabled = canUndo, size = 20.dp, box = box)
             IconAction(ConcatIcons.Redo, stringResource(R.string.studio_redo), onRedo, enabled = canRedo, size = 20.dp, box = box)
             if (fullscreen) {
-                IconAction(ConcatIcons.Maximize, stringResource(R.string.phoneEditor_leaveFullScreen), onFullscreen, tint = ConcatColors.accent, size = 20.dp, box = box)
+                IconAction(ConcatIcons.Shrink, stringResource(R.string.phoneEditor_leaveFullScreen), onFullscreen, tint = ConcatColors.accent, size = 20.dp, box = box)
             } else {
                 IconAction(ConcatIcons.Trash, stringResource(R.string.common_delete), { onDelete?.invoke() }, enabled = onDelete != null, size = 20.dp, box = box)
             }
@@ -1194,10 +1197,11 @@ private fun QualityPicker(quality: Int, onPick: (Int) -> Unit, showing: Showing,
 /**
  * The tools, floating over the timeline's foot, by pages: their names are a
  * row of their own in the same glass for as long as there are [pages], with
- * the way back to the main menu where there is one.
+ * the way back to the main menu where there is one. The [pinned] page is a
+ * button at the row's end, in sight however far the names reach.
  */
 @Composable
-private fun Dock(tools: List<Tool>, key: String, pages: List<Int>?, picked: Int, onBack: (() -> Unit)?, onPage: (Int) -> Unit, backdrop: Backdrop, modifier: Modifier) {
+private fun Dock(tools: List<Tool>, key: String, pages: List<Int>?, pinned: Int?, picked: Int, onBack: (() -> Unit)?, onPage: (Int) -> Unit, backdrop: Backdrop, modifier: Modifier) {
     Column(
         modifier.fillMaxWidth().glass(RoundedCornerShape(Radii.glass), over = backdrop)
             // Taps between the tools stay in the glass, never reaching the timeline below.
@@ -1208,7 +1212,15 @@ private fun Dock(tools: List<Tool>, key: String, pages: List<Int>?, picked: Int,
             Row(Modifier.fillMaxSize().padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) IconAction(ConcatIcons.ChevronLeft, stringResource(R.string.phoneCommon_back), onBack, size = 20.dp, box = 42.dp)
                 // Another menu's pages are other tabs: the light does not travel between the two.
-                if (pages != null) key(pages) { GlassTabs(pages.map { stringResource(it) }, picked, onPage, Modifier.weight(1f).clip(CircleShape), height = 40.dp) }
+                if (pages != null) key(pages) { GlassTabs(pages.filterIndexed { at, _ -> at != pinned }.map { stringResource(it) }, picked, onPage, Modifier.weight(1f).clip(CircleShape), height = 40.dp) }
+                if (pages != null && pinned != null) {
+                    val on = picked == pinned
+                    IconAction(
+                        ConcatIcons.Sparkle, stringResource(pages[pinned]), { onPage(pinned) },
+                        Modifier.padding(start = Spacing.xs).background(if (on) ConcatColors.accent else ConcatColors.fieldActive, CircleShape).semantics { this.selected = on },
+                        tint = if (on) ConcatColors.fgHot else ConcatColors.accent, size = 20.dp, box = 40.dp,
+                    )
+                }
             }
         }
         Toolbar(tools, key)
