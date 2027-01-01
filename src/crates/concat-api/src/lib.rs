@@ -36,6 +36,7 @@ mod brush;
 mod brush_tests;
 #[cfg(feature = "schema")]
 mod contract;
+mod doodle;
 mod duck;
 mod exports;
 mod football;
@@ -46,6 +47,9 @@ pub mod heads;
 mod insight;
 mod job;
 mod lettering;
+mod lively;
+#[cfg(test)]
+mod lively_tests;
 pub mod message;
 mod mixtape;
 #[cfg(test)]
@@ -64,6 +68,7 @@ pub mod track;
 mod transcript;
 #[cfg(test)]
 mod transcript_tests;
+mod twin;
 mod voice;
 pub mod wire;
 
@@ -85,6 +90,7 @@ use concat_host::export::{self, Exporter};
 use concat_host::preview::{FrameSpec, Monitor};
 use concat_host::stabilize::{StabilizeRequest, Stabilizers};
 use concat_host::templates::{self, SlotFill};
+use concat_host::versions;
 use concat_host::{Brushes, RegionRequest};
 use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
 use concat_speech::split::{Split, Splitters};
@@ -640,6 +646,34 @@ impl Api {
             Request::ProjectSave { path, name } => {
                 self.save(&path, name.as_deref())?;
                 Ok(Reply::Done(Done {}))
+            }
+            Request::VersionsKeep { path, name } => {
+                let session = self.session(&path)?;
+                keep_version(session, &name, false)?;
+                Ok(Reply::Versions(versions::list(Path::new(session.path()))))
+            }
+            Request::VersionsList { path } => {
+                let session = self.session(&path)?;
+                Ok(Reply::Versions(versions::list(Path::new(session.path()))))
+            }
+            Request::VersionsRestore { path, id } => {
+                let session = self.session_mut(&path)?;
+                let root = PathBuf::from(session.path());
+                let kept = versions::read(&root, &id).map_err(ApiError::failed)?;
+                let already = versions::list(&root).first().is_some_and(|newest| {
+                    versions::read(&root, &newest.id)
+                        .is_ok_and(|newest| newest.same_content(&session.document()))
+                });
+                if !already && !kept.same_content(&session.document()) {
+                    keep_version(session, "", true)?;
+                }
+                session.go_back_to(&kept).map_err(ApiError::failed)?;
+                view(view_of(session, None))
+            }
+            Request::VersionsRemove { path, id } => {
+                let root = PathBuf::from(self.session(&path)?.path());
+                versions::remove(&root, &id).map_err(ApiError::failed)?;
+                Ok(Reply::Versions(versions::list(&root)))
             }
             Request::ProjectSetVideo { path, video } => {
                 let frame = video.doc().map_err(ApiError::invalid)?;
@@ -2855,6 +2889,18 @@ fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
         },
         created_id: created.map(|id| id.to_string()),
     }
+}
+
+/// Keeps the edit of `session` as a version of its project.
+fn keep_version(
+    session: &Session,
+    name: &str,
+    unasked: bool,
+) -> Result<versions::Version, ApiError> {
+    let document = session.document();
+    let seconds = document.showing_end().display_seconds();
+    versions::keep(Path::new(session.path()), &document, seconds, name, unasked)
+        .map_err(ApiError::failed)
 }
 
 /// A document as the JSON its file is.

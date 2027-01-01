@@ -41,6 +41,7 @@
 mod colour_glyphs;
 #[cfg(test)]
 mod decoration_tests;
+pub mod doodle;
 #[cfg(test)]
 mod emoji_tests;
 mod shape;

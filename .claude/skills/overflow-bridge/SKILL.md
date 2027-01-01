@@ -46,3 +46,10 @@ description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape an
 
 - `reframe` gives the timeline a frame and keeps the people of its videos in it, over `concat_footage::reframe::command`. It needs `clips.heads` on each video first, which keeps the shots too. Turned clips are left alone; a clip whose shape is the frame's is put back whole.
 - The phone's panel is `ReframePanel.kt`; which clips it is for is `api/Reframe.kt`.
+
+## Ideas from other editors
+
+- `repeat_edit` (`twin.rs`): the shots of the clip `pattern`, from `clips.scenes`, are the slots; the other clips fill them, their wild moments where the pattern is wild. The pattern's sound is taken off and kept, the pattern goes.
+- `live_photo`, `clones`, `collage` (`lively.rs`): made of cutout copies on lanes above, scale and place keys, masks. Each works best with the heads known (`clips.heads`): the character is not cut at its edges, a cell is cropped round the face.
+- `doodle` (`doodle.rs`, drawn by `concat-text/src/doodle.rs`, written by `concat-host/src/doodles.rs`): a transparent ProRes 4444 `.mov` in the project's `doodles` folder, 15 frames a second, named by what is drawn, so the same drawing is the same file. It is written as the action runs, and not when only tried (`Run::dry`).
+- Versions are no action but requests (`versions.keep`, `.list`, `.restore`, `.remove`; `concat-host/src/versions.rs`): `versions/<milliseconds>.json` in the project's folder. Going back is one undo step, and what it replaces is kept by itself, the last five of those.

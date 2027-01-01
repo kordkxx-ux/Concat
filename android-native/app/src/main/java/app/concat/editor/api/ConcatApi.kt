@@ -147,6 +147,19 @@ class ConcatApi(val engine: EngineBridge) {
     }
     suspend fun close(path: String, save: Boolean) = request(method("project.close").put("path", path).put("save", save))
     suspend fun undo(path: String) = view(method("edit.undo").put("path", path))
+
+    // -- versions --
+
+    /** The edit as it stands, kept as [name]; every version there is now, newest first. */
+    suspend fun versionsKeep(path: String, name: String): List<Version> = versions(method("versions.keep").put("path", path).put("name", name))
+    suspend fun versionsList(path: String): List<Version> = versions(method("versions.list").put("path", path))
+    suspend fun versionsRemove(path: String, id: String): List<Version> = versions(method("versions.remove").put("path", path).put("id", id))
+
+    /** The edit as it was in a version, as one undo step. */
+    suspend fun versionsRestore(path: String, id: String) = view(method("versions.restore").put("path", path).put("id", id))
+
+    private suspend fun versions(ask: JSONObject): List<Version> = (request(ask) as JSONArray).objects().map(Version::from)
+
     suspend fun redo(path: String) = view(method("edit.redo").put("path", path))
     suspend fun import(path: String, file: String) = view(method("media.import").put("path", path).put("file", file))
 
