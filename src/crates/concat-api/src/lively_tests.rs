@@ -79,7 +79,15 @@ fn an_edit_is_cut_where_the_pattern_is() {
         assert!((at - wanted).abs() < 0.04, "{starts:?}");
     }
     let end = all.last().map(|item| secs(item.start) + long(item));
-    assert!((end.expect("a shot") - 3.0).abs() < 0.08, "{end:?}");
+    // The file's own length: some builds of FFmpeg write a few frames more.
+    let whole = long(
+        &before
+            .iter()
+            .find(|(id, _)| id.to_string() == pattern)
+            .expect("it")
+            .1,
+    );
+    assert!((end.expect("a shot") - whole).abs() < 0.08, "{end:?}");
     assert!(all.iter().all(|item| item.sound.muted));
     assert_eq!(sounds(&api), 1, "the pattern's sound stays");
     undo(&mut api, &path);
@@ -214,6 +222,8 @@ fn a_collage_shows_its_clips_at_once() {
         .iter()
         .map(|file| find(&api, &path, file).0.to_string())
         .collect();
+    // The shortest, as long as this machine's FFmpeg made it.
+    let whole = long(&find(&api, &path, "b.mp4").1);
     let report = run(
         &mut api,
         &path,
@@ -226,14 +236,14 @@ fn a_collage_shows_its_clips_at_once() {
         .collect();
     for (at, item) in all.iter().enumerate() {
         assert!((secs(item.start) - 0.3 * at as f64).abs() < 1e-3);
-        assert!((secs(item.start) + long(item) - 2.0).abs() < 0.05);
+        assert!((secs(item.start) + long(item) - whole).abs() < 0.05);
         assert!(item.picture.crop.is_some());
         assert_eq!(item.masks.len(), 1);
         assert_eq!(item.sound.muted, at > 0);
     }
     assert!(all[0].lane != all[1].lane && all[1].lane != all[2].lane);
     let after = find(&api, &path, "after.mp4").1;
-    assert!((secs(after.start) - 2.0).abs() < 0.05, "no hole after it");
+    assert!((secs(after.start) - whole).abs() < 0.05, "no hole after it");
     undo(&mut api, &path);
     assert!(items(&api, &path) == before, "one step");
 
