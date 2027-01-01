@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.fire-aura"
+name = "Fire Aura"
+kind = "effect"
+category = "Cutout"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Flames rise off what is cut out. Cut the character out first."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "height"
+label = "Height"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "hue"
+label = "Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 20
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "rough"
+label = "Tongues"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "glow"
+label = "Glow"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "tint"
+label = "Light on the Figure"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.3
+title = true

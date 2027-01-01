@@ -8,7 +8,7 @@
 // strung along the line from the source through the centre and out the
 // other side. Nothing is sampled but the picture under it.
 
-struct Params { amount: f32, x: f32, y: f32, warmth: f32 }
+struct Params { amount: f32, x: f32, y: f32, warmth: f32, streak: f32, spikes: f32 }
 
 // A soft disc of `radius` about `centre`, its rim a little brighter.
 fn ghost(p: vec2<f32>, centre: vec2<f32>, radius: f32) -> f32 {
@@ -38,6 +38,15 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     light = light + vec3<f32>(0.6, 1.0, 0.7) * 0.05 * ghost(p, src + towards * 1.35, 0.02);
     light = light + soft * 0.03 * ghost(p, src + towards * 1.7, 0.12);
     light = light + vec3<f32>(1.0, 0.5, 0.7) * 0.04 * ghost(p, src + towards * 2.2, 0.05);
+    // An anamorphic lens draws the light out across the whole frame, in two
+    // thin lines and a wide soft one; a closed iris gives it rays.
+    let long = clamp(params.streak, 0.0, 100.0) / 100.0;
+    let reach = exp(-abs(d.x) / 1.1);
+    light = light + tint * long * reach * (exp(-abs(d.y) / 0.0035) * 1.5 + exp(-abs(d.y + 0.012) / 0.002) * 0.35 + exp(-abs(d.y) / 0.03) * 0.3);
+    let rays = clamp(params.spikes, 0.0, 100.0) / 100.0;
+    let turn = atan2(d.y, d.x);
+    let star = pow(abs(cos(turn * 4.0 + 0.4)), 60.0) + 0.5 * pow(abs(cos(turn * 7.0 + 1.1)), 90.0);
+    light = light + tint * rays * star * exp(-r / 0.16) * 1.2;
     let a = clamp(params.amount, 0.0, 100.0) / 100.0;
     return vec4<f32>(c.rgb + light * a * 1.3, c.a);
 }

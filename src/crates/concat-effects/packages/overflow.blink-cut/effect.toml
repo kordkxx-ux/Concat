@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.blink-cut"
+name = "Eye Blink"
+kind = "transition"
+category = "Flash"
+shelves = ["Featured"]
+order = 0
+description = "Eyelids close over the last shot, out of focus, and open on the next."
+
+[[param]]
+key = "blinks"
+label = "Blinks"
+min = 1
+max = 3
+step = 1
+default = 1
+
+[[param]]
+key = "blur"
+label = "Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "soft"
+label = "Soft Edge"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.3

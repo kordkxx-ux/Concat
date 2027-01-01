@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.elastic-cut"
+name = "Elastic Push"
+kind = "transition"
+category = "Slide"
+shelves = ["Featured"]
+order = 0
+description = "The next shot shoves the last out, overshoots and springs back, stretching as it goes."
+
+[[param]]
+key = "way"
+label = "To"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Left", "Right", "Up", "Down"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "spring"
+label = "Spring"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "stretch"
+label = "Stretch"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "blur"
+label = "Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.12

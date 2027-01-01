@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.warp-cut"
+name = "Hyperspace"
+kind = "transition"
+category = "Zoom"
+shelves = ["Featured"]
+order = 0
+description = "The shot stretches into lines of light and is gone; the next drops out of them."
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[[param]]
+key = "streaks"
+label = "Streaks"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "twist"
+label = "Twist"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 15
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.38

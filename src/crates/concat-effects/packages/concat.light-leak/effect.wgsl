@@ -6,7 +6,7 @@
 // noise, added to the picture as light. Every moment of it is worked out
 // from the time alone.
 
-struct Params { amount: f32, speed: f32, colour: f32 }
+struct Params { amount: f32, speed: f32, colour: f32, bands: f32 }
 
 // Smooth noise in 0..1 on a grid of whole numbers.
 fn noise(p: vec2<f32>) -> f32 {
@@ -46,7 +46,14 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
     let d2 = p - side;
     let pool1 = exp(-dot(d1, d1) / (0.16 * (0.6 + 0.8 * n)));
     let pool2 = exp(-dot(d2, d2) / (0.1 * (0.6 + 0.8 * m)));
-    let leak = hot * pool1 * (0.5 + n) + soft * pool2 * (0.4 + m);
+    var leak = hot * pool1 * (0.5 + n) + soft * pool2 * (0.4 + m);
+    // Bands of it stand across the frame, white where they are hottest, as
+    // at the end of a roll.
+    let over = clamp(params.bands, 0.0, 100.0) / 100.0;
+    let across = p.x + (n - 0.5) * 0.25 + p.y * 0.12;
+    let wave = noise(vec2<f32>(across * 1.7 - t * 1.9, t * 0.8)) * 0.65 + noise(vec2<f32>(across * 5.0 - t * 2.6, t)) * 0.35;
+    let band = smoothstep(0.52, 0.86, wave) * over;
+    leak = leak * (1.0 - 0.6 * over) + hot * band * 0.8 + soft * band * band * 0.4 + vec3<f32>(1.0, 0.95, 0.88) * pow(band, 4.0) * 0.5;
     let a = clamp(params.amount, 0.0, 100.0) / 100.0;
     return vec4<f32>(c.rgb + leak * a * 1.4, c.a);
 }
