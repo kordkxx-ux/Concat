@@ -1043,6 +1043,9 @@ impl<'a> Run<'a> {
         // Their own hits belong to the cut, not to the way in.
         self.chain(copy, |effects| {
             effects.retain(|effect| !crate::insight::LOUD.contains(&effect.package.as_str()));
+            // Over black, the rim of the background they were cut out of
+            // would be a halo.
+            effects.insert(0, effect_of("overflow.clean-edge", &BTreeMap::new()));
             if outline {
                 effects.push(effect_of(
                     "overflow.outline",
