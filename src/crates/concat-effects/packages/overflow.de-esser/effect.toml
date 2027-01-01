@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.de-esser"
+name = "De-esser"
+kind = "audio"
+category = "Clean"
+order = 3
+intensity = "amount"
+description = "Takes the edge off a sharp s and sh."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[ffmpeg]
+chain = "deesser=i={fixed(amount / 100, 2)}:m=0.5:f=0.5"

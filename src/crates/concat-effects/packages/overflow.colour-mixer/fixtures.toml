@@ -1,0 +1,19 @@
+# Flat, the mixer leaves every colour alone; one colour pushed moves that
+# colour and not a grey.
+
+[[probe]]
+name = "default"
+input = [0.3, 0.2, 0.12, 1]
+expect = [0.3, 0.2, 0.12, 1]
+
+[[probe]]
+name = "a grey is nobody's"
+at = "max"
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.18, 0.18, 0.18, 1]
+
+[[probe]]
+name = "red is not blue's"
+params = { blue_s = -100, blue_l = 100, blue_h = 50 }
+input = [0.5, 0.05, 0.05, 1]
+expect = [0.5, 0.05, 0.05, 1]

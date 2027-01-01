@@ -281,7 +281,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "speech" -> Panel.Speech
                 "ai", "ai.plan", "ai.done" -> Panel.Ai
                 "critic" -> Panel.Critic
-                "colour" -> Panel.Colour
+                "colour", "curves", "wheels", "mixer" -> Panel.Colour
                 "cutout" -> Panel.Cutout
                 "headbump" -> Panel.HeadBump
                 "mixtape" -> Panel.Mixtape
@@ -291,7 +291,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "script" -> Panel.Script
                 "captionlist" -> Panel.CaptionList
                 "track" -> Panel.Track
-                "sounds", "voice", "volume", "duck" -> Panel.Sound
+                "sounds", "voice", "volume", "duck", "soundstyles", "equalizer", "process" -> Panel.Sound
                 else -> null
             },
         )
@@ -302,6 +302,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "voice" -> SoundTab.Voice
                 "volume" -> SoundTab.Volume
                 "duck" -> SoundTab.Duck
+                "soundstyles" -> SoundTab.Styles
+                "equalizer" -> SoundTab.Equalizer
+                "process" -> SoundTab.Process
                 else -> SoundTab.Shelf
             },
         )
@@ -734,6 +737,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                         library = LibraryTab.Filters
                                     },
                                     onClose = close,
+                                    start = when (startTool) {
+                                        "curves" -> ColourPage.Curves
+                                        "wheels" -> ColourPage.Wheels
+                                        "mixer" -> ColourPage.Mixer
+                                        else -> ColourPage.Ready
+                                    },
+                                    scopes = startTool == "wheels",
                                 )
                                 Panel.Cutout -> CutoutPanel(model, bridge, close, onBrush = { panel = Panel.Brush })
                                 Panel.Aspect -> view?.let { v -> AspectPanel(v, { model.setAspect(it.width, it.height) }, close) }
@@ -1360,6 +1370,9 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
                 "fromphone" -> false to a.addAudio
                 "voice" -> (a.soundTab == SoundTab.Voice) to { a.openSound(SoundTab.Voice) }
                 "duck" -> (a.soundTab == SoundTab.Duck) to { a.openSound(SoundTab.Duck) }
+                "soundstyles" -> (a.soundTab == SoundTab.Styles) to { a.openSound(SoundTab.Styles) }
+                "equalizer" -> (a.soundTab == SoundTab.Equalizer) to { a.openSound(SoundTab.Equalizer) }
+                "process" -> (a.soundTab == SoundTab.Process) to { a.openSound(SoundTab.Process) }
                 "volume" -> (a.soundTab == SoundTab.Volume) to { a.openSound(SoundTab.Volume) }
                 "voiceover" -> (panel == Panel.Voiceover) to open(Panel.Voiceover)
                 "speech" -> (panel == Panel.Speech) to open(Panel.Speech)
@@ -1446,6 +1459,9 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
     val volume = sound(ConcatIcons.Volume, R.string.phoneCommon_volume, SoundTab.Volume)
     val voice = sound(ConcatIcons.Mic, R.string.voice_title, SoundTab.Voice)
     val duck = sound(ConcatIcons.Meter, R.string.phoneSound_duck, SoundTab.Duck)
+    val styles = sound(ConcatIcons.Sparkle, R.string.phoneSound_styles, SoundTab.Styles)
+    val equalizer = sound(ConcatIcons.Sliders, R.string.phoneSound_equalizer, SoundTab.Equalizer)
+    val process = sound(ConcatIcons.Waveform, R.string.phoneSound_process, SoundTab.Process)
     val apart = selected.soundOf != null || a.view?.clips.orEmpty().any { it.soundOf == selected.id }
     val detach = Tool(ConcatIcons.Link, stringResource(if (apart) R.string.studio_reattachAudio else R.string.studio_detachAudio), active = apart, onClick = m::toggleDetached)
     val shots = Tool(ConcatIcons.Film, stringResource(R.string.phoneScenes_title), onClick = m::splitScenes)
@@ -1479,7 +1495,7 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
             Group.Look -> listOfNotNull(effects, onLayer.takeIf { laid > 0 }, presets, hits, react, colour, filters, motionBlur, transition.takeIf { selected.trackId == mainTrackId }, opacity)
             Group.Move -> listOfNotNull(remap.takeIf { video }, speed, headBump, animation, follow, link)
             Group.Frame -> listOfNotNull(transform, crop, cutout, mask, brush, steady.takeIf { video }, reframe.takeIf { video }, flip, reset)
-            Group.Sound -> if (video) listOf(volume, mute, fade, voice, duck, detach, beatMarks, captions) else listOf(captions)
+            Group.Sound -> if (video) listOf(volume, mute, styles, equalizer, process, fade, voice, duck, detach, beatMarks, captions) else listOf(captions)
         }
     }
     return buildList {
@@ -1506,6 +1522,9 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
         if (audio || grouped) add(volume)
         if (grouped) add(colour)
         if (grouped) add(filters)
+        if (audio) add(styles)
+        if (audio) add(equalizer)
+        if (audio) add(process)
         if (audio) add(voice)
         if (audio) add(duck)
         if (audio && apart) add(detach)

@@ -204,6 +204,13 @@ impl Preview {
         self.playback.is_playing()
     }
 
+    /// The loudest sample each side has played since this was last asked,
+    /// left then right, 1 full scale: what level meters move by.
+    pub fn levels(&self) -> Vec<f32> {
+        let (left, right) = self.playback.take_levels();
+        vec![left, right]
+    }
+
     /// Starts playback from the playhead (from the start, at the end).
     pub fn play(&self) {
         let duration = self.duration();

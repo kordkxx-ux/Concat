@@ -1,0 +1,13 @@
+[[case]]
+name = "default"
+chain = "stereotools=slev=1.600:balance_out=0.00,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "minimum"
+at = "min"
+chain = "stereotools=slev=0.016:balance_out=-1.00,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "maximum"
+at = "max"
+chain = "stereotools=slev=3.000:balance_out=1.00,alimiter=limit=0.97:level=false:latency=true"

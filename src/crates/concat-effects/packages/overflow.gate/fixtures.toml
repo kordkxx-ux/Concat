@@ -1,0 +1,13 @@
+[[case]]
+name = "default"
+chain = "agate=threshold=0.01000:range=0.03162:ratio=8:attack=5:release=200.0"
+
+[[case]]
+name = "minimum"
+at = "min"
+chain = "agate=threshold=0.00032:range=0.50119:ratio=8:attack=5:release=20.0"
+
+[[case]]
+name = "maximum"
+at = "max"
+chain = "agate=threshold=0.31623:range=0.00100:ratio=8:attack=5:release=1000.0"
