@@ -189,7 +189,13 @@ mod tests {
         let mut meter = Meter::default();
         assert_eq!(meter.read().lufs, None);
         meter.feed(&vec![0; 48_000 * 4]);
-        assert_eq!(meter.read(), Loudness { lufs: None, peak: 0.0 });
+        assert_eq!(
+            meter.read(),
+            Loudness {
+                lufs: None,
+                peak: 0.0
+            }
+        );
         let mut short = Meter::default();
         tone(&mut short, 1000.0, -20.0, 0.1);
         assert!((short.read().lufs.expect("loud") + 20.0).abs() < 0.5);

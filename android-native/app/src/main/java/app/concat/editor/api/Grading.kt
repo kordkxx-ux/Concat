@@ -249,21 +249,24 @@ object AutoColour {
         // Halfway to where a well exposed picture's middle sits, and no further than its bright end can go.
         val middle = part(0.5).coerceAtLeast(0.02)
         val room = GAMMA * log2(1 / part(0.98).coerceIn(0.2, 1.0)) + 0.35
-        val stops = (GAMMA * log2(0.45 / middle) * 0.45).coerceIn(-0.7, 1.3).coerceAtMost(room) * amount
+        // A bright picture is meant bright, mostly: it is taken down a little, and only when it is blown.
+        // A picture with nothing bright in it was shot too dark, whatever its middle is.
+        val unlit = GAMMA * log2(0.92 / part(0.98).coerceIn(0.2, 1.0)) * 0.75
+        val stops = maxOf(GAMMA * log2(0.45 / middle) * 0.45, unlit).coerceIn(if (part(0.9) > 0.97) -0.35 else 0.0, 1.6).coerceAtMost(room.coerceAtLeast(0.0)) * amount
         out["exposure"] = stops
         val brighter = 2.0.pow(stops / GAMMA)
         val low = part(0.01) * brighter
         val high = part(0.99) * brighter
-        out["blacks"] = ((0.02 - low) / 0.1 * 100).coerceIn(-70.0, 30.0) * amount
-        out["whites"] = ((0.97 - high) / 0.1 * 100).coerceIn(-60.0, 70.0) * amount
+        out["blacks"] = ((0.03 - low) / 0.1 * 100).coerceIn(-45.0, 30.0) * amount
+        out["whites"] = ((0.97 - high) / 0.1 * 100).coerceIn(-50.0, 45.0) * amount
         val spread = (part(0.9) - part(0.1)) * brighter
         out["contrast"] = ((0.52 - spread) * 60).coerceIn(0.0, 18.0) * amount
         out["saturation"] = ((0.34 - colour / levels.size) * 60).coerceIn(0.0, 14.0) * amount
         if (greys > levels.size / 25) {
             val (kelvin, tint) = whiteFor(DoubleArray(3) { neutral[it] / greys })
-            // Six tenths of the way: an evening stays an evening.
-            out["temperature"] = 6500 + (kelvin - 6500) * 0.6 * amount
-            out["tint"] = tint * 0.6 * amount
+            // Three quarters of the way: an evening stays an evening.
+            out["temperature"] = 6500 + (kelvin - 6500) * 0.75 * amount
+            out["tint"] = tint * 0.75 * amount
         }
         return out.mapValues { (key, value) -> if (key == "exposure") Math.round(value * 100) / 100.0 else Math.round(value).toDouble() }
             .filter { (key, value) -> value != if (key == "temperature") 6500.0 else 0.0 }

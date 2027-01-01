@@ -496,9 +496,11 @@ fn every_sound_effect_plays_from_end_to_end_of_its_knobs() {
                     )
                 })
                 .collect();
-            desk.edit(json!({ "op": "updateClip", "clipId": voice, "patch": { "filters": [
+            desk.edit(
+                json!({ "op": "updateClip", "clipId": voice, "patch": { "filters": [
                 { "id": package["id"], "params": params, "enabled": true }
-            ] } }));
+            ] } }),
+            );
             let heard = loud(&mut desk);
             let heard = heard.unwrap_or_else(|why| panic!("{} at {end}: {why}", package["id"]));
             eprintln!("{} at {end}: {heard:?}, plain {plain:.1}", package["id"]);

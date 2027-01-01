@@ -45,10 +45,7 @@ impl Api {
                 Some(folder),
             );
             // A silenced clip is measured as it would be heard.
-            let pieces = alone
-                .iter()
-                .flat_map(concat_export::audio_pieces)
-                .collect();
+            let pieces = alone.iter().flat_map(concat_export::audio_pieces).collect();
             parts.push((clip_id.clone(), pieces));
         }
         Ok(move || {

@@ -10,10 +10,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -117,7 +121,7 @@ private fun shown(level: Float): Float = if (level <= 0f) 0f else (1 + 20 * log1
 internal fun MeterBars(left: Float, right: Float, over: Boolean, onClear: () -> Unit) {
     val name = stringResource(if (over) R.string.phoneSound_clipping else R.string.phoneSound_meter)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Radii.md)).clickable(onClick = onClear).semantics { contentDescription = name },
+        Modifier.fillMaxWidth().clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClear).semantics { contentDescription = name },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
     ) {
         Canvas(Modifier.weight(1f).height(18.dp)) {
@@ -162,17 +166,17 @@ internal fun StylesPage(editor: EditorViewModel, ui: EditorUi, clip: Clip) {
 @Composable
 internal fun StyleCards(worn: String?, enabled: Boolean, onPick: (String) -> Unit) {
     for (pair in SoundStyles.ALL.chunked(2)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             for (style in pair) {
                 val card = STYLE_CARDS.getValue(style.id)
                 val on = style.id == worn
                 val shape = RoundedCornerShape(Radii.md)
                 Column(
-                    Modifier.weight(1f).clip(shape).background(if (on) ConcatColors.accentSoft else ConcatColors.panel).border(1.dp, if (on) ConcatColors.accent else ConcatColors.line, shape)
+                    Modifier.weight(1f).fillMaxHeight().clip(shape).background(if (on) ConcatColors.accentSoft else ConcatColors.panel).border(1.dp, if (on) ConcatColors.accent else ConcatColors.line, shape)
                         .clickable(enabled = enabled, role = Role.RadioButton) { onPick(style.id) }.semantics { selected = on }.padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     Text(stringResource(card.name), style = ConcatType.label, color = if (on) ConcatColors.accentHover else ConcatColors.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(card.note), style = ConcatType.caption, color = ConcatColors.fgDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(card.note), style = ConcatType.caption, color = ConcatColors.fgDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -368,6 +372,7 @@ internal fun ProcessList(clip: Clip, enabled: Boolean, onSet: (id: String, name:
                     if (enabled) onSet(process.id, name, if (on) AppliedEffect.fresh(process.id).apply { getJSONObject("params").let { params -> process.turns.forEach { params.put(it.key, it.rest.toDouble()) } } } else null)
                 })
             }
+            if (link != null) Spacer(Modifier.height(6.dp))
             if (link != null) for (turn in process.turns) {
                 val told = (link.params[turn.key] ?: turn.rest.toDouble()).toFloat()
                 var held by remember(clip.id, process.id, turn.key, told) { mutableFloatStateOf(told) }

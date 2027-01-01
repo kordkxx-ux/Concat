@@ -963,9 +963,9 @@ pub enum Request {
         #[serde(default)]
         per_second: Option<f32>,
     },
-    /// How loud each of these clips is as it is heard in the edit - its
-    /// volume, fades and sound effects in it, whatever else plays left out
-    /// - by the measure platforms turn videos up and down by. Nothing is
+    /// How loud each of these clips is as it is heard in the edit, by the
+    /// measure platforms turn videos up and down by: its volume, fades and
+    /// sound effects count, whatever else plays does not. Nothing is
     /// changed: a clip's volume times `10^((wanted - lufs) / 20)` brings it
     /// to the loudness wanted.
     #[serde(rename = "clips.loudness")]
