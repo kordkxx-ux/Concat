@@ -38,6 +38,8 @@ global Paint {
             : kind == ClipKind.transition ? Theme.kind-transition
             : kind == ClipKind.shape ? Theme.kind-shape
             : kind == ClipKind.sound-layer ? Theme.kind-sound-layer
+            : kind == ClipKind.group ? Theme.kind-group
+            : kind == ClipKind.camera ? Theme.kind-camera
             : Theme.kind-video;
     }
     public pure function well(kind: ClipKind) -> color {
@@ -50,6 +52,8 @@ global Paint {
             : kind == ClipKind.transition ? Theme.kind-transition-well
             : kind == ClipKind.shape ? Theme.kind-shape-well
             : kind == ClipKind.sound-layer ? Theme.kind-sound-layer-well
+            : kind == ClipKind.group ? Theme.kind-group-well
+            : kind == ClipKind.camera ? Theme.kind-camera-well
             : Theme.kind-video-well;
     }
     /// The bars laid over the picture - a look, an effect, a grade, a
@@ -68,6 +72,8 @@ global Paint {
             : kind == ClipKind.transition ? Glyph.transition
             : kind == ClipKind.shape ? Glyph.shapes
             : kind == ClipKind.sound-layer ? Glyph.waveform
+            : kind == ClipKind.group ? Glyph.layers
+            : kind == ClipKind.camera ? Glyph.camera
             : Glyph.film;
     }
 }
@@ -175,6 +181,8 @@ component Clip inherits Rectangle {
     /// an edge: a click, at this x in the clip. The playhead goes there.
     callback clicked(x: length);
     callback context-requested();
+    /// Clicked twice: a group is gone into.
+    callback opened();
     /// The pointer over this clip, at this x in it, and then not. For the
     /// preview axis: a hover belongs to the surface under the pointer, and
     /// the lanes' floor cannot hear through a clip.
@@ -196,6 +204,7 @@ component Clip inherits Rectangle {
     property <bool> all-strip: root.item.kind == ClipKind.text
         || Paint.over-picture(root.item.kind)
         || root.item.kind == ClipKind.sound-layer
+        || root.item.kind == ClipKind.camera
         || root.item.kind == ClipKind.shape;
     property <length> header-h: root.all-strip ? root.height : 17px;
     /// An all-strip clip wears its kind's mark before its name, the way a
@@ -465,6 +474,32 @@ component Clip inherits Rectangle {
             stroke: Theme.beat-mark;
             stroke-width: 1px;
         }
+        // The drums heard for the effects tied to them, hanging from the top
+        // of the sound: a kick's tick and a snare's, as long as it was hard.
+        if root.item.kicks != "": Path {
+            x: 0;
+            y: root.banded ? root.frames-h : 0px;
+            width: parent.width;
+            height: Theme.beat-rail * 1.5;
+            commands: root.item.kicks;
+            viewbox-width: 1;
+            viewbox-height: 1;
+            fit: fill;
+            stroke: Theme.mark-kick;
+            stroke-width: 2px;
+        }
+        if root.item.snares != "": Path {
+            x: 0;
+            y: root.banded ? root.frames-h : 0px;
+            width: parent.width;
+            height: Theme.beat-rail * 1.5;
+            commands: root.item.snares;
+            viewbox-width: 1;
+            viewbox-height: 1;
+            fit: fill;
+            stroke: Theme.mark-snare;
+            stroke-width: 2px;
+        }
         if root.item.bars != "": Path {
             x: 0;
             y: parent.height - Theme.beat-rail;
@@ -612,6 +647,10 @@ component Clip inherits Rectangle {
         enabled: !root.locked;
         mouse-cursor: root.tool == TimelineTool.split ? MouseCursor.crosshair
             : root.edge-at >= 0 ? MouseCursor.ew-resize : MouseCursor.grab;
+
+        double-clicked => {
+            if (root.item.kind == ClipKind.group) { root.opened(); }
+        }
 
         changed mouse-x => {
             if (self.has-hover && !self.pressed) { root.hovered(self.mouse-x); }
@@ -1326,6 +1365,7 @@ export component Lanes inherits Rectangle {
     /// where it opens is decided here, because only this side knows where the
     /// pointer was.
     callback clip-context(id: string);
+    callback clip-opened(id: string);
     callback menu-selected(id: string);
 
     in property <[MenuItemData]> menu-items;
@@ -1685,6 +1725,7 @@ export component Lanes inherits Rectangle {
             }
             hovered(x) => { root.hover-at(self.x + x); }
             hover-ended => { root.hover-off(); }
+            opened => { root.clip-opened(entry.id); }
             context-requested => {
                 // Captured before the round trip: by the time the items come
                 // back the pointer may have moved, and a menu that opens away

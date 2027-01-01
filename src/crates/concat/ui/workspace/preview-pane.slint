@@ -1054,6 +1054,9 @@ export component PreviewPane inherits Rectangle {
     in property <bool> cropping;
     in property <bool> croppable;
     callback crop-toggled();
+    /// A group's own timeline is up, and the way out of it.
+    in property <bool> group-open;
+    callback group-left();
     /// The shape the crop frame is held to, in the order Rust lists them
     /// (`CROP_SHAPES`), and the crop taken off altogether.
     in-out property <int> crop-shape;
@@ -1674,6 +1677,38 @@ export component PreviewPane inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+
+    // Out of the group whose clips are on the lanes.
+    if root.group-open && !root.full: Rectangle {
+        x: 12px;
+        y: 46px;
+        width: way.preferred-width;
+        height: 28px;
+        border-radius: self.height / 2;
+        background: leave.has-hover ? Theme.field-hover : Theme.raised;
+        border-width: 1px;
+        border-color: Theme.accent;
+
+        way := HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 13px;
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Icon { glyph: Glyph.chevron-left; size: 13px; tint: Theme.accent; }
+            }
+            Text {
+                text: I18n.t("phoneRig.leave");
+                color: Theme.fg;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+            }
+        }
+        leave := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.group-left(); }
         }
     }
 

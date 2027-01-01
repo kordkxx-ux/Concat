@@ -13,10 +13,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use concat_doc::model::{self as dm, ItemId, LaneId, Model};
-use concat_doc::{Rate, TickDur};
+use concat_doc::{Document, Rate, TickDur};
 use concat_effects::Catalogue;
 use concat_footage::action::{Action, STEP};
 use concat_footage::hits::Hit;
+use concat_host::AppDirs;
 use serde_json::{Value, json};
 
 use crate::beats::{Song, known_song, source_of};
@@ -347,17 +348,12 @@ impl Api {
 
     /// [`crate::Request::ClipsScenes`].
     pub(crate) fn find_scenes(&mut self, path: &str, clip_id: &str) -> Result<Started, ApiError> {
-        let (item, file, project) = {
+        let (shots, project) = {
             let session = self.session(path)?;
-            let document = session.document();
-            let no = || ApiError::invalid(format!("no clip {clip_id} on the timeline"));
-            let id: ItemId = clip_id.parse().map_err(|_| no())?;
-            let item = document.items.get(id).ok_or_else(no)?;
-            let file = media_of(&document, item)
-                .filter(|media| media.kind == dm::MediaKind::Video)
-                .map(|media| media.path.clone())
-                .ok_or_else(|| ApiError::invalid("only a video has shots to find"))?;
-            (dm::Item::clone(item), file, session.path().to_owned())
+            (
+                Shots::of(&session.document(), clip_id)?,
+                session.path().to_owned(),
+            )
         };
         let started = Started {
             job: self.jobs.mint(),
@@ -381,9 +377,9 @@ impl Api {
                     });
                 }
             };
-            match Action::of(&dirs, Path::new(&file), 2, &never, &mut said) {
-                Ok(action) => Event::ScenesDone {
-                    cuts: shots_of(&item, &action, 0.15),
+            match shots.run(&dirs, &never, &mut said) {
+                Ok(cuts) => Event::ScenesDone {
+                    cuts,
                     job,
                     path: project,
                     clip_id,
@@ -402,6 +398,42 @@ impl Api {
         let dirs = self.dirs.clone();
         let document = self.session(path)?.document();
         Ok(judged(&dirs, &document))
+    }
+}
+
+/// A clip to be looked through for changes of shot. See
+/// [`crate::Request::ClipsScenes`].
+pub struct Shots {
+    item: dm::Item,
+    file: String,
+}
+
+impl Shots {
+    /// A video clip's.
+    pub fn of(document: &Document<Model>, clip_id: &str) -> Result<Shots, ApiError> {
+        let no = || ApiError::invalid(format!("no clip {clip_id} on the timeline"));
+        let id: ItemId = clip_id.parse().map_err(|_| no())?;
+        let item = document.items.get(id).ok_or_else(no)?;
+        let file = media_of(document, item)
+            .filter(|media| media.kind == dm::MediaKind::Video)
+            .map(|media| media.path.clone())
+            .ok_or_else(|| ApiError::invalid("only a video has shots to find"))?;
+        Ok(Shots {
+            item: dm::Item::clone(item),
+            file,
+        })
+    }
+
+    /// Looks, unless somebody has; the places on the timeline the clip can
+    /// be cut at, in order.
+    pub fn run(
+        &self,
+        dirs: &AppDirs,
+        cancel: &std::sync::atomic::AtomicBool,
+        said: &mut dyn FnMut(f32),
+    ) -> Result<Vec<f64>, concat_core::Halt> {
+        let action = Action::of(dirs, Path::new(&self.file), 2, cancel, said)?;
+        Ok(shots_of(&self.item, &action, 0.15))
     }
 }
 

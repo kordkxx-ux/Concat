@@ -40,6 +40,12 @@ impl Studio {
             "delete-right" => self.delete_to_playhead(PlayheadSide::Right),
             // C: the picture selected is cropped on the monitor, or let go.
             "crop" => self.toggle_crop(),
+            // Clips put together as one, and a group taken apart.
+            "group" => self.group_selected(),
+            "ungroup" => self.ungroup_selected(),
+            "leave-group" => {
+                self.leave_group();
+            }
             "select-all" => self.select_all(),
             // The phone's way out of the clip tools: nothing selected, the
             // way a press on an empty lane leaves it.
@@ -221,6 +227,22 @@ impl Studio {
                 self.inspector_jump = (self.inspector_jump.0 + 1, "Video", "Enhance");
             }
             "export-audio" => self.export_clip_audio(id),
+            // The clip right-clicked, or the selection when it is one of it.
+            "group" | "ungroup" | "untie" => {
+                self.flush_commit();
+                if !self.selection.iter().any(|held| held == id) {
+                    self.selection = vec![id.to_owned()];
+                    self.transition_selected = None;
+                }
+                match action {
+                    "group" => self.group_selected(),
+                    "ungroup" => self.ungroup_selected(),
+                    _ => self.rig_tie(&self.rig_chosen(), None),
+                }
+            }
+            "open-group" => self.open_group(id),
+            "camera" => self.add_camera(),
+            "split-shots" => self.split_shots(id),
             // One of the two ways, or back to the recording when that way
             // is the one already on; on the selection when the clip is in
             // it, else on the clip alone.
