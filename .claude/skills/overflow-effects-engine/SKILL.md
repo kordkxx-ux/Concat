@@ -11,7 +11,7 @@ description: Add or fix an OverFlow effect, transition or filter package: effect
 - Presets, several packages with their knobs: `android-native/app/src/main/assets/presets.json`.
 
 ## Writing one
-1. Search first: 250 packages are there. A knob or a preset is often enough.
+1. Search first: some 300 packages are there. A knob or a preset is often enough.
 2. `struct Params` has the manifest's keys in the manifest's order.
 3. `sample(uv)` reads the picture, `frame.size`, `frame.time`, `frame.clip_time`, `hash`, `luma` are given. `space = "display"` for looks drawn by eye, the default is linear light.
 4. A shader sees one frame. Showing frames again is done where the frame is chosen: a `[repeat]` table naming the knobs, `Clip::repeat` in `concat-core`. A layer has no frames to repeat.

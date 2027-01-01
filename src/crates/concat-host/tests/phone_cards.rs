@@ -104,7 +104,21 @@ impl Card {
             | "glitch-frame-loop"
             | "glitch-low-fps"
             | "impact-freeze-impact" => Scene::Footage,
-            "city-lights"
+            "embers"
+            | "fog"
+            | "lightning"
+            | "sparkle"
+            | "night-vision"
+            | "focus-in"
+            | "particles-ash-and-embers"
+            | "particles-magic-dust"
+            | "particles-thunderstorm"
+            | "particles-gold-rain"
+            | "impact-lightning-strike"
+            | "impact-focus-punch"
+            | "glow-stage-flare"
+            | "style-night-raid"
+            | "city-lights"
             | "neon"
             | "night"
             | "wet-street"
@@ -115,9 +129,25 @@ impl Card {
             | "shake-brainrot-chaos"
             | "glitch-neon-tear"
             | "glitch-cyber-break" => Scene::Night,
-            "old-film" | "style-cartoon" | "style-game-boy" | "style-thermal-cam"
-            | "style-vhs-tape" | "style-torn-poster" | "style-manga-page" | "style-manga-rush"
-            | "style-comic-panels" | "style-underwater" => Scene::Day,
+            "old-film"
+            | "style-cartoon"
+            | "style-game-boy"
+            | "style-thermal-cam"
+            | "style-vhs-tape"
+            | "style-torn-poster"
+            | "style-manga-page"
+            | "style-manga-rush"
+            | "style-comic-panels"
+            | "style-underwater"
+            | "style-terminal"
+            | "style-ascii-in-colour"
+            | "style-home-video"
+            | "style-pop-art-print"
+            | "style-oil-painting"
+            | "style-notebook-sketch"
+            | "style-coloured-pencil"
+            | "style-liquid-gold"
+            | "style-oil-slick" => Scene::Day,
             _ if look => Scene::Day,
             _ => match category {
                 "Color" | "Colour" | "Basic" | "Stylize" | "Retro" => Scene::Day,
@@ -136,12 +166,28 @@ impl Card {
             | "blur-frame"
             | "live-blur"
             | "glow-electric-edges"
+            | "glow-stage-flare"
+            | "glow-gleam"
+            | "glow-glitter"
+            | "glow-end-of-the-roll"
+            | "embers"
+            | "fog"
+            | "lightning"
+            | "sparkle"
+            | "focus-in"
+            | "light-sweep"
+            | "night-vision"
+            | "camcorder"
+            | "style-night-raid"
+            | "impact-lightning-strike"
+            | "impact-focus-punch"
             | "shake-brainrot-chaos"
             | "glitch-neon-tear"
             | "glitch-cyber-break"
             | "colour-dark-cinema" => false,
             "style-cartoon" | "style-game-boy" | "style-thermal-cam" | "style-vhs-tape"
             | "old-film" => true,
+            _ if name.starts_with("particles-") => false,
             _ => {
                 look || matches!(scene, Scene::Keyed(_) | Scene::Sparks | Scene::Night)
                     || matches!(
@@ -153,11 +199,14 @@ impl Card {
         // Slow ones need longer to be seen moving; ones on a beat or a
         // clock go round in one strip.
         let apart = match name {
-            "handheld" | "light-leak" | "card" | "falling-dust" => 260,
+            "handheld" | "light-leak" | "card" | "falling-dust" | "fog" => 260,
             "kaleidoscope" | "mirror-tunnel" | "cube" | "prism" | "shake-camera-man"
             | "style-kaleidoscope" | "turbulent" | "displace" => 160,
             "tunnel" | "style-wormhole" | "style-underwater" | "style-acid-trip" | "pixel-melt"
-            | "hologram" => 110,
+            | "hologram" | "droste" | "style-endless-fall" | "glass-pane" | "style-glass-drop"
+            | "chrome" | "style-liquid-gold" | "style-oil-slick" | "camcorder"
+            | "style-home-video" | "sparkle" | "glow-glitter" | "wet-glass"
+            | "style-rainy-window" | "light-sweep" | "glow-gleam" => 110,
             "beat-pulse"
             | "beat-shake"
             | "zoom-pulse"
@@ -166,6 +215,7 @@ impl Card {
             | "heartbeat"
             | "shake-heartbeat-red"
             | "drill"
+            | "focus-in"
             | "shake-drill-in"
             | "strobe" => 50,
             "head-bump" => 55,

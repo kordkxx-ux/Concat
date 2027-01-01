@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.fold-cut"
+name = "Turning Slats"
+kind = "transition"
+category = "Slide"
+shelves = ["Featured"]
+order = 0
+description = "The frame stands on upright slats that turn like a billboard, the last shot on one side and the next on the other."
+
+[[param]]
+key = "slats"
+label = "Slats"
+min = 2
+max = 24
+step = 1
+default = 8
+
+[[param]]
+key = "lag"
+label = "Spread"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "shade"
+label = "Shade"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "axis"
+label = "Slats Lie"
+type = "enum"
+values = [0, 1]
+labels = ["Upright", "Flat"]
+min = 0
+max = 1
+step = 1
+default = 0
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.5

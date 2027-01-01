@@ -41,5 +41,14 @@ default = 0
 min = 0
 max = 3
 
+[[param]]
+key = "bands"
+label = "Film Bands"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
 [wgsl]
 entry = "effect.wgsl"

@@ -488,7 +488,7 @@ fun LibraryTile(card: String, name: String, picked: Boolean, heart: Boolean, kin
 }
 
 private val CATEGORY_ORDER = listOf(
-    "Own", "Imported", "Shake", "Glitch", "Impact", "Flash", "Motion", "Light", "Glow", "Color", "Colour", "Cutout", "Distort", "Blur", "Stylize", "Style", "Split & Mirror", "Retro", "Film", "Basic",
+    "Own", "Imported", "Shake", "Glitch", "Impact", "Flash", "Motion", "Light", "Glow", "Particles", "Color", "Colour", "Cutout", "Distort", "Blur", "Stylize", "Style", "Split & Mirror", "Retro", "Film", "Basic",
 )
 
 private fun rank(category: String): Int = CATEGORY_ORDER.indexOf(category).let { if (it < 0) 99 else it }
@@ -504,6 +504,7 @@ fun categoryLabel(name: String): String = when (name) {
     "Flash" -> stringResource(R.string.phoneLibrary_flash)
     "Motion" -> stringResource(R.string.phoneLibrary_motion)
     "Light", "Glow" -> stringResource(R.string.phoneLibrary_light)
+    "Particles" -> stringResource(R.string.phoneLibrary_particles)
     "Color", "Colour" -> stringResource(R.string.phoneLibrary_colour)
     "Cutout" -> stringResource(R.string.phoneLibrary_cutout)
     "Distort" -> stringResource(R.string.phoneLibrary_distort)

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.dot-cut"
+name = "Dot Print"
+kind = "transition"
+category = "Wipe"
+shelves = ["Featured"]
+order = 0
+description = "Dots of the next shot grow across the last one till they meet, as in a comic."
+
+[[param]]
+key = "angle"
+label = "Angle"
+unit = "°"
+min = -180
+max = 180
+step = 1
+default = 20
+
+[[param]]
+key = "size"
+label = "Dot Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "soft"
+label = "Spread"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "ring"
+label = "Ring"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "hue"
+label = "Ring Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 330
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.5

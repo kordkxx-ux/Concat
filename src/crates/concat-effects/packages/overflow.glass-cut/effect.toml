@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.glass-cut"
+name = "Ribbed Glass"
+kind = "transition"
+category = "Distort"
+shelves = ["Featured"]
+order = 0
+description = "A pane of ribbed glass slides over the last shot and off the next."
+
+[[param]]
+key = "ribs"
+label = "Ribs"
+min = 4
+max = 60
+step = 1
+default = 16
+
+[[param]]
+key = "bend"
+label = "Bend"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "lag"
+label = "Spread"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.5

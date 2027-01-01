@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.sparkle"
+name = "Sparkle"
+kind = "effect"
+category = "Light"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Stars twinkle on the brightest spots: jewellery, water, eyes, lamps."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 85
+
+[[param]]
+key = "size"
+label = "Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "least"
+label = "Brightest Only"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "count"
+label = "Count"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "speed"
+label = "Twinkle"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "colour"
+label = "Colour"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 20
+
+[[param]]
+key = "angle"
+label = "Angle"
+unit = "°"
+min = -45
+max = 45
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[[wgsl.pass]]
+target = "found"
+shrink = ["8", "8"]
+
+[card]
+moment = 0.4
