@@ -95,6 +95,7 @@ class AiHands(private val app: ConcatApplication, private val path: String) {
             if (heard == null) "There is no song on the timeline." else JSONObject().put("tempo", heard.opt("tempo")).put("beats", heard.optJSONArray("beats")?.length() ?: 0).put("next", "get_audio_beat_map has every beat and the drop in the timeline's seconds").toString()
         }
         EditTools.HEADS -> JSONObject().put("heads", JSONArray(desk.bridge.heads(clip(input, desk)))).toString()
+        EditTools.WATCH -> JSONObject().put("shots", desk.bridge.watch(clip(input, desk))).toString()
         EditTools.FOLLOW -> follow(clip(input, desk), input, desk)
         EditTools.SPEECH -> Spoken.told(script(desk), words = seer)
         EditTools.SOUNDS -> {
@@ -380,6 +381,6 @@ class AiHands(private val app: ConcatApplication, private val path: String) {
         const val SIDE = 640
         val COLOURS = listOf("exposure", "contrast", "saturation", "highlights", "shadows", "sharpen", "fade", "vignette")
         /** The engine's actions that the model on the phone asks for beside the app's own. */
-        val SMALL = Plan.WHOLE + "head_bump"
+        val SMALL = Plan.WHOLE - "repeat_edit" + "head_bump"
     }
 }

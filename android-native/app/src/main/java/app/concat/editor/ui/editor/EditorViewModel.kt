@@ -32,6 +32,7 @@ import app.concat.editor.api.ShapeCard
 import app.concat.editor.api.Sounding
 import app.concat.editor.api.SpeedPoint
 import app.concat.editor.api.VOLUME
+import app.concat.editor.api.Version
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.placed
 import app.concat.editor.api.shareAt
@@ -92,6 +93,8 @@ data class EditorUi(
     val searching: Boolean = false,
     /** Characters being cut out: whether the model is still being fetched, and how far it is. */
     val cutting: Pair<Boolean, Float>? = null,
+    /** The versions kept of the project, newest first; none until they are looked for. */
+    val versions: List<Version>? = null,
     /** What the preview's size is divided by: 1 full, 2 half, 3 a third, 4 a quarter. */
     val quality: Int = 1,
     /** What of the edit the preview draws, until the project is closed. */
@@ -567,7 +570,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 playhead.doubleValue = position.coerceAtMost(view.duration)
             }
             // A character cut out is seen cut out once its masks are found.
-            if (report.optBoolean("changed") && actions.toString().let { "\"cutout\":true" in it || "cutout_in" in it || "\"cutouts\":true" in it }) prepareCutouts()
+            if (report.optBoolean("changed") && actions.toString().let { "\"cutout\":true" in it || "cutout_in" in it || "\"cutouts\":true" in it || "\"clones\"" in it || "\"live_photo\"" in it }) prepareCutouts()
             report
         } finally {
             _ui.update { it.copy(busy = false) }
@@ -1150,6 +1153,27 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun undo() = change(t(R.string.studio_undo)) { api.undo(path) }
     fun redo() = change(t(R.string.studio_redo)) { api.redo(path) }
+
+    // -- versions --
+
+    fun loadVersions() = versioned { api.versionsList(path) }
+    fun keepVersion(name: String) = versioned(t(R.string.phoneVersions_kept)) { api.versionsKeep(path, name) }
+    fun removeVersion(id: String) = versioned { api.versionsRemove(path, id) }
+
+    /** The edit as it was in a version: one undo step, and what it replaces is kept too. */
+    fun restoreVersion(id: String) = change(t(R.string.phoneVersions_restore), then = {
+        say(t(R.string.phoneVersions_back))
+        loadVersions()
+    }) { api.versionsRestore(path, id) }
+
+    private fun versioned(done: String? = null, body: suspend () -> List<Version>) {
+        change(t(R.string.phoneVersions_title)) {
+            val versions = body()
+            _ui.update { it.copy(versions = versions) }
+            done?.let(::say)
+            null
+        }
+    }
 
     fun split() {
         val clips = chosen().map { it.id }

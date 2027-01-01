@@ -64,7 +64,7 @@ pub enum Curve {
 }
 
 impl Curve {
-    fn wire(self) -> KeyEase {
+    pub(crate) fn wire(self) -> KeyEase {
         match self {
             Curve::Linear => [0.0, 0.0, 1.0, 1.0],
             Curve::Smooth => [0.42, 0.0, 0.58, 1.0],
@@ -692,6 +692,20 @@ pub enum Action {
     /// then from the drop a shot a beat that zooms and plays there and back.
     /// `bridge.prepare` first writes the videos' ways back.
     Football(Football),
+    /// An edit of the person's clips cut as another one is: a new shot
+    /// wherever the video `pattern` has one, over its sound. It has to have
+    /// been looked through with `clips.scenes` first, and goes.
+    RepeatEdit(crate::twin::Repeat),
+    /// Photos move as if the camera did, the character nearer than what is
+    /// behind them. Their masks are found as it is shown.
+    LivePhoto(crate::lively::LivePhoto),
+    /// Copies of a clip's character that do what they do a moment later,
+    /// beside them or as a trail.
+    Clones(crate::lively::Clones),
+    /// 2 to 9 clips at once, each in a cell of its own.
+    Collage(crate::lively::Collage),
+    /// Lines drawn by hand over the picture, which draw themselves.
+    Doodle(crate::doodle::Doodle),
 }
 
 /// Where a character comes in from.
@@ -812,6 +826,8 @@ pub(crate) struct Run<'a> {
     commands: Vec<Doc>,
     /// The ways back that would be shown if they were written.
     pub(crate) wants: Vec<Back>,
+    /// Only tried: nothing is written to the disk.
+    pub(crate) dry: bool,
 }
 
 /// What one command came to.
@@ -830,6 +846,7 @@ impl<'a> Run<'a> {
             document,
             commands: Vec::new(),
             wants: Vec::new(),
+            dry: false,
         }
     }
 
@@ -1967,6 +1984,14 @@ impl<'a> Run<'a> {
                 let note = crate::football::make(self, ask)?;
                 Ok((Vec::new(), Some(note)))
             }
+            Action::RepeatEdit(ask) => {
+                let note = crate::twin::make(self, ask)?;
+                Ok((Vec::new(), Some(note)))
+            }
+            Action::LivePhoto(ask) => Ok((crate::lively::live_photo(self, ask)?, None)),
+            Action::Clones(ask) => Ok((crate::lively::clones(self, ask)?, None)),
+            Action::Collage(ask) => Ok((crate::lively::collage(self, ask)?, None)),
+            Action::Doodle(ask) => crate::doodle::make(self, ask),
         }
     }
 }
@@ -2133,8 +2158,9 @@ pub(crate) fn ran(
     project: PathBuf,
     document: &Document<Model>,
     actions: &[Value],
+    dry: bool,
 ) -> Result<(Option<Doc>, Vec<BridgeResult>), ApiError> {
-    let (run, out) = tried(dirs, project, document, actions)?;
+    let (run, out) = tried(dirs, project, document, actions, dry)?;
     Ok((run.whole(), out))
 }
 
@@ -2144,6 +2170,7 @@ fn tried<'a>(
     project: PathBuf,
     document: &Document<Model>,
     actions: &[Value],
+    dry: bool,
 ) -> Result<(Run<'a>, Vec<BridgeResult>), ApiError> {
     if actions.is_empty() || actions.len() > MOST {
         return Err(ApiError::invalid(format!(
@@ -2151,6 +2178,7 @@ fn tried<'a>(
         )));
     }
     let mut run = Run::new(dirs, project, document.clone());
+    run.dry = dry;
     let mut out = Vec::new();
     for given in actions {
         let name = given["do"].as_str().unwrap_or_default().to_owned();
@@ -2188,7 +2216,7 @@ pub(crate) fn ways_back(
     document: &Document<Model>,
     actions: &[Value],
 ) -> Result<Vec<concat_host::ReverseRequest>, ApiError> {
-    let (run, _) = tried(dirs, project.clone(), document, actions)?;
+    let (run, _) = tried(dirs, project.clone(), document, actions, true)?;
     let mut wanted: Vec<concat_host::ReverseRequest> = Vec::new();
     for way in run.wants {
         let target = target_of(&project, &way)
@@ -2218,7 +2246,7 @@ impl Api {
         let session = self.session(path)?;
         let project = PathBuf::from(session.path());
         let document = Document::clone(&session.document());
-        let (command, out) = ran(&dirs, project, &document, actions)?;
+        let (command, out) = ran(&dirs, project, &document, actions, dry_run)?;
         let mut changed = false;
         if !dry_run && let Some(command) = command {
             self.apply_doc(path, command)?;

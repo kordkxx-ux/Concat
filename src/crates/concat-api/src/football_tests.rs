@@ -17,7 +17,7 @@ const SONG: &str = "aevalsrc='(0.12+0.8*gte(t,8))*(sin(2*PI*90*t)*exp(-18*mod(t,
 
 /// A project with these pictures one after another and the song under them,
 /// listened to; `None` where there is no ffmpeg.
-fn stage(api: &mut Api, folder: &Path, pictures: &[(&str, &str)]) -> Option<String> {
+pub(super) fn stage(api: &mut Api, folder: &Path, pictures: &[(&str, &str)]) -> Option<String> {
     ok(api.dispatch(Request::ProjectCreate {
         location: folder.to_string_lossy().into_owned(),
         name: "Match".to_owned(),
@@ -74,11 +74,11 @@ fn stage(api: &mut Api, folder: &Path, pictures: &[(&str, &str)]) -> Option<Stri
     Some(path)
 }
 
-fn document(api: &Api, path: &str) -> Document<Model> {
+pub(super) fn document(api: &Api, path: &str) -> Document<Model> {
     api.open_session(path).expect("open").document()
 }
 
-fn items(api: &Api, path: &str) -> Vec<(ItemId, Item)> {
+pub(super) fn items(api: &Api, path: &str) -> Vec<(ItemId, Item)> {
     let document = document(api, path);
     let mut out: Vec<(ItemId, Item)> = document
         .items
@@ -89,7 +89,7 @@ fn items(api: &Api, path: &str) -> Vec<(ItemId, Item)> {
     out
 }
 
-fn is_song(api: &Api, path: &str, item: &Item) -> bool {
+pub(super) fn is_song(api: &Api, path: &str, item: &Item) -> bool {
     file(api, path, item).is_some_and(|media| media.kind == dm::MediaKind::Audio)
 }
 
@@ -103,16 +103,16 @@ fn file(api: &Api, path: &str, item: &Item) -> Option<dm::Media> {
     }
 }
 
-fn secs(at: concat_doc::Tick) -> f64 {
+pub(super) fn secs(at: concat_doc::Tick) -> f64 {
     at.display_seconds()
 }
 
-fn long(item: &Item) -> f64 {
+pub(super) fn long(item: &Item) -> f64 {
     concat_doc::TickDur::from(item.len).display_seconds()
 }
 
 /// The pictures in order.
-fn shown(api: &Api, path: &str) -> Vec<Item> {
+pub(super) fn shown(api: &Api, path: &str) -> Vec<Item> {
     let document = document(api, path);
     items(api, path)
         .into_iter()
@@ -141,7 +141,7 @@ fn keys(item: &Item, package: &str, name: &str) -> Vec<Key<f64>> {
         .collect()
 }
 
-fn run(api: &mut Api, path: &str, action: &Value) -> BridgeResult {
+pub(super) fn run(api: &mut Api, path: &str, action: &Value) -> BridgeResult {
     match ok(api.dispatch(Request::BridgeRun {
         path: path.to_owned(),
         actions: vec![action.clone()],
@@ -153,7 +153,7 @@ fn run(api: &mut Api, path: &str, action: &Value) -> BridgeResult {
 }
 
 /// Runs into the next with no gap and nothing over one another.
-fn in_a_row(pictures: &[Item]) {
+pub(super) fn in_a_row(pictures: &[Item]) {
     for two in pictures.windows(2) {
         let gap = secs(two[1].start) - secs(two[0].start) - long(&two[0]);
         assert!(gap.abs() < 1e-6, "a gap of {gap}");

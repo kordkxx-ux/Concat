@@ -172,7 +172,7 @@ private enum class Group(val label: Int) {
 internal val QUALITIES = listOf(R.string.phonePreview_full, R.string.phonePreview_half, R.string.phonePreview_third, R.string.phonePreview_quarter)
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, React, Track, Script, CaptionList, Steady, Brush, Rig, Camera }
+private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, React, Track, Script, CaptionList, Steady, Brush, Rig, Camera, Repeat, LivePhoto, Clones, Collage, Doodle, Versions }
 
 /** Panels that set something as it is touched, so their cross puts it all back; the others start work of their own. */
 private val SETTINGS = setOf(
@@ -286,6 +286,11 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "headbump" -> Panel.HeadBump
                 "mixtape" -> Panel.Mixtape
                 "football" -> Panel.Football
+                "repeat" -> Panel.Repeat
+                "livephoto" -> Panel.LivePhoto
+                "collage" -> Panel.Collage
+                "doodle" -> Panel.Doodle
+                "versions" -> Panel.Versions
                 "motionblur" -> Panel.MotionBlur
                 "reframe" -> Panel.Reframe
                 "script" -> Panel.Script
@@ -416,6 +421,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var ringing by remember { mutableStateOf(false) }
     val masking = remember { MaskDesk() }
     val brushing = remember { BrushDesk() }
+    val doodling = remember { DoodleDesk() }
     var headAsk by remember { mutableStateOf(org.json.JSONObject().put("preset", "side_to_side")) }
     val view = ui.view
     // Opened for captions on a project with nothing in it to caption (the
@@ -451,6 +457,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             "text" -> Panel.TextEdit
             "mask" -> Panel.Mask
             "brush" -> Panel.Brush
+            "clones" -> Panel.Clones
             else -> null
         }
         if (startTool == "before") model.show(Showing.NoEffects)
@@ -593,6 +600,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         }
                         if (panel == Panel.Mask && !fullscreen) selected?.let { clip -> AtPlayhead(model) { at -> MaskOverlay(view, clip, at, masking, model) } }
                         if (panel == Panel.Brush && !fullscreen) selected?.let { clip -> AtPlayhead(model) { at -> BrushOverlay(clip, at, brushing, model) } }
+                        if (panel == Panel.Doodle && !fullscreen) DoodleCanvas(doodling, model::pause)
                         if (panel == Panel.Track && inlineEdit == null && !fullscreen) AtPlayhead(model) { at -> TrackOverlay(track, model, at) }
                         inlineEdit?.let { id ->
                             view.clip(id)?.let { clip ->
@@ -775,6 +783,12 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Track -> TrackPanel(track, model, model.position, close)
                                 Panel.Mixtape -> MixtapePanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.Football -> FootballPanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
+                                Panel.Repeat -> RepeatPanel(bridge, model, application.concat.media, onAddVideo = { pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }, onClose = close)
+                                Panel.LivePhoto -> LivePhotoPanel(bridge, model, close)
+                                Panel.Clones -> ClonesPanel(bridge, model, close)
+                                Panel.Collage -> CollagePanel(bridge, model, application.concat.media, close)
+                                Panel.Doodle -> DoodlePanel(doodling, bridge, model, close)
+                                Panel.Versions -> VersionsPanel(model, close)
                                 Panel.Hits -> HitsPanel(model, close)
                                 Panel.Rig -> selected?.let { clip -> view?.let { v -> RigPanel(clip, v, { model.tie(clip, it) }, { model.setDepth(clip, it) }, close) } }
                                 Panel.Camera -> selected?.let { clip -> CameraPanel(clip, { model.moveCamera(clip, it) }, { panel = Panel.Transform }, close) }
@@ -1357,6 +1371,12 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
                 "colour" -> (panel == Panel.Colour) to onClip(open(Panel.Colour))
                 "mixtape" -> (panel == Panel.Mixtape) to open(Panel.Mixtape)
                 "football" -> (panel == Panel.Football) to open(Panel.Football)
+                "repeat" -> (panel == Panel.Repeat) to open(Panel.Repeat)
+                "livephoto" -> (panel == Panel.LivePhoto) to open(Panel.LivePhoto)
+                "clones" -> (panel == Panel.Clones) to onClip(open(Panel.Clones))
+                "collage" -> (panel == Panel.Collage) to open(Panel.Collage)
+                "doodle" -> (panel == Panel.Doodle) to open(Panel.Doodle)
+                "versions" -> (panel == Panel.Versions) to open(Panel.Versions)
                 "motionblur" -> (panel == Panel.MotionBlur) to open(Panel.MotionBlur)
                 "headbump" -> (panel == Panel.HeadBump) to onClip(open(Panel.HeadBump))
                 "cutout" -> (panel == Panel.Cutout) to onClip(open(Panel.Cutout))

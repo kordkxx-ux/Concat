@@ -559,7 +559,7 @@ static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
 /// `target` is at every moment the old file or the new one. For the
 /// manifest and the small files kept beside a project or in the
 /// configuration folder; the document has its own, in `concat_doc::save`.
-fn replace_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn replace_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut temporary = Temporary::create(target)?;
     temporary.fill(bytes)?;
     temporary.put_in_place(target)

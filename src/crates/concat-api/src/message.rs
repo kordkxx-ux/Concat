@@ -110,6 +110,38 @@ pub enum Request {
         #[serde(default)]
         name: Option<String>,
     },
+    /// Keeps the edit as it stands as a version, to go back to later.
+    #[serde(rename = "versions.keep")]
+    VersionsKeep {
+        /// The project folder.
+        path: String,
+        /// What to call it.
+        #[serde(default)]
+        name: String,
+    },
+    /// The versions kept, newest first.
+    #[serde(rename = "versions.list")]
+    VersionsList {
+        /// The project folder.
+        path: String,
+    },
+    /// Goes back to a version, as one undoable step. The edit it replaces
+    /// is kept as a version by itself.
+    #[serde(rename = "versions.restore")]
+    VersionsRestore {
+        /// The project folder.
+        path: String,
+        /// The version.
+        id: String,
+    },
+    /// Removes a version for good and answers with those left.
+    #[serde(rename = "versions.remove")]
+    VersionsRemove {
+        /// The project folder.
+        path: String,
+        /// The version.
+        id: String,
+    },
     /// Sets the active timeline's frame and rate, as an undoable edit.
     #[serde(rename = "project.setVideo")]
     ProjectSetVideo {
@@ -1739,6 +1771,8 @@ pub enum Reply {
     View(Box<EditorView>),
     /// [`Request::ProjectList`].
     Projects(Vec<ProjectInfo>),
+    /// [`Request::VersionsList`], and what keeps or removes one.
+    Versions(Vec<concat_host::versions::Version>),
     /// [`Request::ProjectDocument`].
     Document(Value),
     /// [`Request::MediaProbe`].

@@ -74,6 +74,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "edit.apply"
         | "edit.undo"
         | "edit.redo"
+        | "versions.restore"
         | "media.import"
         | "template.instantiate"
         | "captions.place"
@@ -97,6 +98,9 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "bridge.cancel" | "voice.cancel" | "sounds.cancel" | "duck.cancel" | "hits.cancel"
         | "transcript.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
+        "versions.keep" | "versions.list" | "versions.remove" => {
+            of::<Vec<concat_host::versions::Version>>(generator)
+        }
         "project.document" => json!({
             "type": "object",
             "description": "The `concat.json` a save would write, as it stands."

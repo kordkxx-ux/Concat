@@ -590,6 +590,15 @@ impl<S: Schema> Draft<S> {
         S::diff(self.base.tables(), &self.tables)
     }
 
+    /// Makes the draft hold what `other` holds: another state of the same
+    /// project, such as one kept earlier. The counts never go back, and go
+    /// up to `other`'s where those are higher, so no id is given out twice.
+    pub fn adopt(&mut self, other: &Document<S>) -> Result<(), MintError> {
+        self.mint = Mint::resume(self.mint.counts().chain(other.mint().counts()))?;
+        self.tables = other.tables().clone();
+        Ok(())
+    }
+
     /// Throws away everything done so far and starts again from the
     /// document the draft was begun on, ids and all.
     pub fn restart(&mut self) {

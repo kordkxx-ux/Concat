@@ -383,7 +383,7 @@ impl Api {
             };
             match Action::of(&dirs, Path::new(&file), 2, &never, &mut said) {
                 Ok(action) => Event::ScenesDone {
-                    cuts: shots_of(&item, &action),
+                    cuts: shots_of(&item, &action, 0.15),
                     job,
                     path: project,
                     clip_id,
@@ -406,9 +406,8 @@ impl Api {
 }
 
 /// Where a clip can be cut up by its footage's own changes of shot: on the
-/// timeline, in order, each piece long enough to be seen.
-fn shots_of(item: &dm::Item, action: &Action) -> Vec<f64> {
-    const LEAST: f64 = 0.15;
+/// timeline, in order, each piece at least `least` seconds long.
+pub(crate) fn shots_of(item: &dm::Item, action: &Action, least: f64) -> Vec<f64> {
     let mut at: Vec<f64> = action
         .cuts
         .iter()
@@ -418,7 +417,7 @@ fn shots_of(item: &dm::Item, action: &Action) -> Vec<f64> {
     let end = start(item) + length(item);
     let mut last = start(item);
     at.retain(|cut| {
-        let keep = cut - last >= LEAST && end - cut >= LEAST;
+        let keep = cut - last >= least && end - cut >= least;
         if keep {
             last = *cut;
         }

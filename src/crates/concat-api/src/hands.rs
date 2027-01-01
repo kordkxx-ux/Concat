@@ -120,7 +120,7 @@ pub fn run(
     document: &Document<Model>,
     actions: &[Value],
 ) -> Result<(Option<Command>, Vec<BridgeResult>), ApiError> {
-    crate::bridge::ran(dirs, project.to_owned(), document, actions)
+    crate::bridge::ran(dirs, project.to_owned(), document, actions, false)
 }
 
 /// What [`crate::Request::BridgePrepare`] would write for the actions.
