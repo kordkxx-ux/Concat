@@ -166,11 +166,19 @@ impl Handle {
     /// still before it calls the app hung. Such a frame is dropped before it
     /// reaches the window; one already on its way there is refused by the
     /// window, which stays in memory until the render thread lets it go.
+    ///
+    /// A window let go already is not waited for again: a screen that closes
+    /// asks twice, as its surface goes and as the editor does, and two waits
+    /// in a row are as long as Android stands.
     pub fn detach(&self) {
-        self.gone
+        let before = self
+            .gone
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .store(true, Ordering::Release);
+            .swap(true, Ordering::AcqRel);
+        if before {
+            return;
+        }
         let (reply, answer) = mpsc::channel();
         self.send(Msg::Detach { reply });
         if answer.recv_timeout(PATIENCE) == Err(mpsc::RecvTimeoutError::Timeout) {
@@ -1364,6 +1372,10 @@ mod tests {
         let begun = std::time::Instant::now();
         handle.detach();
         assert!(begun.elapsed() < std::time::Duration::from_secs(4));
+        // Asked again, as a closing editor does, it waits no second time.
+        let again = std::time::Instant::now();
+        handle.detach();
+        assert!(again.elapsed() < std::time::Duration::from_secs(1));
         handle.attach_soon(2, 2, 2, "");
         let marks: Vec<bool> = busy
             .try_iter()
