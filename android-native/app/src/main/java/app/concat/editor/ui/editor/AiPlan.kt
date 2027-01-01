@@ -88,7 +88,7 @@ class PlanTeller(private val t: (Int, Array<out Any>) -> String, private val vie
         val ids = action.optJSONArray("clips")
         return when {
             step.what in Plan.WHOLE || step.what in setOf("beat_edit", "cut_speech", "duck", "apply_fix") -> ""
-            step.what == "add_text" -> clock(action.optDouble("start", 0.0))
+            step.what == "add_text" || step.what == "doodle" -> clock(action.optDouble("start", 0.0))
             step.what == "place_sound" -> clock(action.optDouble("time", 0.0))
             action.optString("clip").isNotEmpty() -> clip(action.optString("clip"))
             ids != null && ids.length() == 1 -> clip(ids.optString(0))
@@ -105,7 +105,7 @@ class PlanTeller(private val t: (Int, Array<out Any>) -> String, private val vie
     }
 
     private fun at(step: PlanStep): Double? = when (step.what) {
-        "add_text" -> step.action.optDouble("start")
+        "add_text", "doodle" -> step.action.optDouble("start")
         "place_sound", "apply_fix" -> step.action.optDouble("time")
         else -> (view?.clip(step.action.optString("clip")) ?: view?.clip(step.action.optJSONArray("clips")?.optString(0)))?.start
     }?.takeIf { !it.isNaN() }
@@ -125,6 +125,7 @@ class PlanTeller(private val t: (Int, Array<out Any>) -> String, private val vie
             "beat_edit" -> listOf(action.optString("style").ifEmpty { null }, long())
             "mixtape" -> listOf(action.optString("question").ifEmpty { null }, long())
             "football" -> listOf(action.optString("caption").ifEmpty { null }, long())
+            "clones" -> listOf(number("count")?.let { "×${plain(it)}" })
             "reframe" -> listOf(number("width")?.let { wide -> number("height")?.let { "${plain(wide)}×${plain(it)}" } })
             "stabilize" -> listOf(
                 when {
@@ -172,6 +173,7 @@ class PlanTeller(private val t: (Int, Array<out Any>) -> String, private val vie
             "shake" to R.string.phoneAi_shake, "head_bump" to R.string.phoneHead_title, "remove_head_bump" to R.string.phoneAi_removeHead, "duplicate_over" to R.string.phoneAi_copyOver,
             "cutout_in" to R.string.phoneCutout_in, "face_zoom" to R.string.phoneCutout_zoom, "cutout" to R.string.phoneCutout_title, "motion_blur" to R.string.phoneBlur_title, "reframe" to R.string.phoneReframe_title,
             "add_text" to R.string.common_text, "mixtape" to R.string.phoneMixtape_title, "football" to R.string.phoneFootball_title, "attach" to R.string.phoneAi_attach,
+            "repeat_edit" to R.string.phoneRepeat_title, "live_photo" to R.string.phoneLive_title, "clones" to R.string.phoneClones_title, "collage" to R.string.phoneCollage_title, "doodle" to R.string.phoneDoodle_title,
             "beat_edit" to R.string.phoneAi_beatEdit, "colour" to R.string.phoneLibrary_colour, "apply_fix" to R.string.phoneAi_fix,
             "stabilize" to R.string.clipInspector_stabilize, "cut_speech" to R.string.phoneAi_cutSpeech, "volume" to R.string.phoneCommon_volume, "duck" to R.string.phoneSound_duckGo,
         )

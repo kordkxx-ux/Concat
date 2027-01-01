@@ -390,6 +390,28 @@ impl Session {
         self.change(applied, Some(restored.changes))
     }
 
+    /// Makes the edit what `kept` holds - a version of this same project -
+    /// as one step to undo. `None` when it is that already.
+    pub fn go_back_to(&mut self, kept: &Document<Model>) -> Result<Option<Change>, String> {
+        if self.history.current().same_content(kept) {
+            return Ok(None);
+        }
+        let mut draft = self
+            .history
+            .current()
+            .begin("Go back to a version", ORIGIN);
+        draft.adopt(kept).map_err(|error| error.to_string())?;
+        let commit = draft.commit().map_err(|error| error.to_string())?;
+        let changes = commit.changes().clone();
+        let entry = Entry::new(Vec::new(), self.selection.clone(), Vec::new());
+        self.history
+            .record(commit, entry)
+            .map_err(|error| error.to_string())?;
+        self.selection = Vec::new();
+        self.end_gesture();
+        Ok(Some(self.change(Applied::default(), Some(changes))))
+    }
+
     /// Ends the gesture in progress: the next command naming it starts a
     /// new undo step.
     pub fn end_gesture(&mut self) {

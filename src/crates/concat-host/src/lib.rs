@@ -36,6 +36,7 @@ pub mod cutout;
 pub mod dirs;
 #[cfg(test)]
 mod earlier_project_tests;
+pub mod doodles;
 pub mod enhance;
 pub mod export;
 pub mod export_apart;
@@ -72,6 +73,7 @@ mod test_doc;
 pub mod text_presets;
 pub mod titles;
 pub mod updates;
+pub mod versions;
 pub mod voices;
 
 pub use brush::{Brushes, RegionRequest};
