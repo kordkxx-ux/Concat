@@ -19,10 +19,10 @@
 //! picture alone, in the fractions every other mask here uses.
 //!
 //! Footage moves. A stroke names the thing in one frame; [`Brush::track`]
-//! finds the same thing in the next one, prompting the model with points
-//! from inside the region it had and keeping the candidate that overlaps
-//! it most, so a region follows its thing along the clip rather than
-//! staying where the stroke was.
+//! finds the same thing in a later one, prompting the model with points
+//! from deep inside the region, moved there first (see `carry`), and keeping
+//! the candidate that overlaps it most, so a region follows its thing along
+//! the clip rather than staying where the stroke was.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -143,8 +143,9 @@ impl Brush {
             .ok_or_else(|| "brush: the model answered nothing".to_owned())
     }
 
-    /// The thing `previous` covered, found again in another frame: the
-    /// model is prompted with points from inside the old region and the
+    /// The thing `previous` covers, found again in another frame, where
+    /// `previous` was moved to it as well as could be: the model is prompted
+    /// with points from deep inside that region and the
     /// candidate that overlaps it most is the answer. `None` when nothing
     /// overlaps enough - the thing has left, or changed past knowing.
     pub fn track(&self, embedding: &Embedding, previous: &Mask) -> Result<Option<Mask>, String> {
@@ -246,57 +247,88 @@ impl Brush {
     }
 }
 
-/// Points well inside a region, as source fractions: a handful spread
-/// over its sure pixels, to prompt the model with where the thing was.
+/// Points deep inside a region, as source fractions: a handful spread over
+/// it, to prompt the model with where the thing was. Deep, because near the
+/// edge a small error puts a point on what is beside the thing, and the
+/// model then takes both for one.
 fn interior_points(region: &Mask) -> Vec<[f64; 2]> {
-    /// A pixel this sure is inside, not on the edge.
-    const INSIDE: u8 = 230;
-    /// At most this many prompts, on a grid over the region.
-    const AT_MOST: usize = 9;
+    /// The region's box is cut into this many cells each way, a point from
+    /// each, so the points cover the thing rather than cluster.
+    const CELLS: usize = 3;
+    /// A cell whose deepest pixel is under this share of the region's
+    /// deepest only touches its edge, and is passed over.
+    const DEEP: f32 = 0.5;
     let (width, height) = (region.width() as usize, region.height() as usize);
-    let bytes = region.bytes();
-    let sure: Vec<(usize, usize)> = (0..height)
-        .flat_map(|y| (0..width).map(move |x| (x, y)))
-        .filter(|&(x, y)| bytes[y * width + x] >= INSIDE)
-        .collect();
-    if sure.is_empty() {
+    let depth = depths(region);
+    let inside = || (0..depth.len()).filter(|&at| depth[at] > 0.0);
+    let Some(x0) = inside().map(|at| at % width).min() else {
         return Vec::new();
-    }
-    // The region's box, cut into a grid; the sure pixel nearest each
-    // cell's centre is a prompt, so the prompts cover the thing rather
-    // than cluster.
-    let (x0, x1) = sure
-        .iter()
-        .fold((usize::MAX, 0), |(lo, hi), &(x, _)| (lo.min(x), hi.max(x)));
-    let (y0, y1) = sure
-        .iter()
-        .fold((usize::MAX, 0), |(lo, hi), &(_, y)| (lo.min(y), hi.max(y)));
-    let cells = (AT_MOST as f64).sqrt().round() as usize;
+    };
+    let x1 = inside().map(|at| at % width).max().unwrap_or(x0) + 1;
+    let y0 = inside().map(|at| at / width).min().unwrap_or(0);
+    let y1 = inside().map(|at| at / width).max().unwrap_or(y0) + 1;
+    let least = (depth.iter().copied().fold(0.0, f32::max) * DEEP).max(1.0);
     let mut out = Vec::new();
-    for cy in 0..cells {
-        for cx in 0..cells {
-            let tx = x0 as f64 + (x1 - x0) as f64 * (cx as f64 + 0.5) / cells as f64;
-            let ty = y0 as f64 + (y1 - y0) as f64 * (cy as f64 + 0.5) / cells as f64;
-            let nearest = sure
-                .iter()
-                .map(|&(x, y)| ((x as f64 - tx).powi(2) + (y as f64 - ty).powi(2), x, y))
-                .min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((distance, x, y)) = nearest {
-                // A cell whose nearest sure pixel is far away is not the
-                // thing's; skip it rather than prompt beside the thing.
-                let reach = ((x1 - x0).max(y1 - y0) as f64 / cells as f64).max(2.0);
-                if distance.sqrt() <= reach {
-                    out.push([
-                        (x as f64 + 0.5) / width as f64,
-                        (y as f64 + 0.5) / height as f64,
-                    ]);
-                }
+    for cy in 0..CELLS {
+        let rows = y0 + (y1 - y0) * cy / CELLS..y0 + (y1 - y0) * (cy + 1) / CELLS;
+        for cx in 0..CELLS {
+            let columns = x0 + (x1 - x0) * cx / CELLS..x0 + (x1 - x0) * (cx + 1) / CELLS;
+            let deepest = rows
+                .clone()
+                .flat_map(|y| columns.clone().map(move |x| (x, y)))
+                .max_by(|a, b| depth[a.1 * width + a.0].total_cmp(&depth[b.1 * width + b.0]));
+            if let Some((x, y)) = deepest.filter(|(x, y)| depth[y * width + x] >= least) {
+                out.push([
+                    (x as f64 + 0.5) / width as f64,
+                    (y as f64 + 0.5) / height as f64,
+                ]);
             }
         }
     }
-    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    out.dedup();
     out
+}
+
+/// How deep in the region each pixel is: about how many pixels to the
+/// nearest outside it, the picture's own edge counting as outside. Zero
+/// outside.
+fn depths(region: &Mask) -> Vec<f32> {
+    /// A step to the side, and one across the corner.
+    const SIDE: f32 = 1.0;
+    const CORNER: f32 = 1.4;
+    let (width, height) = (region.width() as usize, region.height() as usize);
+    let mut depth: Vec<f32> = region
+        .bytes()
+        .iter()
+        .map(|&value| if value >= 128 { f32::MAX } else { 0.0 })
+        .collect();
+    // Two sweeps, each taking the nearest way out through the neighbours it
+    // has been over already.
+    let mut sweep = |at: usize, back: bool| {
+        if depth[at] == 0.0 {
+            return;
+        }
+        let (x, y) = ((at % width) as isize, (at / width) as isize);
+        let sign = if back { 1 } else { -1 };
+        let ways = [
+            (sign, 0, SIDE),
+            (0, sign, SIDE),
+            (sign, sign, CORNER),
+            (-sign, sign, CORNER),
+        ];
+        for (dx, dy, step) in ways {
+            let (nx, ny) = (x + dx, y + dy);
+            let on = (0..width as isize).contains(&nx) && (0..height as isize).contains(&ny);
+            let beyond = if on {
+                depth[ny as usize * width + nx as usize]
+            } else {
+                0.0
+            };
+            depth[at] = depth[at].min(beyond + step);
+        }
+    };
+    (0..width * height).for_each(|at| sweep(at, false));
+    (0..width * height).rev().for_each(|at| sweep(at, true));
+    depth
 }
 
 /// Intersection over union of two regions' sure halves, sampled on the
