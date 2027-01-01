@@ -50,15 +50,22 @@ pub enum Kind {
     Shape,
     /// A transition placed as an item.
     Transition,
-    /// What the window has no panel for: a nested sequence, a cut of a
-    /// file the bin no longer has, a kind a later build wrote.
+    /// Clips put together as one: a timeline of their own, placed here.
+    Group,
+    /// A camera over the lanes beneath it.
+    Camera,
+    /// What the window has no panel for: a cut of a file the bin no longer
+    /// has, a kind a later build wrote.
     Other,
 }
 
 impl Kind {
     /// Whether it draws a picture of its own.
     pub fn is_visual(self) -> bool {
-        matches!(self, Kind::Video | Kind::Image | Kind::Text | Kind::Shape)
+        matches!(
+            self,
+            Kind::Video | Kind::Image | Kind::Text | Kind::Shape | Kind::Group
+        )
     }
 
     /// Whether it plays sound of its own.
@@ -82,7 +89,9 @@ pub fn kind(doc: &Model, item: &Item) -> Kind {
         Content::Layer => Kind::Layer,
         Content::SoundLayer => Kind::SoundLayer,
         Content::Transition(_) => Kind::Transition,
-        Content::Nest(_) | Content::Camera | Content::Unknown { .. } => Kind::Other,
+        Content::Nest(_) => Kind::Group,
+        Content::Camera => Kind::Camera,
+        Content::Unknown { .. } => Kind::Other,
     }
 }
 

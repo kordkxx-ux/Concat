@@ -102,6 +102,16 @@ pub const ACTIONS: &[Action] = &[
         id: "split",
         defaults: &["ctrl+b"],
     },
+    // Clips put together as one, and apart again: the chords every drawing
+    // and editing program gives it.
+    Action {
+        id: "group",
+        defaults: &["ctrl+g"],
+    },
+    Action {
+        id: "ungroup",
+        defaults: &["ctrl+shift+g"],
+    },
     Action {
         id: "delete",
         defaults: &["delete", "backspace"],
@@ -230,6 +240,8 @@ pub fn name(id: &str) -> String {
         "copy-settings" => i18n::t("studio.copySettings"),
         "paste-settings" => i18n::t("studio.pasteSettings"),
         "split" => i18n::t("studio.splitAtPlayhead"),
+        "group" => i18n::t("phoneRig.makeGroup"),
+        "ungroup" => i18n::t("phoneRig.ungroup"),
         "delete" => i18n::t("common.delete"),
         "ripple-delete" => i18n::t("shortcuts.rippleDelete"),
         "freeze" => i18n::t("timelinePane.freeze"),

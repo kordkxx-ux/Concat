@@ -73,6 +73,7 @@ mod chains;
 mod consolidate;
 #[cfg(test)]
 mod copy_tests;
+pub(crate) mod drums;
 mod edit;
 mod flow;
 pub(crate) use flow::mixtape_heads;
@@ -89,6 +90,7 @@ mod paste_settings;
 mod placing;
 mod project_files;
 mod publish;
+pub(crate) mod rig;
 mod speech;
 #[cfg(test)]
 mod speed_curve_tests;
@@ -566,6 +568,8 @@ pub enum Gesture {
         picture: Box<model::Picture>,
         /// Its numbers at the playhead then.
         stance: crop::Stance,
+        /// What moves it from outside then.
+        carry: Carry,
         /// The source's size in its own pixels.
         source: (f64, f64),
         /// Which edges are grabbed, as seen: -1 left or top, 1 right or
@@ -598,8 +602,10 @@ pub enum Gesture {
     TextWidth {
         clip: String,
         centre: (f64, f64),
-        /// The title's turn, to project the pointer onto its axis.
+        /// The title's turn as seen, to project the pointer onto its axis.
         rotation: f64,
+        /// How many times larger it is seen than its own numbers say.
+        carried: f64,
     },
     /// The top or bottom grip on a title pulls the height of its box, on
     /// the same terms as [`Gesture::TextWidth`] pulls the width. Before
@@ -610,6 +616,7 @@ pub enum Gesture {
         clip: String,
         centre: (f64, f64),
         rotation: f64,
+        carried: f64,
     },
     /// The rotation grip dragged: the picture turns by the angle the pointer
     /// has swept about the centre since the press.
@@ -735,6 +742,38 @@ pub struct StageOrigin {
     pub clip: String,
     pub offset_x: f64,
     pub offset_y: f64,
+    /// Where its centre is seen on the frame, in fractions of it.
+    pub seen: (f64, f64),
+    /// What ties and cameras do to it there: a pointer's way is brought
+    /// back through this to the clip's own numbers.
+    pub carry: Carry,
+}
+
+/// What moves a picture from outside it comes to at the playhead: a size
+/// both ways and a clockwise turn. Where it is shifted to is in the
+/// [`Footprint`]; a distance needs only these two.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Carry {
+    pub scale: f64,
+    pub turn: f64,
+}
+
+impl Carry {
+    pub const NONE: Carry = Carry {
+        scale: 1.0,
+        turn: 0.0,
+    };
+
+    /// A way across the frame, in its pixels, as the clip's own numbers
+    /// have it.
+    pub fn back(&self, way: (f64, f64)) -> (f64, f64) {
+        let (sin, cos) = self.turn.to_radians().sin_cos();
+        let scale = self.scale.max(1e-4);
+        (
+            (way.0 * cos + way.1 * sin) / scale,
+            (way.1 * cos - way.0 * sin) / scale,
+        )
+    }
 }
 
 /// A picture's footprint in the output frame, in fractions of it: where the
@@ -1320,6 +1359,11 @@ pub struct Studio {
     /// The clips the echo was written for; see `commit_now`. Several when
     /// the inspector edits every selected title at once.
     commit_targets: Vec<String>,
+    /// Where the playhead was on each timeline a group was opened from.
+    outside: HashMap<String, f32>,
+    /// What was heard in each sound of the project for its drums; none once
+    /// it is known that nobody listened.
+    drums: RefCell<HashMap<String, Option<Rc<concat_api::hands::Hits>>>>,
     /// The words of the selected title that the Text tab's styling
     /// controls are aimed at - (clip, start, end) in characters of its
     /// content - while some are selected in its text box. None styles the
@@ -1567,6 +1611,8 @@ fn kind_of(doc: &Doc, item: &Item) -> ClipKind {
         // Drawn as a layer is - a span over the lanes beneath it, named for
         // its package, with no picture of its own - in a colour of its own.
         Kind::Transition => ClipKind::Transition,
+        Kind::Group => ClipKind::Group,
+        Kind::Camera => ClipKind::Camera,
         // What the window has no panel for is drawn as footage is: a span
         // with a picture and a sound of its own.
         Kind::Video | Kind::Other => ClipKind::Video,
@@ -1896,7 +1942,9 @@ fn inspector_family(kind: Kind) -> u8 {
         Kind::Layer => 3,
         Kind::Audio | Kind::SoundLayer => 4,
         Kind::Transition => 5,
-        Kind::Other => 6,
+        Kind::Group => 6,
+        Kind::Camera => 7,
+        Kind::Other => 8,
     }
 }
 
@@ -3196,6 +3244,8 @@ impl Studio {
             titles_tried: None,
             commit_pending: false,
             commit_targets: Vec::new(),
+            outside: HashMap::new(),
+            drums: RefCell::default(),
             words: None,
             commit_timer: slint::Timer::default(),
             layout_timer: slint::Timer::default(),

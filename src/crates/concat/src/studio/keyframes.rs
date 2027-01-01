@@ -2303,6 +2303,61 @@ impl Studio {
             ));
             rows.push(rule());
         }
+        // Layers that move as one: see `studio::rig`.
+        let grouped = kind == Kind::Group;
+        if grouped {
+            rows.push(action(
+                "open-group",
+                t("phoneRig.open"),
+                Glyph::Layers,
+                "",
+                true,
+            ));
+            rows.push(action(
+                "ungroup",
+                t("phoneRig.ungroup"),
+                Glyph::None,
+                &keymap::label(&self.prefs, "ungroup"),
+                !locked,
+            ));
+        }
+        if kind != Kind::SoundLayer {
+            rows.push(action(
+                "group",
+                t("phoneRig.makeGroup"),
+                if grouped { Glyph::None } else { Glyph::Layers },
+                &keymap::label(&self.prefs, "group"),
+                !locked,
+            ));
+            if self.rig_parent(id).is_some() {
+                rows.push(action(
+                    "untie",
+                    t("phoneRig.alone"),
+                    Glyph::Link,
+                    "",
+                    !locked,
+                ));
+            }
+            if kind == Kind::Video {
+                rows.push(action(
+                    "split-shots",
+                    t("phoneScenes.title"),
+                    Glyph::Split,
+                    "",
+                    !locked,
+                ));
+            }
+            if kind.is_visual() {
+                rows.push(action(
+                    "camera",
+                    t("phoneRig.camera"),
+                    Glyph::Camera,
+                    "",
+                    true,
+                ));
+            }
+            rows.push(rule());
+        }
         // One slot, two verbs: the sound is either on its picture or off it.
         // Shown on every video clip, so the verb is where a person looks for
         // it, and greyed rather than gone when the file has no sound.
