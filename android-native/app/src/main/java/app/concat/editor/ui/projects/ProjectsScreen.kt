@@ -93,6 +93,7 @@ import app.concat.editor.api.ProjectInfo
 import app.concat.editor.concat
 import app.concat.editor.settings.AppSettings
 import app.concat.editor.storage.ProjectSize
+import app.concat.editor.storage.folderFor
 import app.concat.editor.ui.components.ChoiceChip
 import app.concat.editor.ui.components.ConcatIcon
 import app.concat.editor.ui.components.IconAction
@@ -125,6 +126,9 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -132,17 +136,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** One project's card: its recents entry, its frame and its length when the editor left them, and what it takes on the phone: its folder and, once [size] is known, the videos it uses. */
+/** One project's card: its recents entry, its frame and its length when the editor left them, and, once it is known, what it takes on the phone with the videos it uses. */
 data class ProjectCard(
     val info: ProjectInfo,
     val thumbnail: ImageBitmap?,
     val duration: Double?,
-    val folderBytes: Long,
     val size: ProjectSize? = null,
     /** The frame at a few pixels: drawn large, it is the blur its name lies on. */
     val soft: ImageBitmap? = null,
+    /** When the frame and the length were written: one not written since is not read again. */
+    val stamp: Long = 0,
 ) {
-    val bytes: Long get() = size?.whole ?: folderBytes
+    val bytes: Long? get() = size?.whole
 }
 
 data class ProjectsUi(
@@ -173,7 +178,9 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
             try {
                 val list = app.api.listProjects()
                 val cards = withContext(Dispatchers.IO) {
-                    list.filter { File(it.path).isDirectory }.map { info -> card(info) }
+                    val before = _ui.value.projects.associateBy { it.info.path }
+                    list.filter { File(it.path).isDirectory }
+                        .map { info -> async { card(info, before[info.path]) } }.awaitAll()
                 }
                 _ui.update { it.copy(projects = cards, loading = false, fake = app.api.engine.isFake) }
                 weigh()
@@ -183,7 +190,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Each project's whole size, once every project is looked through; where that cannot be, the cards show the folders'. */
+    /** Each project's whole size, once every project is looked through: after the cards are up, since it reads every folder. */
     private suspend fun weigh() {
         val sizes = try {
             val survey = app.storage.survey()
@@ -193,13 +200,15 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         } catch (_: Exception) {
             return
         }
-        _ui.update { ui -> ui.copy(projects = ui.projects.map { it.copy(size = sizes[it.info.path]) }) }
+        _ui.update { ui -> ui.copy(projects = ui.projects.map { it.copy(size = sizes[it.info.path] ?: it.size) }) }
     }
 
-    /** The frame the editor left in the folder; the in-memory engine paints one on asking. */
-    private suspend fun card(info: ProjectInfo): ProjectCard {
+    /** The frame the editor left in the folder; the in-memory engine paints one on asking. [before] is the card as it was. */
+    private suspend fun card(info: ProjectInfo, before: ProjectCard?): ProjectCard {
         val folder = File(info.path)
         val thumb = File(folder, THUMBNAIL)
+        val stamp = thumb.lastModified() * 31 + File(folder, CARD).lastModified()
+        if (before != null && before.stamp == stamp && stamp != 0L) return before.copy(info = info)
         if (!thumb.exists() && app.api.engine.isFake) {
             try {
                 app.api.previewFrameTo(info.path, 0.5, thumb.absolutePath, 270, (270.0 * info.height / info.width.coerceAtLeast(1)).toInt())
@@ -220,9 +229,8 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         } catch (_: Exception) {
             null
         }
-        val bytes = folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         val soft = image?.let { Bitmap.createScaledBitmap(it, SOFT, (SOFT * it.height / it.width).coerceIn(1, SOFT * 4), true) }
-        return ProjectCard(info, image?.asImageBitmap(), duration, bytes, soft = soft?.asImageBitmap())
+        return ProjectCard(info, image?.asImageBitmap(), duration, before?.size, soft?.asImageBitmap(), stamp)
     }
 
     fun create(name: String, aspect: Aspect, rate: Int, onOpen: (String) -> Unit) {
@@ -241,8 +249,11 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 app.api.open(project.path)
-                app.api.rename(project.path, name.trim())
-                app.api.close(project.path, save = false)
+                try {
+                    app.api.rename(project.path, name.trim())
+                } finally {
+                    app.api.close(project.path, save = false)
+                }
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message) }
             }
@@ -256,11 +267,20 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
             try {
                 val source = File(project.path)
                 val name = uniqueName(getApplication<Application>().getString(R.string.phoneProjects_copyName, project.name))
-                val target = File(source.parentFile, name.replace(Regex("[^A-Za-z0-9 _.-]"), "_"))
-                withContext(Dispatchers.IO) { source.copyRecursively(target, overwrite = false) }
-                app.api.open(target.absolutePath)
-                app.api.rename(target.absolutePath, name)
-                app.api.close(target.absolutePath, save = false)
+                val target = withContext(Dispatchers.IO) { folderFor(source.parentFile, name) }
+                try {
+                    withContext(Dispatchers.IO) { source.copyRecursively(target, overwrite = false) }
+                    app.api.open(target.absolutePath)
+                    try {
+                        app.api.rename(target.absolutePath, name)
+                    } finally {
+                        app.api.close(target.absolutePath, save = false)
+                    }
+                } catch (error: Exception) {
+                    // Half a copy - the phone is full - is not left to take up room.
+                    withContext(NonCancellable + Dispatchers.IO) { target.deleteRecursively() }
+                    throw error
+                }
             } catch (error: Exception) {
                 _ui.update { it.copy(message = error.message ?: getApplication<Application>().getString(R.string.phoneProjects_copyFailed)) }
             }
@@ -640,8 +660,8 @@ private fun ProjectTile(card: ProjectCard, large: Boolean, onOpen: () -> Unit, o
         }
         // The frame's own rim, so a dark one does not melt into the page.
         Box(Modifier.fillMaxSize().gloss(shape, 0.3f))
-        val facts = listOfNotNull(card.duration?.let(::secondsLabel), Formatter.formatShortFileSize(LocalContext.current, card.bytes)).joinToString("  ")
-        Text(
+        val facts = listOfNotNull(card.duration?.let(::secondsLabel), card.bytes?.let { Formatter.formatShortFileSize(LocalContext.current, it) }).joinToString("  ")
+        if (facts.isNotEmpty()) Text(
             facts,
             style = ConcatType.badge.copy(fontFeatureSettings = "tnum"),
             color = Color.White,

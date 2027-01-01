@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "A exportação não iniciou.",
   "phoneEditor.exportSettings": "Configurações de exportação",
   "phoneEditor.fullScreen": "Tela cheia",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "Quadro-chave",
   "phoneEditor.leaveFullScreen": "Sair da tela cheia",
   "phoneEditor.move": "Mover",

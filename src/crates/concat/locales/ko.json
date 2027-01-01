@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "내보내기를 시작하지 못했습니다.",
   "phoneEditor.exportSettings": "내보내기 설정",
   "phoneEditor.fullScreen": "전체 화면",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "키프레임",
   "phoneEditor.leaveFullScreen": "전체 화면 종료",
   "phoneEditor.move": "이동",

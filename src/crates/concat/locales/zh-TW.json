@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "匯出未能開始。",
   "phoneEditor.exportSettings": "匯出設定",
   "phoneEditor.fullScreen": "全螢幕",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "關鍵影格",
   "phoneEditor.leaveFullScreen": "結束全螢幕",
   "phoneEditor.move": "移動",
