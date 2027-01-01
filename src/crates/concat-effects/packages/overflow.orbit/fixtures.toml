@@ -1,0 +1,13 @@
+[[case]]
+name = "default"
+chain = "stereotools=slev=0.3,apulsator=mode=sine:timing=hz:hz=0.12:amount=0.85:offset_l=0:offset_r=0.5,volume=1.425,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "minimum"
+at = "min"
+chain = "stereotools=slev=0.3,apulsator=mode=sine:timing=hz:hz=0.05:amount=0.00:offset_l=0:offset_r=0.5,volume=1.000,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "maximum"
+at = "max"
+chain = "stereotools=slev=0.3,apulsator=mode=sine:timing=hz:hz=2.00:amount=1.00:offset_l=0:offset_r=0.5,volume=1.500,alimiter=limit=0.97:level=false:latency=true"

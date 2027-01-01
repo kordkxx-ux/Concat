@@ -46,6 +46,7 @@ pub mod heads;
 mod insight;
 mod job;
 mod lettering;
+mod loudness;
 pub mod message;
 mod mixtape;
 #[cfg(test)]
@@ -586,6 +587,10 @@ impl Api {
                     )?))
                 })
             }
+            Request::ClipsLoudness { path, clip_ids } => {
+                let work = self.loudness_work(&path, &clip_ids)?;
+                Box::new(move || Ok(Reply::Loudness(work()?)))
+            }
             Request::PreviewFrame {
                 path,
                 time,
@@ -1005,6 +1010,7 @@ impl Api {
             request @ (Request::MediaProbe { .. }
             | Request::MediaFilmstrip { .. }
             | Request::MediaPeaks { .. }
+            | Request::ClipsLoudness { .. }
             | Request::PreviewFrame { .. }
             | Request::ProjectCover { .. }) => self.apart(request)?(),
         }
@@ -2428,6 +2434,7 @@ fn stands_apart(request: &Request) -> bool {
         Request::MediaProbe { .. }
             | Request::MediaFilmstrip { .. }
             | Request::MediaPeaks { .. }
+            | Request::ClipsLoudness { .. }
             | Request::PreviewFrame { .. }
             | Request::ProjectCover { .. }
     )

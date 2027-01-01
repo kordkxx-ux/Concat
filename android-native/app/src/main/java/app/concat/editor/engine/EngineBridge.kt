@@ -105,6 +105,9 @@ interface PreviewBridge {
     fun setCopies(on: Boolean) = Unit
     fun copies(): CopiesAt = CopiesAt(0, 0, 0f)
     fun frameTimes(): FrameTimes = FrameTimes()
+
+    /** The largest sample of each side of the sound since this was last asked, left and right, 1 full scale; empty where nothing measures it. */
+    fun levels(): FloatArray = FloatArray(0)
 }
 
 /** Why a release build has no engine: it shows this rather than run on the stand-in. */

@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.next-room"
+name = "Next Room"
+kind = "audio"
+category = "Space"
+order = 4
+intensity = "distance"
+aliases = ["behind-the-door"]
+description = "The music from behind a wall."
+
+[[param]]
+key = "distance"
+label = "Distance"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[ffmpeg]
+let = [
+  "edge = 2600 * pow(0.1, distance / 100)",
+]
+chain = "aresample=48000,lowpass=f={fixed(edge, 1)},lowpass=f={fixed(edge * 1.3, 1)},aecho=1:0.85:37|71|113:0.3|0.22|0.15,alimiter=limit=0.97:level=false:latency=true"

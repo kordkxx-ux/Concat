@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.clarity"
+name = "Clarity"
+kind = "effect"
+category = "Color"
+order = 2
+intensity = "clarity"
+aliases = ["dehaze", "structure"]
+description = "Local contrast, haze taken out, dull colours woken and film grain: the finish of a grade. Flat as it comes."
+
+[[param]]
+key = "clarity"
+label = "Clarity"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "dehaze"
+label = "Dehaze"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "vibrance"
+label = "Vibrance"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "grain"
+label = "Grain"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+# The picture about each pixel, spread wide: across and then down, at an
+# eighth of the layer.
+[[wgsl.pass]]
+target = "across"
+shrink = ["8", "2"]
+
+[[wgsl.pass]]
+target = "down"
+shrink = ["8", "8"]
+
+[card]
+# As it comes it changes nothing.
+moment = 0.3
+params = { clarity = 75, dehaze = 45, vibrance = 45 }

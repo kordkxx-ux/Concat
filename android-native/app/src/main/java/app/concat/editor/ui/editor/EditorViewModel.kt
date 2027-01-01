@@ -114,7 +114,7 @@ data class EditorUi(
  */
 class EditorViewModel(application: Application, val path: String) : AndroidViewModel(application) {
     private val app = application.concat
-    private val api = app.api
+    internal val api = app.api
     private val _ui = MutableStateFlow(EditorUi())
     val ui: StateFlow<EditorUi> = _ui
     private val playhead = mutableDoubleStateOf(0.0)
@@ -836,12 +836,22 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    /** The first link of package [id] on the clip changed, or put under the others when it has none: as a slider moves. */
-    fun setOnly(clipId: String, id: String, link: JSONObject) {
-        val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, "videoEffects")
+    /**
+     * The first link of package [id] on the clip changed, or put under the
+     * others when it has none: as a slider moves. The colour tools keep the
+     * order they are worked in among themselves ([GRADE]).
+     */
+    fun setOnly(clipId: String, id: String, link: JSONObject, field: String = "videoEffects") {
+        val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, field)
         val at = chain.indexOfFirst { it.optString("id") == id }
-        if (at >= 0) chain[at] = link else chain.add(0, link)
-        liveChains.trySend(Triple(clipId, "videoEffects", chain))
+        if (at >= 0) {
+            chain[at] = link
+        } else if (field == "filters") {
+            chain.add(link)
+        } else {
+            chain.add(chain.indexOfLast { GRADE.indexOf(it.optString("id")) in 0 until GRADE.indexOf(id) } + 1, link)
+        }
+        liveChains.trySend(Triple(clipId, field, chain))
     }
 
     /** A layer over everything, wearing [links]: as long as the selected clip, or from the playhead for three seconds. */
@@ -1001,23 +1011,33 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } ?: throw IOException(t(R.string.phoneJobs_didNotWork))
             val rest = clip.videoEffects.filter { it.id != MATCH }.map { it.raw }
             if (rest.size != clip.videoEffects.size) apply(Commands.setChain(clip.id, "videoEffects", rest))
-            val view = _ui.value.view
-            val file = File(getApplication<Application>().cacheDir, "match.png")
-            val at = position.takeIf { it >= clip.start && it < clip.end } ?: (clip.start + clip.duration / 2)
-            val high = 240
-            val wide = (high * (view?.width ?: 9) / (view?.height ?: 16).coerceAtLeast(1)).coerceAtLeast(16)
-            api.previewFrameTo(path, at, file.absolutePath, wide, high)
-            val now = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath)?.let(ColourStats::of) } ?: throw IOException(t(R.string.phoneJobs_didNotWork))
-            val params = JSONObject().put("amount", 85.0)
-                .put("r_from", now.red).put("g_from", now.green).put("b_from", now.blue).put("spread_from", now.spread)
-                .put("r_to", wanted.red).put("g_to", wanted.green).put("b_to", wanted.blue).put("spread_to", wanted.spread)
-                .put("sat", (100.0 * wanted.colour / now.colour.coerceAtLeast(1.0)).coerceIn(40.0, 220.0))
-            apply(Commands.setChain(clip.id, "videoEffects", listOf(again(clip, MATCH, params)) + rest))
+            val now = frameAt(within(clip), 240)?.let(ColourStats::of) ?: throw IOException(t(R.string.phoneJobs_didNotWork))
+            apply(Commands.setChain(clip.id, "videoEffects", listOf(again(clip, MATCH, now.to(wanted))) + rest))
         }
     }
 
+    /** The playhead when it is on the clip, else the clip's middle. */
+    internal fun within(clip: Clip): Double = position.takeIf { it >= clip.start && it < clip.end } ?: (clip.start + clip.duration / 2)
+
+    /** The frame at [at] as the engine draws it, [high] pixels high; null when it would not. */
+    internal suspend fun frameAt(at: Double, high: Int): Bitmap? {
+        val view = _ui.value.view ?: return null
+        val wide = (high * view.width / view.height.coerceAtLeast(1)).coerceAtLeast(16)
+        // A file for each asker: a scope's frame and a match's may be on their way at once.
+        val file = File.createTempFile("frame", ".png", getApplication<Application>().cacheDir)
+        return try {
+            api.previewFrameTo(path, at, file.absolutePath, wide, high)
+            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** How loud each side of the sound got since it was last asked: 0 to 1 is silence to full scale. */
+    internal fun levels(): FloatArray = preview?.levels() ?: FloatArray(0)
+
     /** The link [id] made anew with [params], still held to the target the one it replaces was on: without its mask it would cover the frame. */
-    private fun again(clip: Clip, id: String, params: JSONObject): JSONObject {
+    internal fun again(clip: Clip, id: String, params: JSONObject): JSONObject {
         val link = JSONObject().put("id", id).put("params", params).put("enabled", true)
         clip.videoEffects.firstOrNull { it.id == id }?.raw?.optString("mask")?.takeIf { it.isNotEmpty() }?.let { link.put("mask", it) }
         return link
@@ -1069,7 +1089,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** The clips an edit asked for in words is about: the selected one, or every picture of the main lane. */
-    private fun pictures(everywhere: Boolean): List<Clip> {
+    internal fun pictures(everywhere: Boolean): List<Clip> {
         val view = _ui.value.view ?: return emptyList()
         val isPicture = { clip: Clip -> clip.kind == ClipKind.Video || clip.kind == ClipKind.Image }
         val chosen = selectedClip()?.takeIf(isPicture)

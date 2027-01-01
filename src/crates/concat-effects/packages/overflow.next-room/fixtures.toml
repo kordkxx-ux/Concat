@@ -1,0 +1,13 @@
+[[case]]
+name = "default"
+chain = "aresample=48000,lowpass=f=653.1,lowpass=f=849.0,aecho=1:0.85:37|71|113:0.3|0.22|0.15,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "minimum"
+at = "min"
+chain = "aresample=48000,lowpass=f=2600.0,lowpass=f=3380.0,aecho=1:0.85:37|71|113:0.3|0.22|0.15,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "maximum"
+at = "max"
+chain = "aresample=48000,lowpass=f=260.0,lowpass=f=338.0,aecho=1:0.85:37|71|113:0.3|0.22|0.15,alimiter=limit=0.97:level=false:latency=true"

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.orbit"
+name = "8D"
+kind = "audio"
+category = "Space"
+order = 3
+intensity = "depth"
+aliases = ["8d", "surround"]
+description = "The sound walks round the head from ear to ear: for headphones."
+
+[[param]]
+key = "depth"
+label = "Depth"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 85
+
+[[param]]
+key = "rate"
+label = "Turns a Second"
+unit = "/s"
+min = 0.05
+max = 2
+step = 0.01
+default = 0.12
+
+[ffmpeg]
+chain = "stereotools=slev=0.3,apulsator=mode=sine:timing=hz:hz={fixed(rate, 2)}:amount={fixed(depth / 100, 2)}:offset_l=0:offset_r=0.5,volume={fixed(1 + depth / 200, 3)},alimiter=limit=0.97:level=false:latency=true"

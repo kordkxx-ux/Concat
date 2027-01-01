@@ -13,7 +13,7 @@ use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 
 use crate::message::{
-    API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, CodecsInfo,
+    API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, ClipLoudness, CodecsInfo,
     Done, ErrorCode, Event, ExportPlan, FontInfo, JobStatus, Landing, ModelsInfo, PackageInfo,
     PeaksInfo, Picture, Request, ShapeCard, SoundsInfo, Started, SteadyInfo, Suggestion,
     TargetInfo, TitlePreset, TranscriptCut, TranscriptInfo, VersionInfo, Written,
@@ -144,6 +144,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         "clips.bounds" => of::<Vec<ClipBounds>>(generator),
         "media.filmstrip" => of::<Picture>(generator),
         "media.peaks" => of::<PeaksInfo>(generator),
+        "clips.loudness" => of::<Vec<ClipLoudness>>(generator),
         "export.status" => of::<JobStatus>(generator),
         "export.list" => of::<Vec<JobStatus>>(generator),
         "export.plan" => of::<ExportPlan>(generator),

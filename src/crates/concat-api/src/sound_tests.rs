@@ -425,3 +425,96 @@ fn volume_is_keyed_and_a_videos_sound_detached_by_edits() {
     desk.edit(json!({ "op": "reattachAudio", "clipId": sound }));
     assert!(!desk.item(&video).sound.muted);
 }
+
+/// A clip is as loud as it is heard: its volume counts, and what plays
+/// beside it does not.
+#[test]
+fn a_clips_loudness_is_its_own() {
+    let mut desk = Desk::new();
+    let tone = desk.tone("song.wav", 3);
+    let song = desk.clip(&tone, 0.0);
+    desk.clip(VOICE, 0.0);
+    let ask = json!({ "clipIds": [song] });
+    let whole = desk.ask("clips.loudness", ask.clone()).expect("measured");
+    let (lufs, peak) = (
+        whole[0]["lufs"].as_f64().expect("loud"),
+        whole[0]["peak"].as_f64().expect("a peak"),
+    );
+    // A tone of 6000 of 32768 is 14.7 dB under full scale, and one channel
+    // shared out to two sides is 3 dB less on each.
+    assert!((lufs + 18.4).abs() < 0.5, "{whole}");
+    let shared = 6000.0 / 32768.0 * std::f64::consts::FRAC_1_SQRT_2;
+    assert!((peak - shared).abs() < 0.01, "{whole}");
+
+    desk.edit(json!({ "op": "updateClip", "clipId": song, "patch": { "volume": 0.5 } }));
+    let half = desk.ask("clips.loudness", ask.clone()).expect("measured");
+    let fell = lufs - half[0]["lufs"].as_f64().expect("loud");
+    assert!((fell - 6.02).abs() < 0.1, "{fell}");
+
+    desk.edit(json!({ "op": "updateClip", "clipId": song, "patch": { "volume": 0.0 } }));
+    let silent = desk.ask("clips.loudness", ask).expect("measured");
+    assert_eq!(silent[0]["lufs"], Value::Null, "{silent}");
+    assert!(
+        desk.ask("clips.loudness", json!({ "clipIds": ["999"] }))
+            .is_err()
+    );
+}
+
+/// Every sound effect plays at its least, as it comes and at its most, and
+/// leaves something to hear; flat, the equalizer leaves a sound as loud as
+/// it was.
+#[test]
+fn every_sound_effect_plays_from_end_to_end_of_its_knobs() {
+    let mut desk = Desk::new();
+    let voice = desk.clip(VOICE, 0.0);
+    desk.edit(json!({ "op": "updateClip", "clipId": voice, "patch": { "duration": 3.0 } }));
+    let ask = json!({ "clipIds": [voice] });
+    let loud = |desk: &mut Desk| {
+        desk.ask("clips.loudness", ask.clone())
+            .map(|heard| heard[0]["lufs"].as_f64())
+    };
+    let plain = loud(&mut desk).expect("measured").expect("loud");
+    let packages = desk
+        .ask("catalogue.list", json!({ "kind": "audio" }))
+        .expect("listed");
+    let ours = packages.as_array().expect("a list").iter().filter(|one| {
+        one["id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("overflow."))
+    });
+    let mut count = 0;
+    for package in ours {
+        for end in ["min", "default", "max"] {
+            let params: serde_json::Map<String, Value> = package["params"]
+                .as_array()
+                .expect("knobs")
+                .iter()
+                .map(|knob| {
+                    (
+                        knob["key"].as_str().expect("a key").to_owned(),
+                        knob[end].clone(),
+                    )
+                })
+                .collect();
+            desk.edit(json!({ "op": "updateClip", "clipId": voice, "patch": { "filters": [
+                { "id": package["id"], "params": params, "enabled": true }
+            ] } }));
+            let heard = loud(&mut desk);
+            let heard = heard.unwrap_or_else(|why| panic!("{} at {end}: {why}", package["id"]));
+            eprintln!("{} at {end}: {heard:?}, plain {plain:.1}", package["id"]);
+            // A gate shut as far as it goes may leave nothing.
+            if package["id"] != "overflow.gate" {
+                assert!(
+                    heard.is_some_and(|lufs| lufs > -60.0),
+                    "{} at {end}: {heard:?}",
+                    package["id"]
+                );
+            }
+            if package["id"] == "overflow.equalizer" && end == "default" {
+                assert!((heard.expect("loud") - plain).abs() < 0.2, "{heard:?}");
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, 9);
+}

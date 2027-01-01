@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.gate"
+name = "Noise Gate"
+kind = "audio"
+category = "Clean"
+order = 2
+intensity = "threshold"
+description = "Silence between the words: what is quieter than the threshold is shut out."
+
+[[param]]
+key = "threshold"
+label = "Threshold"
+unit = "dB"
+min = -70
+max = -10
+step = 1
+default = -40
+
+[[param]]
+key = "depth"
+label = "Depth"
+unit = "dB"
+min = 6
+max = 60
+step = 1
+default = 30
+
+[[param]]
+key = "release"
+label = "Release"
+unit = "ms"
+min = 20
+max = 1000
+step = 10
+default = 200
+
+[ffmpeg]
+chain = "agate=threshold={fixed(pow(10, threshold / 20), 5)}:range={fixed(pow(10, 0 - depth / 20), 5)}:ratio=8:attack=5:release={fixed(release, 1)}"

@@ -21,6 +21,7 @@ mod feed;
 mod ffi;
 pub mod hardware;
 pub mod join;
+pub mod loudness;
 pub mod peaks;
 pub mod pictures;
 pub mod pool;

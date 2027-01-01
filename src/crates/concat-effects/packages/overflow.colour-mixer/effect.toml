@@ -1,0 +1,263 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.colour-mixer"
+name = "Colour Mixer"
+kind = "effect"
+category = "Color"
+order = 1
+intensity = "red_s"
+aliases = ["hsl", "secondary"]
+description = "Eight colours of the picture, each with a hue, a saturation and a brightness of its own. Flat as it comes."
+
+[[param]]
+key = "red_h"
+group = "Red"
+label = "Red Hue"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "red_s"
+group = "Red"
+label = "Red Saturation"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "red_l"
+group = "Red"
+label = "Red Brightness"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "orange_h"
+group = "Orange"
+label = "Orange Hue"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "orange_s"
+group = "Orange"
+label = "Orange Saturation"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "orange_l"
+group = "Orange"
+label = "Orange Brightness"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "yellow_h"
+group = "Yellow"
+label = "Yellow Hue"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "yellow_s"
+group = "Yellow"
+label = "Yellow Saturation"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "yellow_l"
+group = "Yellow"
+label = "Yellow Brightness"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "green_h"
+group = "Green"
+label = "Green Hue"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "green_s"
+group = "Green"
+label = "Green Saturation"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "green_l"
+group = "Green"
+label = "Green Brightness"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "aqua_h"
+group = "Aqua"
+label = "Aqua Hue"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "aqua_s"
+group = "Aqua"
+label = "Aqua Saturation"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "aqua_l"
+group = "Aqua"
+label = "Aqua Brightness"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "blue_h"
+group = "Blue"
+label = "Blue Hue"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "blue_s"
+group = "Blue"
+label = "Blue Saturation"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "blue_l"
+group = "Blue"
+label = "Blue Brightness"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "purple_h"
+group = "Purple"
+label = "Purple Hue"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "purple_s"
+group = "Purple"
+label = "Purple Saturation"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "purple_l"
+group = "Purple"
+label = "Purple Brightness"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "magenta_h"
+group = "Magenta"
+label = "Magenta Hue"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "magenta_s"
+group = "Magenta"
+label = "Magenta Saturation"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "magenta_l"
+group = "Magenta"
+label = "Magenta Brightness"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+# As it comes it changes nothing: teal skies and warm skin.
+moment = 0.3
+params = { blue_h = -45, blue_s = 30, aqua_s = 40, green_s = -60, yellow_h = -40, orange_s = 20, orange_l = 10 }
