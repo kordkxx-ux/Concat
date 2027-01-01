@@ -239,8 +239,8 @@ impl Preview {
         self.renderer.seek(self.playback.position_now());
     }
 
-    /// Lets the Surface go; returns once nothing draws on it, as
-    /// `surfaceDestroyed` requires.
+    /// Lets the Surface go: nothing draws on it after, but for a frame that
+    /// takes longer than the main thread may wait; see `Handle::detach`.
     pub fn detach_surface(&self) {
         self.renderer.detach();
     }

@@ -39,6 +39,8 @@ enum Msg {
         width: u32,
         height: u32,
         mode: String,
+        /// Set once this window is let go; see [`Handle::detach`].
+        gone: Arc<AtomicBool>,
         /// Who waits for the outcome, where somebody does.
         reply: Option<mpsc::Sender<Result<String, String>>>,
     },
@@ -81,6 +83,8 @@ impl Doc {
 /// The render thread, as the engine holds it.
 pub struct Handle {
     tx: Mutex<mpsc::Sender<Msg>>,
+    /// Set once the window attached last was let go; a new one for each.
+    gone: Mutex<Arc<AtomicBool>>,
     stats: Arc<Mutex<Stats>>,
 }
 
@@ -96,8 +100,19 @@ impl Handle {
             .expect("could not start the render thread");
         Handle {
             tx: Mutex::new(tx),
+            gone: Mutex::default(),
             stats,
         }
+    }
+
+    /// The mark of a window attached now.
+    fn window_mark(&self) -> Arc<AtomicBool> {
+        let mark = Arc::new(AtomicBool::new(false));
+        *self
+            .gone
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::clone(&mark);
+        mark
     }
 
     fn send(&self, msg: Msg) {
@@ -122,6 +137,7 @@ impl Handle {
             width,
             height,
             mode: mode.to_owned(),
+            gone: self.window_mark(),
             reply: Some(reply),
         });
         answer
@@ -139,15 +155,27 @@ impl Handle {
             width,
             height,
             mode: mode.to_owned(),
+            gone: self.window_mark(),
             reply: None,
         });
     }
 
-    /// Stops drawing on the window, and returns once it has.
+    /// Stops drawing on the window, and returns once it has - or after
+    /// [`PATIENCE`]: the phone asks on its main thread, and a heavy frame on
+    /// a slow phone can take longer than the system lets that thread stand
+    /// still before it calls the app hung. Such a frame is dropped before it
+    /// reaches the window; one already on its way there is refused by the
+    /// window, which stays in memory until the render thread lets it go.
     pub fn detach(&self) {
+        self.gone
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .store(true, Ordering::Release);
         let (reply, answer) = mpsc::channel();
         self.send(Msg::Detach { reply });
-        let _ = answer.recv();
+        if answer.recv_timeout(PATIENCE) == Err(mpsc::RecvTimeoutError::Timeout) {
+            log::warn!("the preview's surface went while a frame was still being drawn");
+        }
     }
 
     /// Shows the frame at `at`.
@@ -240,6 +268,10 @@ impl Reading {
     }
 }
 
+/// How long the main thread waits for the frame being drawn when the window
+/// goes; Android calls an app hung after five seconds.
+const PATIENCE: Duration = Duration::from_secs(2);
+
 /// How long after the last seek the exact frame is drawn.
 const SETTLE: Duration = Duration::from_millis(120);
 
@@ -324,6 +356,7 @@ fn run(
                     width,
                     height,
                     mode,
+                    gone,
                     reply,
                 } => {
                     // A new window replaces the old: drop the old surface
@@ -331,7 +364,7 @@ fn run(
                     if let Some(old) = target.take() {
                         old.release_surface();
                     }
-                    let made = target::Target::attach(window, width, height, &mode);
+                    let made = target::Target::attach(window, width, height, &mode, gone);
                     let answer = made
                         .as_ref()
                         .map(|made| made.describe())
@@ -668,6 +701,8 @@ mod target {
         layout: wgpu::BindGroupLayout,
         sampler: wgpu::Sampler,
         described: String,
+        /// Whether the window was let go; see [`super::Handle::detach`].
+        gone: Arc<AtomicBool>,
         // Last: the surface above must go before the window's reference.
         _window: NativeWindow,
     }
@@ -677,6 +712,8 @@ mod target {
         monitor: Monitor,
         geometry: (u32, u32),
         size: (u32, u32),
+        /// Whether the window was let go; see [`super::Handle::detach`].
+        gone: Arc<AtomicBool>,
     }
 
     const BLIT: &str = r#"
@@ -704,7 +741,13 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
 "#;
 
     impl Target {
-        pub fn attach(window: u64, width: u32, height: u32, mode: &str) -> Result<Target, String> {
+        pub fn attach(
+            window: u64,
+            width: u32,
+            height: u32,
+            mode: &str,
+            gone: Arc<AtomicBool>,
+        ) -> Result<Target, String> {
             let pointer = NonNull::new(window as *mut ndk_sys::ANativeWindow)
                 .ok_or_else(|| "no window".to_owned())?;
             // SAFETY: the Kotlin side hands over the reference
@@ -717,30 +760,37 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
                 _ => 0,
             }
             .max(floor);
-            Ok(Target::from_rung(window, width, height, rung))
+            Ok(Target::from_rung(window, width, height, rung, gone))
         }
 
         /// The preview on `window` at `rung` or, where that will not draw,
         /// the next one down; the CPU always draws.
-        fn from_rung(window: NativeWindow, width: u32, height: u32, rung: u8) -> Target {
+        fn from_rung(
+            window: NativeWindow,
+            width: u32,
+            height: u32,
+            rung: u8,
+            gone: Arc<AtomicBool>,
+        ) -> Target {
             for (at, backend) in [(0, wgpu::Backends::VULKAN), (1, wgpu::Backends::GL)] {
                 if rung > at {
                     continue;
                 }
-                match GpuTarget::new(window.clone(), width, height, backend) {
+                match GpuTarget::new(window.clone(), width, height, backend, Arc::clone(&gone)) {
                     Ok(target) => return Target::Gpu(Box::new(target)),
                     Err(error) => log::warn!("{backend:?} would not draw on the surface ({error})"),
                 }
             }
-            Target::cpu(window, width, height)
+            Target::cpu(window, width, height, gone)
         }
 
-        fn cpu(window: NativeWindow, width: u32, height: u32) -> Target {
+        fn cpu(window: NativeWindow, width: u32, height: u32, gone: Arc<AtomicBool>) -> Target {
             Target::Cpu(CpuTarget {
                 window,
                 monitor: Monitor::new(),
                 geometry: (0, 0),
                 size: (width, height),
+                gone,
             })
         }
 
@@ -776,8 +826,9 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             FLOOR.fetch_max(rung, Ordering::Relaxed);
             let (width, height) = (gpu.config.width, gpu.config.height);
             let window = gpu._window.clone();
+            let gone = Arc::clone(&gpu.gone);
             drop(gpu);
-            let next = Target::from_rung(window, width, height, rung);
+            let next = Target::from_rung(window, width, height, rung, gone);
             log::warn!(
                 "the preview's {} device was lost; it draws on {} now",
                 if rung == 1 { "Vulkan" } else { "OpenGL ES" },
@@ -832,6 +883,14 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
         }
     }
 
+    /// An error once the window was let go while the frame was being made.
+    fn still_there(gone: &AtomicBool) -> Result<(), String> {
+        if gone.load(Ordering::Acquire) {
+            return Err("the surface went before the frame was done".to_owned());
+        }
+        Ok(())
+    }
+
     /// When the preview's device is gone or keeps failing, moves it a
     /// rung down on the same window; the new renderer, said, when it did.
     pub fn recover(slot: &mut Option<Target>) -> Option<String> {
@@ -850,6 +909,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             width: u32,
             height: u32,
             backend: wgpu::Backends,
+            gone: Arc<AtomicBool>,
         ) -> Result<GpuTarget, String> {
             use raw_window_handle::{
                 AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle,
@@ -1033,6 +1093,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
                 layout,
                 sampler,
                 described,
+                gone,
                 _window: window,
             })
         }
@@ -1077,6 +1138,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             spec: concat_host::preview::FrameSpec,
         ) -> Result<(), String> {
             let texture = self.gpu.monitor.texture_of(sources, spec)?;
+            still_there(&self.gone)?;
             let mut current = self.surface.get_current_texture();
             // The surface changed under it: set up anew, it takes the frame.
             if matches!(
@@ -1200,6 +1262,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
             let rgba = self
                 .monitor
                 .frame(Arc::clone(&doc.clips), &doc.frame, spec)?;
+            still_there(&self.gone)?;
             let decoded = started.elapsed();
             let drawing = Instant::now();
             if self.geometry != size {
@@ -1237,6 +1300,9 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
 /// imports and plays, which is what the host tests exercise.
 #[cfg(not(target_os = "android"))]
 mod target {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
     use concat_host::preview::Monitor;
 
     use super::{Doc, Drawn, Reading};
@@ -1244,7 +1310,13 @@ mod target {
     pub enum Target {}
 
     impl Target {
-        pub fn attach(_: u64, _: u32, _: u32, _: &str) -> Result<Target, String> {
+        pub fn attach(
+            _: u64,
+            _: u32,
+            _: u32,
+            _: &str,
+            _: Arc<AtomicBool>,
+        ) -> Result<Target, String> {
             Err("there is no Surface to draw on off Android".to_owned())
         }
         pub fn describe(&self) -> String {
@@ -1278,6 +1350,31 @@ mod target {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_let_go_during_a_long_frame_does_not_hold_the_app() {
+        use std::sync::atomic::Ordering;
+        // A render thread in the middle of a frame: it reads nothing.
+        let (tx, busy) = std::sync::mpsc::channel();
+        let handle = super::Handle {
+            tx: std::sync::Mutex::new(tx),
+            gone: Default::default(),
+            stats: Default::default(),
+        };
+        handle.attach_soon(1, 2, 2, "");
+        let begun = std::time::Instant::now();
+        handle.detach();
+        assert!(begun.elapsed() < std::time::Duration::from_secs(4));
+        handle.attach_soon(2, 2, 2, "");
+        let marks: Vec<bool> = busy
+            .try_iter()
+            .filter_map(|message| match message {
+                super::Msg::Attach { gone, .. } => Some(gone.load(Ordering::Acquire)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(marks, [true, false], "only the window let go is marked");
+    }
+
     #[test]
     fn a_frame_fits_its_surface_without_growing() {
         assert_eq!(super::fit((1920, 1080), (1080, 2000)), (1080, 608));

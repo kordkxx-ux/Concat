@@ -294,8 +294,8 @@ impl Engine {
         Ok(described)
     }
 
-    /// Lets the Surface go. Returns once nothing draws on it any more, as
-    /// `surfaceDestroyed` requires.
+    /// Lets the Surface go: nothing draws on it after, but for a frame that
+    /// takes longer than the main thread may wait; see `Handle::detach`.
     pub fn detach_surface(&self) {
         self.renderer.detach();
     }
