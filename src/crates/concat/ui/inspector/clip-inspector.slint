@@ -1546,7 +1546,10 @@ export component VideoPanel inherits VerticalLayout {
     /// A shape is a figure, not footage: there is no background to take
     /// away and nothing to crop off its edges, so those sections stay out
     /// of its panel.
-    property <bool> figure: root.selected.kind == ClipKind.shape;
+    property <bool> figure: root.selected.kind == ClipKind.shape || root.selected.kind == ClipKind.group;
+    /// A camera has where it looks, its zoom and its turn: none of what a
+    /// picture has.
+    property <bool> looks: root.selected.kind == ClipKind.camera;
 
     /// Which keyer is on the chain, and where: -1 for none. Scans the first
     /// eight links, as PresetStack does, for want of a model lookup.
@@ -1755,7 +1758,7 @@ export component VideoPanel inherits VerticalLayout {
                 changed(v) => { root.set(ClipField.rotation, v); root.commit(); }
             }
 
-            Param {
+            if !root.looks: Param {
                 label: I18n.t("common.width");
                 keyable: true;
                 field: ClipField.stretch-x;
@@ -1770,7 +1773,7 @@ export component VideoPanel inherits VerticalLayout {
                 changed(v) => { root.set(ClipField.stretch-x, v); root.commit(); }
             }
 
-            Param {
+            if !root.looks: Param {
                 label: I18n.t("common.height");
                 keyable: true;
                 field: ClipField.stretch-y;
@@ -1834,7 +1837,7 @@ export component VideoPanel inherits VerticalLayout {
         }
     }
 
-    Section {
+    if !root.looks: Section {
         blend := SectionHeader {
             title: I18n.t("clipInspector.blend");
             collapsible: true;

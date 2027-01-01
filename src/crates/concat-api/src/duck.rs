@@ -11,8 +11,9 @@ use std::sync::atomic::AtomicBool;
 
 use concat_doc::commands::{Command, KeyProperty};
 use concat_doc::model::{self as dm, ItemId, Model};
-use concat_doc::{Tick, TickDur};
+use concat_doc::{Document, Tick, TickDur};
 use concat_footage::sound::Sound;
+use concat_host::AppDirs;
 
 use crate::message::{Event, Started};
 use crate::{Api, ApiError, ClipKind, EditorView, facts, halt_error};
@@ -50,13 +51,7 @@ impl Api {
         };
         let music = music(&document, clip_ids)?;
         let speakers = speakers(&document, &music, voice_ids)?;
-        let mut files: Vec<(String, Option<u32>)> = Vec::new();
-        for speaker in &speakers {
-            let file = (speaker.file.clone(), speaker.stream);
-            if !files.contains(&file) {
-                files.push(file);
-            }
-        }
+        let files = files_of(&speakers);
         let started = Started {
             job: self.jobs.mint(),
             path: project.clone(),
@@ -68,27 +63,23 @@ impl Api {
         let cancel = Arc::new(AtomicBool::new(false));
         let watched = Arc::clone(&cancel);
         self.stoppable(started, "listening for speech", cancel, move || {
-            let count = files.len().max(1) as f32;
             let mut last = -1.0_f32;
-            for (index, (file, stream)) in files.iter().enumerate() {
-                let heard = Sound::of(&dirs, Path::new(file), *stream, &watched, &mut |part| {
-                    let fraction = (index as f32 + part) / count;
-                    if fraction - last >= 0.01 {
-                        last = fraction;
-                        events(Event::DuckProgress {
-                            job: job.clone(),
-                            path: project.clone(),
-                            fraction,
-                        });
-                    }
-                });
-                if let Err(halt) = heard {
-                    return Event::DuckFailed {
-                        job,
-                        path: project,
-                        error: halt_error(halt, "The listening was cancelled"),
-                    };
+            let heard = listen(&dirs, &files, &watched, &mut |fraction| {
+                if fraction - last >= 0.01 {
+                    last = fraction;
+                    events(Event::DuckProgress {
+                        job: job.clone(),
+                        path: project.clone(),
+                        fraction,
+                    });
                 }
+            });
+            if let Err(halt) = heard {
+                return Event::DuckFailed {
+                    job,
+                    path: project,
+                    error: halt_error(halt, "The listening was cancelled"),
+                };
             }
             let speech = spoken(&document, &speakers, &mut |file, stream| {
                 Sound::known(&dirs, Path::new(file), stream)
@@ -110,25 +101,92 @@ impl Api {
         level: Option<f64>,
         fade: Option<f64>,
     ) -> Result<EditorView, ApiError> {
-        let level = level.unwrap_or(LEVEL);
-        let fade = fade.unwrap_or(FADE);
-        if !(0.0..=1.0).contains(&level) {
-            return Err(ApiError::invalid("level is from 0 to 1"));
-        }
-        if !(0.02..=3.0).contains(&fade) {
-            return Err(ApiError::invalid("fade is from 0.02 to 3 seconds"));
-        }
         let document = self.session(path)?.document();
-        let music = music(&document, clip_ids)?;
-        let speakers = speakers(&document, &music, voice_ids)?;
-        let speech = spoken(&document, &speakers, &mut |file, stream| {
-            Sound::known(&self.dirs, Path::new(file), stream)
-        })
-        .ok_or_else(|| ApiError::invalid("nobody has listened for speech yet: duck.find does"))?;
-        let command = ducked(&document, &music, &speech, level, fade)
-            .ok_or_else(|| ApiError::invalid("nobody speaks over this music"))?;
+        let command = lay(&self.dirs, &document, clip_ids, voice_ids, level, fade)?;
         self.apply_doc(path, command)
     }
+}
+
+/// The files to listen to before music can be turned down under speech.
+/// See [`crate::Request::DuckFind`].
+pub struct Hearkening {
+    files: Vec<(String, Option<u32>)>,
+}
+
+impl Hearkening {
+    /// Those heard while the music, `clip_ids`, plays.
+    pub fn of(document: &Document<Model>, clip_ids: &[String]) -> Result<Hearkening, ApiError> {
+        let music = music(document, clip_ids)?;
+        let speakers = speakers(document, &music, &[])?;
+        Ok(Hearkening {
+            files: files_of(&speakers),
+        })
+    }
+
+    /// Listens to each, unless somebody has: what is heard is kept with the
+    /// file.
+    pub fn run(
+        &self,
+        dirs: &AppDirs,
+        cancel: &AtomicBool,
+        said: &mut dyn FnMut(f32),
+    ) -> Result<(), concat_core::Halt> {
+        listen(dirs, &self.files, cancel, said)
+    }
+}
+
+/// Each file the speakers are heard in, once.
+fn files_of(speakers: &[Speaker]) -> Vec<(String, Option<u32>)> {
+    let mut files: Vec<(String, Option<u32>)> = Vec::new();
+    for speaker in speakers {
+        let file = (speaker.file.clone(), speaker.stream);
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    files
+}
+
+fn listen(
+    dirs: &AppDirs,
+    files: &[(String, Option<u32>)],
+    cancel: &AtomicBool,
+    said: &mut dyn FnMut(f32),
+) -> Result<(), concat_core::Halt> {
+    let count = files.len().max(1) as f32;
+    for (index, (file, stream)) in files.iter().enumerate() {
+        Sound::of(dirs, Path::new(file), *stream, cancel, &mut |part| {
+            said((index as f32 + part) / count);
+        })?;
+    }
+    Ok(())
+}
+
+/// The command of [`crate::Request::DuckLay`].
+pub(crate) fn lay(
+    dirs: &AppDirs,
+    document: &Document<Model>,
+    clip_ids: &[String],
+    voice_ids: &[String],
+    level: Option<f64>,
+    fade: Option<f64>,
+) -> Result<Command, ApiError> {
+    let level = level.unwrap_or(LEVEL);
+    let fade = fade.unwrap_or(FADE);
+    if !(0.0..=1.0).contains(&level) {
+        return Err(ApiError::invalid("level is from 0 to 1"));
+    }
+    if !(0.02..=3.0).contains(&fade) {
+        return Err(ApiError::invalid("fade is from 0.02 to 3 seconds"));
+    }
+    let music = music(document, clip_ids)?;
+    let speakers = speakers(document, &music, voice_ids)?;
+    let speech = spoken(document, &speakers, &mut |file, stream| {
+        Sound::known(dirs, Path::new(file), stream)
+    })
+    .ok_or_else(|| ApiError::invalid("nobody has listened for speech yet: duck.find does"))?;
+    ducked(document, &music, &speech, level, fade)
+        .ok_or_else(|| ApiError::invalid("nobody speaks over this music"))
 }
 
 /// The clips of `clip_ids`, each one that has sound to turn down.

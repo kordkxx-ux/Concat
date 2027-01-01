@@ -34,6 +34,8 @@ On the start screen only `Ctrl` + `O`, `Ctrl` + `Q` (Windows/Linux) and `Ctrl` +
 | `Ctrl` + `A` | Select all |
 | `Ctrl` + `C` / `Ctrl` + `V` | Copy / paste |
 | `Ctrl` + `D` | Duplicate the selected clip |
+| `Ctrl` + `G` | Put the selected clips in a group |
+| `Ctrl` + `Shift` + `G` | Take the selected groups apart |
 | `H` | Toggle the pan (hand) tool |
 | `N` | Toggle snapping |
 | `M` | Mute / unmute the selected clip |

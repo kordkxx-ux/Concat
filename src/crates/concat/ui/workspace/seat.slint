@@ -205,6 +205,8 @@ export component Seat inherits Rectangle {
         trim-held <=> Editor.command-held;
             croppable: Editor.stage-croppable;
             crop-toggled => { Editor.shortcut("crop"); }
+            group-open: Editor.group-open;
+            group-left => { Editor.shortcut("leave-group"); }
             crop-shape <=> Editor.stage-crop-shape;
             crop-shape-changed(index) => { Editor.crop-shape-changed(index); }
             crop-reset => { Editor.crop-reset(); }
@@ -549,6 +551,7 @@ export component Seat inherits Rectangle {
             menu-height: Editor.menu-height;
             menu-token: Editor.menu-token;
             clip-context(id) => { Editor.clip-context(id); }
+            clip-opened(id) => { Editor.clip-opened(id); }
             menu-selected(id) => { Editor.menu-selected(id); }
             band-selected(a, b, c, d, additive) => { Editor.band-selected(a, b, c, d, additive); }
             scrolled(seconds) => { Editor.scrolled(seconds); }

@@ -11,6 +11,10 @@
 //! and the page shown.
 
 mod bridge;
+mod duck;
+mod hits;
+mod layers;
+mod react;
 mod track;
 
 use std::cell::RefCell;
@@ -71,6 +75,12 @@ pub enum FlowMsg {
     /// Something followed through its clip: how far, and what was found.
     Following(f32),
     Followed(Result<TrackFound, String>),
+    /// A song heard for its drums: how far, and how it went.
+    Drumming(f32),
+    Drummed(Result<(), Halt>),
+    /// What is heard with the music listened to for speech, the same way.
+    Speaking(f32),
+    Spoken(Result<(), Halt>),
 }
 
 /// The page's lists, as the window holds them.
@@ -89,6 +99,10 @@ pub struct FlowModels {
     models: Rc<VecModel<FlowChip>>,
     bridge: bridge::BridgeModels,
     track: track::TrackModels,
+    hits: hits::HitModels,
+    react: react::ReactModels,
+    layers: layers::LayerModels,
+    duck: duck::DuckModels,
 }
 
 /// A beat edit's hearing under way.
@@ -107,6 +121,9 @@ pub struct FlowPane {
     /// Mixtape, Head Bump and Check.
     pub bridge: bridge::BridgePane,
     pub track: track::TrackPane,
+    hits: hits::HitPane,
+    pub react: react::ReactPane,
+    duck: duck::DuckPane,
     dirs: Option<concat_host::AppDirs>,
     kept: Kept,
     /// Cards already decoded, by name.
@@ -242,6 +259,8 @@ impl FlowPane {
     pub fn update(&mut self, msg: FlowMsg, studio: &mut Studio) {
         self.bridge.settle();
         self.track.settle();
+        self.react.settle();
+        self.duck.settle();
         match msg {
             FlowMsg::Shown(on) => {
                 self.shown = on;
@@ -255,9 +274,16 @@ impl FlowPane {
             FlowMsg::Worked(went) => self.bridge.worked(went, studio),
             FlowMsg::Following(done) => self.track.following(done),
             FlowMsg::Followed(went) => self.track.followed(went),
+            FlowMsg::Drumming(done) => self.react.drumming(done),
+            FlowMsg::Drummed(went) => self.react.drummed(went, studio),
+            FlowMsg::Speaking(done) => self.duck.speaking(done),
+            FlowMsg::Spoken(went) => self.duck.spoken(went, studio),
             FlowMsg::Set(what, value) => match what.as_str() {
                 _ if self.bridge.set(&what, value, studio) => {}
                 _ if self.track.set(&what, value, studio) => {}
+                _ if self.react.set(&what, value, studio) => {}
+                _ if self.duck.set(&what, value, studio) => {}
+                _ if layers::set(&what, value, studio) => {}
                 "velocity" => self.style.velocity = value,
                 "density" => self.style.density = value,
                 "strength" => self.strength = value,
@@ -537,8 +563,12 @@ impl FlowPane {
                     self.smooth(studio);
                 }
             }
+            _ if self.react.act(what, on, studio) => {}
             _ if self.bridge.act(what, on, studio) => {}
             _ if self.track.act(what, on, studio) => {}
+            _ if self.hits.act(what, on, studio) => {}
+            _ if self.duck.act(what, on, studio) => {}
+            _ if layers::act(what, on, studio) => {}
             _ => log::warn!("overflow: nothing is done by {what:?}"),
         }
     }
@@ -985,6 +1015,12 @@ impl FlowPane {
         }
         self.bridge.publish(studio, app, &models.bridge);
         self.track.publish(studio, app, &models.track);
+        self.hits
+            .publish(studio, app, &models.hits, |name| self.card(name));
+        self.react
+            .publish(studio, app, &models.react, |name| self.card(name));
+        self.duck.publish(studio, app, &models.duck);
+        layers::publish(studio, app, &models.layers);
         let page = app.global::<crate::ui::Flow>();
         let chip = |id: &str, label: String, on: bool| FlowChip {
             id: id.into(),
@@ -1264,6 +1300,10 @@ impl FlowModels {
         page.set_models(of(&self.models));
         self.bridge.bind(app);
         self.track.bind(app);
+        self.hits.bind(app);
+        self.react.bind(app);
+        self.layers.bind(app);
+        self.duck.bind(app);
     }
 }
 

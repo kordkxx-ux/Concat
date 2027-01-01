@@ -409,6 +409,8 @@ export global Editor {
     /// thing selected is a picture that can be. Rust owns both;
     /// `shortcut("crop")` flips the first.
     in property <bool> stage-cropping;
+    /// The lanes are a group's own: there is a way out of it.
+    in property <bool> group-open;
     in property <bool> stage-croppable;
     /// The shape the crop frame is held to, as the monitor lists them:
     /// free first, then the source's own, then the set ones. Rust's to
@@ -565,6 +567,8 @@ export global Editor {
     in-out property <length> menu-height;
     in-out property <int> menu-token;
     callback clip-context(id: string);
+    /// A clip clicked twice: a group, to go into.
+    callback clip-opened(id: string);
     callback menu-selected(id: string);
 
     callback band-selected(from-seconds: float, to-seconds: float,
