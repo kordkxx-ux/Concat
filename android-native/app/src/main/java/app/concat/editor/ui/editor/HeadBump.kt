@@ -326,12 +326,13 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
     var smear by rememberSaveable { mutableStateOf(true) }
     var dark by rememberSaveable { mutableStateOf(false) }
     var wave by rememberSaveable { mutableStateOf(false) }
+    var pace by rememberSaveable { mutableStateOf("song") }
     var mirror by rememberSaveable { mutableStateOf(false) }
     var seed by rememberSaveable { mutableIntStateOf(0) }
     val clips = ui.view?.clips.orEmpty()
     val song = clips.any { it.kind == ClipKind.Audio }
     val pictures = clips.any { it.isPicture() }
-    fun ask() = JSONObject().put("intensity", power.toDouble()).put("flash_every", flash).put("shuffle", seed).put("cutouts", cutouts).put("dark_look", dark).put("second_wave", wave).put("mirror", mirror).put("motion_blur", if (smear) 55 else 0).apply {
+    fun ask() = JSONObject().put("intensity", power.toDouble()).put("flash_every", flash).put("shuffle", seed).put("cutouts", cutouts).put("dark_look", dark).put("second_wave", wave).put("mirror", mirror).put("pace", pace).put("motion_blur", if (smear) 55 else 0).apply {
         if (question.isNotBlank()) put("question", question.trim())
         if (answer.isNotBlank()) put("answer", answer.trim())
         if (tag.isNotBlank()) put("tag", tag.trim())
@@ -373,6 +374,9 @@ fun MixtapePanel(bridge: BridgeViewModel, editor: EditorViewModel, onAddSong: ()
         HeadRow("mixtape", stringResource(R.string.phoneHead_strength), power.toDouble(), 0f, 100f, "%") { power = it.toFloat() }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (seconds in listOf(0, 10, 15, 20, 30)) ChoiceChip(if (seconds == 0) stringResource(R.string.phoneMixtape_auto) else stringResource(R.string.phoneMixtape_seconds, seconds.toString()), length == seconds, { length = seconds })
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((id, name) in listOf("song" to R.string.phoneMixtape_paceSong, "beat" to R.string.phoneMixtape_paceBeat, "two_beats" to R.string.phoneMixtape_paceTwo)) ChoiceChip(stringResource(name), pace == id, { pace = id })
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((beats, name) in listOf(2 to "2", 4 to "4", 8 to "8")) ChoiceChip(stringResource(R.string.phoneMixtape_flash, name), flash == beats, { flash = beats })

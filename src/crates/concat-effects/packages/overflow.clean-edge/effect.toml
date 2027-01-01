@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.clean-edge"
+name = "Clean Edge"
+kind = "effect"
+category = "Cutout"
+shelves = []
+order = 0
+description = "Takes the light rim of the old background off what is cut out, and makes its edge crisp. Cut the character out first."
+
+[[param]]
+key = "trim"
+label = "Trim"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "crisp"
+label = "Crispness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[wgsl]
+entry = "effect.wgsl"
+
+[card]

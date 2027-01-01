@@ -169,6 +169,7 @@ export global Flow {
     in property <float> mix-power: 60;
     in property <[FlowChip]> mix-lengths;
     in property <[FlowChip]> mix-flashes;
+    in property <[FlowChip]> mix-paces;
     in property <[FlowChip]> mix-bumps;
     in property <bool> mix-cutouts;
     in property <bool> mix-dark;
@@ -767,6 +768,11 @@ component MixRhythm inherits Group {
         items: Flow.mix-lengths;
         least: 56px;
         picked(id) => { Flow.act("mix-length", id); }
+    }
+    Chips {
+        items: Flow.mix-paces;
+        least: 130px;
+        picked(id) => { Flow.act("mix-pace", id); }
     }
     Chips {
         items: Flow.mix-flashes;

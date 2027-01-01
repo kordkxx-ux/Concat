@@ -30,6 +30,9 @@ pub(crate) const BUMP: &str = "overflow.head-bump";
 const NECK: f64 = 0.1;
 /// Heads found this many at most: past that it is a crowd.
 const MOST: usize = 4;
+/// Of two heads, the smaller is a part of the picture too from this much of
+/// the larger on; under it, it is somebody behind.
+const PAIR: f64 = 0.6;
 /// See [`footage`].
 const WHOLE: f64 = 150.0;
 /// A tempo past this is felt at half of it.
@@ -371,6 +374,22 @@ fn numbered(item: &dm::Item, people: &People, moves: bool) -> Vec<(u32, HeadFoun
     let weight =
         |found: &HeadFound| found.head.size * (0.3 + 0.7 * found.seen) * (0.4 + found.sure);
     heads.sort_by(|a, b| weight(&b.1).total_cmp(&weight(&a.1)));
+    if !moves {
+        // One head seen twice, as a face and as an outline, would be nodded
+        // both ways at once.
+        let mut kept: Vec<HeadAt> = Vec::new();
+        heads.retain(|(_, found, _)| {
+            let head = found.head;
+            let again = kept.iter().any(|other| {
+                let near = 0.4 * other.size.max(head.size);
+                (other.x - head.x).abs() < near && (other.y - head.y).abs() < near
+            });
+            if !again {
+                kept.push(head);
+            }
+            !again
+        });
+    }
     heads.truncate(MOST);
     for (index, (_, found, _)) in heads.iter_mut().enumerate() {
         found.index = index;
@@ -697,14 +716,74 @@ pub(crate) fn on_frame(
     item: &dm::Item,
     at: f64,
 ) -> Option<(f64, f64, f64)> {
+    staged(dirs, document, item, at)?.heads.first().copied()
+}
+
+/// Whether anybody's head is known in a clip, by a face or an outline.
+pub(crate) fn has_head(dirs: &concat_host::AppDirs, document: &Model, item: &dm::Item) -> bool {
+    known_heads(dirs, document, item).is_ok_and(|heads| !heads.is_empty())
+}
+
+/// Who a picture is about, and how much of the frame it covers.
+pub(crate) struct Staged {
+    /// The largest head and those near it in size, each as [`on_frame`]
+    /// gives one; never none.
+    pub(crate) heads: Vec<(f64, f64, f64)>,
+    /// The whole picture's width and height, in frames.
+    pub(crate) size: (f64, f64),
+    /// The frame's height over its width.
+    pub(crate) upright: f64,
+}
+
+impl Staged {
+    /// How far to move the picture, across and down, for its heads to stand
+    /// in the middle and a little over it, as far as it goes without
+    /// baring the frame. Two that do not fit side by side: the larger.
+    pub(crate) fn shift(&self) -> (f64, f64) {
+        // A head is about as wide as four fifths of its height.
+        let edge = |way: f64| {
+            self.heads
+                .iter()
+                .map(|(x, _, tall)| way * x + tall * 0.4 * self.upright)
+                .fold(f64::MIN, f64::max)
+        };
+        let (left, right) = (-edge(-1.0), edge(1.0));
+        let (first_x, first_y, _) = self.heads[0];
+        let x = if right - left <= 1.0 {
+            (left + right) / 2.0
+        } else {
+            first_x
+        };
+        let held = |wanted: f64, size: f64| {
+            let spare = ((size - 1.0) / 2.0).max(0.0);
+            wanted.clamp(-spare, spare)
+        };
+        (
+            held(0.5 - x, self.size.0),
+            held(0.38 - first_y, self.size.1),
+        )
+    }
+}
+
+/// [`on_frame`], for everybody a picture is about.
+pub(crate) fn staged(
+    dirs: &concat_host::AppDirs,
+    document: &Model,
+    item: &dm::Item,
+    at: f64,
+) -> Option<Staged> {
     let heads = known_heads(dirs, document, item).ok()?;
-    let head = heads
+    let mut seen: Vec<HeadAt> = heads
         .iter()
-        .find(|(found, _)| found.sure >= 0.5)?
-        .1
-        .iter()
-        .min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()))?
-        .1;
+        .filter(|(found, _)| found.sure >= 0.5)
+        .filter_map(|(_, path)| {
+            path.iter()
+                .min_by(|a, b| (a.0 - at).abs().total_cmp(&(b.0 - at).abs()))
+                .map(|(_, head)| *head)
+        })
+        .collect();
+    let most = seen.first()?.size;
+    seen.retain(|head| head.size >= PAIR * most);
     let dm::Content::Media(cut) = &item.content else {
         return None;
     };
@@ -724,11 +803,20 @@ pub(crate) fn on_frame(
     let scale = number(&picture.scale, when);
     let wide = of.min(1.0) * scale * number(&picture.stretch_x, when);
     let high = (1.0 / of).min(1.0) * scale * number(&picture.stretch_y, when);
-    Some((
-        0.5 + number(&picture.offset_x, when) + (head.x - 0.5) * wide,
-        0.5 + number(&picture.offset_y, when) + (head.y - 0.5) * high,
-        head.size * high,
-    ))
+    Some(Staged {
+        heads: seen
+            .iter()
+            .map(|head| {
+                (
+                    0.5 + number(&picture.offset_x, when) + (head.x - 0.5) * wide,
+                    0.5 + number(&picture.offset_y, when) + (head.y - 0.5) * high,
+                    head.size * high,
+                )
+            })
+            .collect(),
+        size: (wide, high),
+        upright: f64::from(frame.height.get()) / f64::from(frame.width.get()),
+    })
 }
 
 impl Api {
@@ -799,5 +887,46 @@ impl Api {
         })?;
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn staged(heads: &[(f64, f64, f64)], size: (f64, f64)) -> (f64, f64) {
+        Staged {
+            heads: heads.to_vec(),
+            size,
+            upright: 16.0 / 9.0,
+        }
+        .shift()
+    }
+
+    #[test]
+    fn heads_are_moved_into_the_frame_and_no_further_than_the_picture_goes() {
+        let near = |a: (f64, f64), b: (f64, f64)| {
+            assert!(
+                (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9,
+                "{a:?}"
+            );
+        };
+        // A wide picture in an upright frame, somebody off to the right.
+        near(staged(&[(1.2, 0.4, 0.3)], (3.2, 1.0)), (-0.7, 0.0));
+        // At its very edge: as far as there is picture.
+        near(staged(&[(1.9, 0.4, 0.3)], (3.2, 1.0)), (-1.1, 0.0));
+        // A pair is put in the middle together while both fit.
+        near(
+            staged(&[(0.9, 0.4, 0.2), (0.3, 0.4, 0.2)], (3.2, 1.0)),
+            (-0.1, 0.0),
+        );
+        near(
+            staged(&[(1.3, 0.4, 0.3), (0.1, 0.4, 0.3)], (3.2, 1.0)),
+            (-0.8, 0.0),
+        );
+        // An upright picture in a wide frame: the face, and not the belt.
+        near(staged(&[(0.5, -0.4, 0.5)], (1.0, 3.2)), (0.0, 0.78));
+        // It fills the frame as it is: nowhere to go.
+        near(staged(&[(0.2, 0.2, 0.3)], (1.0, 1.0)), (0.0, 0.0));
     }
 }
