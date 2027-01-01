@@ -109,7 +109,8 @@ fun ClipShelf(view: ProjectView, clips: List<Clip>, media: MediaCache, mark: (Cl
                             selected = worn != null
                         },
                 ) {
-                    val picture = file?.let { media.strip(StripKey(it, clip.sourceStart, clip.sourceStart + 0.1, 1, 128)) }
+                    // One picture: a longer strip standing in until it loads would be cut from its middle.
+                    val picture = file?.let { media.strip(StripKey(it, clip.sourceStart, clip.sourceStart + 0.1, 1, 128)) }?.takeIf { it.of.count == 1 }?.image
                     if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     if (!worn.isNullOrEmpty()) {
                         Box(Modifier.align(Alignment.TopStart).padding(4.dp).size(20.dp).clip(CircleShape).background(ConcatColors.accent), contentAlignment = Alignment.Center) {
