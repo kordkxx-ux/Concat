@@ -174,11 +174,11 @@ jobs:
       # and a slow test are told apart by which step ran out of time. One
       # job at a time and no debug info, to stay inside the runner's
       # memory; the run below finds everything already built.
-      # A cold cache, one build job at a time, has run past 25 minutes.
+      # A cold cache, one build job at a time, has run past 50 minutes.
       - name: Build the tests
         if: ${{ !cancelled() }}
         id: build-tests
-        timeout-minutes: 50
+        timeout-minutes: 75
         working-directory: src
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
