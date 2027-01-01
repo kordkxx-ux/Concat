@@ -34,3 +34,5 @@ default = 60
 entry = "effect.wgsl"
 
 [card]
+# What it works on is an edge cut out of nothing, which the still has none of.
+title = true
