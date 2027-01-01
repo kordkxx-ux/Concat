@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.camcorder"
+name = "Camcorder"
+kind = "effect"
+category = "Retro"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "The screen of a home camera: frame corners, a blinking REC, a running clock and a battery."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "mode"
+label = "Mode"
+type = "enum"
+values = [0, 1]
+labels = ["REC", "PLAY"]
+min = 0
+max = 1
+step = 1
+default = 0
+
+[[param]]
+key = "size"
+label = "Text Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "inset"
+label = "Margin"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "tape"
+label = "Tape Look"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "cross"
+label = "Centre Mark"
+type = "enum"
+values = [0, 1]
+labels = ["Off", "On"]
+min = 0
+max = 1
+step = 1
+default = 1
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.4

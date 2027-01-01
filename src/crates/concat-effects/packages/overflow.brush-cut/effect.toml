@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.brush-cut"
+name = "Brush Strokes"
+kind = "transition"
+category = "Wipe"
+shelves = ["Featured"]
+order = 0
+description = "The next shot is painted over the last in broad dry strokes, one after another."
+
+[[param]]
+key = "rows"
+label = "Strokes"
+min = 2
+max = 12
+step = 1
+default = 5
+
+[[param]]
+key = "rough"
+label = "Bristles"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "angle"
+label = "Angle"
+unit = "°"
+min = -60
+max = 60
+step = 1
+default = -12
+
+[[param]]
+key = "back"
+label = "Back and Forth"
+type = "enum"
+values = [0, 1]
+labels = ["Off", "On"]
+min = 0
+max = 1
+step = 1
+default = 1
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.5

@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.shutter-cut"
+name = "Camera Shutter"
+kind = "transition"
+category = "Wipe"
+shelves = ["Featured"]
+order = 0
+description = "The blades of a lens close on the last shot and open on the next, with a flash between."
+
+[[param]]
+key = "blades"
+label = "Blades"
+min = 5
+max = 10
+step = 1
+default = 7
+
+[[param]]
+key = "turn"
+label = "Turn"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "flash"
+label = "Flash"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "metal"
+label = "Blade Light"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.3

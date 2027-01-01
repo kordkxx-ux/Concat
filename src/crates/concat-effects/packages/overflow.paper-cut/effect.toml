@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.paper-cut"
+name = "Torn Paper"
+kind = "transition"
+category = "Wipe"
+shelves = ["Featured"]
+order = 0
+description = "A sheet is torn across the frame: a white ragged edge, its shadow, and the next shot under it."
+
+[[param]]
+key = "way"
+label = "To"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Left", "Right", "Up", "Down"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "rough"
+label = "Ragged"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "edge"
+label = "Paper Edge"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "shadow"
+label = "Shadow"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "angle"
+label = "Angle"
+unit = "°"
+min = -45
+max = 45
+step = 1
+default = 14
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.5

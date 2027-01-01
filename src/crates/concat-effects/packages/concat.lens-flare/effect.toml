@@ -49,5 +49,23 @@ max = 100
 step = 1
 default = 60
 
+[[param]]
+key = "streak"
+label = "Long Streak"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "spikes"
+label = "Star Rays"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
 [wgsl]
 entry = "effect.wgsl"

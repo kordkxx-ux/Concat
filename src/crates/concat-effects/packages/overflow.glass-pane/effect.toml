@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.glass-pane"
+name = "Liquid Glass"
+kind = "effect"
+category = "Distort"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "A drop of clear glass over the picture: it bends the light at its rim, frosts what is behind and carries a highlight."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "x"
+label = "Centre X"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "y"
+label = "Centre Y"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "size"
+label = "Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 52
+
+[[param]]
+key = "ratio"
+label = "Width"
+unit = "%"
+min = 30
+max = 300
+step = 1
+default = 140
+
+[[param]]
+key = "round"
+label = "Roundness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "bend"
+label = "Bend"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "frost"
+label = "Frost"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 12
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "sway"
+label = "Sway"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.4

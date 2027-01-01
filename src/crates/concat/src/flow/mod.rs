@@ -66,11 +66,12 @@ pub struct Preset {
 
 /// The categories of the presets that ship, and each one's key in the
 /// interface's words. After them comes the person's own.
-pub const CATEGORIES: [(&str, &str); 7] = [
+pub const CATEGORIES: [(&str, &str); 8] = [
     ("Shake", "phoneLibrary.shake"),
     ("Glitch", "phoneLibrary.glitch"),
     ("Impact", "phoneLibrary.impact"),
     ("Glow", "phoneLibrary.light"),
+    ("Particles", "phoneLibrary.particles"),
     ("Style", "phoneLibrary.style"),
     ("Colour", "phoneLibrary.colour"),
     ("Cutout", "phoneLibrary.cutout"),

@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.focus-in"
+name = "Focus In"
+kind = "effect"
+category = "Blur"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Opens far out of focus, lamps swollen into discs, and pulls sharp. Or breathes in and out on a beat."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "over"
+label = "Over"
+unit = "fr"
+min = 2
+max = 60
+step = 1
+default = 16
+
+[[param]]
+key = "size"
+label = "Blur"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "discs"
+label = "Bright Discs"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "split"
+label = "Colour Split"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[[param]]
+key = "again"
+label = "Again Every"
+unit = "fr"
+min = 0
+max = 120
+step = 1
+default = 0
+
+[[param]]
+key = "petals"
+label = "Blades"
+min = 0
+max = 8
+step = 1
+default = 6
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.07

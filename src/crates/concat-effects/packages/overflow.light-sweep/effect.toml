@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.light-sweep"
+name = "Light Sweep"
+kind = "effect"
+category = "Light"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "A band of light passes over, as a gleam over metal. On a cutout or a title it stays on them."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 80
+
+[[param]]
+key = "width"
+label = "Width"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 30
+
+[[param]]
+key = "angle"
+label = "Angle"
+unit = "°"
+min = -80
+max = 80
+step = 1
+default = 25
+
+[[param]]
+key = "over"
+label = "Pass"
+unit = "fr"
+min = 4
+max = 90
+step = 1
+default = 24
+
+[[param]]
+key = "rest"
+label = "Rest"
+unit = "fr"
+min = 0
+max = 120
+step = 1
+default = 18
+
+[[param]]
+key = "hue"
+label = "Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 45
+
+[[param]]
+key = "tint"
+label = "Colour Strength"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 15
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.4

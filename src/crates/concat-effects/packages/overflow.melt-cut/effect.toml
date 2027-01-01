@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.melt-cut"
+name = "Meltdown"
+kind = "transition"
+category = "Distort"
+shelves = ["Featured"]
+order = 0
+description = "The last shot runs down the screen in drips and uncovers the next."
+
+[[param]]
+key = "width"
+label = "Drip Width"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "rough"
+label = "Unevenness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "stretch"
+label = "Stretch"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "shine"
+label = "Wet Edge"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.55

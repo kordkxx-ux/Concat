@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.chrome"
+name = "Liquid Chrome"
+kind = "effect"
+category = "Stylize"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Cast in flowing metal: silver, gold, or the colours of an oil film."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "metal"
+label = "Metal"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Silver", "Gold", "Oil", "Rose"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "bands"
+label = "Bands"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "smooth_by"
+label = "Smoothness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "flow"
+label = "Flow"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "keep"
+label = "Keep Picture"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 15
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[[wgsl.pass]]
+target = "height"
+shrink = ["2", "2"]
+
+[card]
+moment = 0.4

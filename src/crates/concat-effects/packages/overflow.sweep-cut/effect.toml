@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.sweep-cut"
+name = "Lens Sweep"
+kind = "transition"
+category = "Light"
+shelves = ["Featured"]
+order = 0
+description = "A lens flare rushes across, and the next shot is behind it."
+
+[[param]]
+key = "way"
+label = "To"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Left", "Right", "Up", "Down"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "bright"
+label = "Brightness"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "long"
+label = "Streak"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "hue"
+label = "Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 212
+
+[[param]]
+key = "tint"
+label = "Colour Strength"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 65
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.5

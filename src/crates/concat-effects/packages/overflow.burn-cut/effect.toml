@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.burn-cut"
+name = "Burn Through"
+kind = "transition"
+category = "Dissolve"
+shelves = ["Featured"]
+order = 0
+description = "The last shot burns away like film in a hot gate: a charred edge, embers along it, the next shot behind."
+
+[[param]]
+key = "start"
+label = "Burns From"
+type = "enum"
+values = [0, 1, 2]
+labels = ["Centre", "Everywhere", "Below"]
+min = 0
+max = 2
+step = 1
+default = 0
+
+[[param]]
+key = "size"
+label = "Patches"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "ember"
+label = "Embers"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "char"
+label = "Char"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "hue"
+label = "Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 18
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.42
