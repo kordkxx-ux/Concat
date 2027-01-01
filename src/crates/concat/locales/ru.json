@@ -874,6 +874,7 @@
   "phoneEditor.exportNotStarted": "Экспорт не запустился.",
   "phoneEditor.exportSettings": "Настройки экспорта",
   "phoneEditor.fullScreen": "Во весь экран",
+  "phoneEditor.importSkipped": "Не удалось открыть файлов: {0} из {1}. Остальные добавлены.",
   "phoneEditor.keyframe": "Ключевой кадр",
   "phoneEditor.leaveFullScreen": "Выйти из полноэкранного режима",
   "phoneEditor.move": "Переместить",

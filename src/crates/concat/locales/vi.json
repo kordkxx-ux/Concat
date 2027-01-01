@@ -874,6 +874,7 @@
   "phoneEditor.exportNotStarted": "Không bắt đầu xuất được.",
   "phoneEditor.exportSettings": "Cài đặt xuất",
   "phoneEditor.fullScreen": "Toàn màn hình",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "Keyframe",
   "phoneEditor.leaveFullScreen": "Thoát toàn màn hình",
   "phoneEditor.move": "Di chuyển",

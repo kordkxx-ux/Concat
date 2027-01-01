@@ -874,6 +874,7 @@
   "phoneEditor.exportNotStarted": "書き出しを開始できませんでした。",
   "phoneEditor.exportSettings": "書き出し設定",
   "phoneEditor.fullScreen": "全画面",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "キーフレーム",
   "phoneEditor.leaveFullScreen": "全画面を終了",
   "phoneEditor.move": "移動",

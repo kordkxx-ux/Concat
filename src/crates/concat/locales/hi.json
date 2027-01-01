@@ -874,6 +874,7 @@
   "phoneEditor.exportNotStarted": "एक्सपोर्ट शुरू नहीं हुआ।",
   "phoneEditor.exportSettings": "एक्सपोर्ट सेटिंग",
   "phoneEditor.fullScreen": "फ़ुल स्क्रीन",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "कीफ़्रेम",
   "phoneEditor.leaveFullScreen": "फ़ुल स्क्रीन से निकलें",
   "phoneEditor.move": "हिलाएं",

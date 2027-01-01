@@ -237,13 +237,17 @@ data class ProjectView(
     val outerId: String? = null,
 ) {
     val fps: Double get() = rateNum.toDouble() / rateDen.coerceAtLeast(1)
-    val duration: Double get() = clips.maxOfOrNull { it.end } ?: 0.0
+    val duration: Double by lazy { clips.maxOfOrNull { it.end } ?: 0.0 }
+    private val lanes: Map<String, List<Clip>> by lazy { clips.groupBy { it.trackId } }
 
     /** Where the picture lanes end: where an import lands. */
     val pictureEnd: Double
         get() = clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image }.maxOfOrNull { it.end } ?: 0.0
 
     fun clip(id: String?) = clips.firstOrNull { it.id == id }
+
+    /** A lane's clips, in the order the project holds them: sorted out once, since the timeline asks at every frame. */
+    fun onLane(trackId: String): List<Clip> = lanes[trackId].orEmpty()
     fun mediaOf(clip: Clip) = media.firstOrNull { it.id == clip.mediaId }
 
     companion object {

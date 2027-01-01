@@ -874,6 +874,7 @@
   "phoneEditor.exportNotStarted": "Eksport nie ruszył.",
   "phoneEditor.exportSettings": "Ustawienia eksportu",
   "phoneEditor.fullScreen": "Pełny ekran",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "Klatka kluczowa",
   "phoneEditor.leaveFullScreen": "Wyjdź z pełnego ekranu",
   "phoneEditor.move": "Przenieś",

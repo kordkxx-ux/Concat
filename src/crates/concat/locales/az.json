@@ -874,6 +874,7 @@
   "phoneEditor.exportNotStarted": "İxrac başlamadı.",
   "phoneEditor.exportSettings": "İxrac ayarları",
   "phoneEditor.fullScreen": "Tam ekran",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "Açar kadr",
   "phoneEditor.leaveFullScreen": "Tam ekrandan çıx",
   "phoneEditor.move": "Köçür",

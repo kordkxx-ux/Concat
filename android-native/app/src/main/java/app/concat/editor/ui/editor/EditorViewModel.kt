@@ -148,6 +148,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * frozen or killed. Read and set on the main thread.
      */
     private var hidden = false
+    /** Something was changed since the project was opened, or may have been: its card is painted again as it closes. */
+    private var edited = false
     /** The write waiting for the edits to pause; see [saveSoon]. */
     private var saving: Job? = null
 
@@ -1873,7 +1875,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             app.storage.bring(uris) { files ->
                 var view: ProjectView? = null
                 val ids = mutableListOf<String>()
-                for (file in files) {
+                eachOpened(files) { file ->
                     val after = api.import(path, file.absolutePath)
                     view = after
                     val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
@@ -1887,6 +1889,25 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /**
+     * [take] on each of the picked [files]. One the engine refuses - a broken
+     * video among thirty good ones - is passed over and said, and does not
+     * keep the others out; when it refuses them all, its reason is thrown.
+     */
+    private suspend fun eachOpened(files: List<File>, take: suspend (File) -> Unit) {
+        var refused = 0
+        for (file in files) {
+            try {
+                take(file)
+            } catch (error: ApiException) {
+                Log.w(TAG, "a picked file was not taken", error)
+                refused++
+                if (refused == files.size) throw error
+            }
+        }
+        if (refused > 0) say(t(R.string.phoneEditor_importSkipped, refused.toString(), files.size.toString()))
+    }
+
+    /**
      * Picked pictures over the main track: each onto a new lane on top, at
      * the playhead.
      */
@@ -1895,14 +1916,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.phoneEditor_overlay)) {
             app.storage.bring(uris) { files ->
                 var view: ProjectView? = null
-                for (file in files) {
+                eachOpened(files) { file ->
                     val after = api.import(path, file.absolutePath)
                     val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
-                        ?: continue
+                        ?: return@eachOpened
                     val lane = apply(Commands.addTrack(bottom = false))
                     val trackId = lane.createdId ?: lane.tracks.last().id
-                    view = apply(Commands.addClip(id, trackId, position, ripple = false))
-                    view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+                    val laid = apply(Commands.addClip(id, trackId, position, ripple = false))
+                    laid.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+                    view = laid
                 }
                 view
             }
@@ -1969,6 +1991,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * when the app is out of sight.
      */
     private fun saveSoon() {
+        edited = true
         saving?.cancel()
         if (hidden) return save()
         saving = viewModelScope.launch {
@@ -2062,6 +2085,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private suspend fun writeCard() {
         val view = _ui.value.view ?: return
         val folder = File(path)
+        // Only looked at: the card it has is the one it would get, and painting it can take seconds.
+        if (!edited && File(folder, CARD).exists() && (File(folder, THUMBNAIL).exists() || view.clips.isEmpty())) return
         try {
             File(folder, CARD).writeText(
                 JSONObject().put("duration", view.duration).put("clips", view.clips.size)

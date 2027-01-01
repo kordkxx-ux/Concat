@@ -874,6 +874,7 @@
   "phoneEditor.exportNotStarted": "เริ่มส่งออกไม่ได้",
   "phoneEditor.exportSettings": "การตั้งค่าส่งออก",
   "phoneEditor.fullScreen": "เต็มจอ",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "คีย์เฟรม",
   "phoneEditor.leaveFullScreen": "ออกจากเต็มจอ",
   "phoneEditor.move": "ย้าย",
