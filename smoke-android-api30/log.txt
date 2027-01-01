@@ -1,0 +1,523 @@
+01-01 19:41:09.494  6714  6714 I concat  : concat_host::logs: build: Concat 0.2.14 · android-x86_64 · commit 7a28fe666a0f · optimised build
+01-01 19:41:09.494  6714  6714 I concat  : concat_host::logs: system: Android 11 (API 30) · Google sdk_gphone_x86_64
+01-01 19:41:09.495  6714  6714 I concat  : concat_host::logs: cpu: Android virtual processor · 4 threads · has sse4.2 avx f16c · lacks avx2 fma bmi2 avx512f
+01-01 19:41:09.495  6714  6714 I concat  : concat_host::logs: memory: 3.84 GB
+01-01 19:41:09.495  6714  6714 I concat  : concat_host::logs: log: /data/user/0/media.zykhor.editor/files/app.concat.editor/logs/concat-20270101-194109.log · Concat at info
+01-01 19:41:09.495  6714  6714 W concat  : concat_host::logs: last run: concat-20270101-194002.log did not end cleanly (it crashed, was killed, or the machine went down), with no error in its log
+01-01 19:41:09.495  6714  6714 I concat  : concat_mobile::jni: Concat 0.2.14 starting
+01-01 19:41:09.857  6714  6745 I concat  : smoke: exporting /storage/emulated/0/Android/media/media.zykhor.editor/smoke-export.mov
+01-01 19:41:09.871  6714  6745 W concat  : concat_host::projects: projects: the recents list is changed without a lock other processes see: lock() not supported
+01-01 19:41:09.903  6714  6745 W concat  : concat_host::projects: projects: the recents list is changed without a lock other processes see: lock() not supported
+01-01 19:41:09.924  6714  6750 I concat  : smoke: note: storage cleaned right, in 67 ms
+01-01 19:41:09.926  6714  6750 W concat  : concat_host::projects: projects: the recents list is changed without a lock other processes see: lock() not supported
+01-01 19:41:09.933  6714  6750 I concat  : concat_host::jobs: jobs: 4 cores, a pool of 3; frame 2; save 1; foreground 1 (up to 3 wide); prefetch 2 (up to 1 wide); background 1 (up to 3 wide); io 4
+01-01 19:41:10.415  6714  6745 I concat  : smoke: note: reverse ended in reverse.done 
+01-01 19:41:10.418  6714  6745 I concat  : smoke: note: there and back in 2 clips, 0.4 s
+01-01 19:41:10.893  6714  6745 I concat  : smoke: note: smooth ended in smooth.done 
+01-01 19:41:10.895  6714  6750 I concat  : smoke: note: smooth shown: true
+01-01 19:41:10.897  6714  6750 I concat  : smoke: note: a cutout above: true, 3 clips
+01-01 19:41:15.616  6714  6758 I concat  : concat_media::hardware: video decode on MediaCodec through h264_mediacodec
+01-01 19:41:29.871  6714  7065 I concat  : smoke: note: cutout ended in cutout.done 
+01-01 19:41:29.897  6714  6755 I concat  : concat_host::export: export: 720x1280 30.000 fps · h264 · 0 kbps · 1 clips
+01-01 19:41:30.304  6714  6755 I concat  : concat_render::gpu: compositor: no hardware adapter on Backends(VULKAN): No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested
+01-01 19:41:30.540  6714  6755 I concat  : concat_render::gpu: compositor: no software adapter on Backends(VULKAN): No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested
+01-01 19:41:31.719  6714  6755 I concat  : concat_render::memory: gpu: memory of Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl) as the compositor's device opened · unknown: the API reports no heaps
+01-01 19:41:34.888  6714  6755 I concat  : concat_render::ladder: gpu: previews draw on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl)
+01-01 19:41:38.281  6714  6755 I concat  : concat_export: export: drawing on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl)
+01-01 19:41:38.343  6714  7293 I concat  : concat_export: export: encoding with h264_mediacodec (hardware)
+01-01 19:41:45.407  6714  6755 I concat  : concat_host::export: export: rendering · 60 frames
+01-01 19:41:45.530  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:41:47.492  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:41:49.421  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:41:51.412  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:41:53.789  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:41:55.822  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:41:57.664  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:41:59.635  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:01.533  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:03.817  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:05.737  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:07.798  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:10.108  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:12.168  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:14.525  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:16.311  6714  6755 I concat  : concat_host::export: export: rendering · frame 15 of 60
+01-01 19:42:16.523  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:18.367  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:20.243  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:22.269  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:24.197  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:26.244  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:28.100  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:30.178  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:32.194  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:34.144  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:36.108  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:38.176  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:40.127  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:42.078  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:44.182  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:46.113  6714  6755 I concat  : concat_host::export: export: rendering · frame 30 of 60
+01-01 19:42:46.255  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:48.077  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:50.360  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:52.493  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:54.403  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:56.375  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:42:58.433  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:00.354  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:02.482  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:04.370  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:06.373  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:08.264  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:10.165  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:12.222  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:14.152  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:15.950  6714  6755 I concat  : concat_host::export: export: rendering · frame 45 of 60
+01-01 19:43:15.982  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:17.858  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:19.858  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:21.676  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:23.756  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:25.893  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:28.011  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:29.839  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:32.100  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:33.981  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:36.372  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:38.738  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:40.830  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:43.137  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:45.056  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:43:45.741  6714  6755 I concat  : concat_host::export: export: muxing · 60 frames
+01-01 19:43:45.758  6714  6755 I concat  : concat_log::op: export: done in 2 m 16 s · 60 frames at 0.4 fps · sound mixed alongside the picture in 1.87 s, 720x1280 at 30 fps, encoded with h264_mediacodec (hardware), drawn on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl), picture 60 of 60 frames at 0.5 fps: planning 3.7 ms, waiting for footage 0 µs, seeking footage 2.43 s for 60 frames, drawing 2 m 03 s, waiting for the encoder 18 ms, encoding 1.70 s alongside, sought footage decoded 90 frames: h264_mediacodec on MediaCodec (1 reader) · render 2 m 16 s · mux 15 ms
+01-01 19:43:46.192  6714  8188 I concat  : concat_media::encode: hevc_mediacodec does not open here at 1280x720: open encoder failed for probe.mp4: Generic error in an external library · [hevc_mediacodec @ 0x79ddf87af500] Failed to create encoder for type video/hevc
+01-01 19:43:46.193  6714  8188 I concat  : concat_media::encode: av1_mediacodec does not open here at 1280x720: open encoder failed for probe.mp4: Generic error in an external library · [av1_mediacodec @ 0x79ddf87af500] Failed to create encoder for type video/av01
+01-01 19:43:46.548  6714  7065 I concat  : smoke: note: codecs: PhoneCodecs(ready=true, written=[h264, prores-4444, gif, png], onChip=[h264])
+01-01 19:43:46.564  6714  6755 I concat  : concat_host::export: export: 1080x1920 30.000 fps · png · 0 kbps · 1 clips
+01-01 19:43:49.506  6714  6755 I concat  : concat_export: export: drawing on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl)
+01-01 19:43:49.507  6714  8212 I concat  : concat_export: export: encoding with png (software)
+01-01 19:43:59.012  6714  6755 I concat  : concat_host::export: export: rendering · 1 frames
+01-01 19:43:59.127  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:44:00.245  6714  6755 I concat  : concat_log::op: export: done in 13.7 s · 1 frames at 0.1 fps · 1080x1920 at 30 fps, encoded with png (software), drawn on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl), picture 1 of 1 frames at 0.1 fps: planning 66 µs, waiting for footage 0 µs, seeking footage 177 ms for 1 frames, drawing 9.33 s, waiting for the encoder 2 µs, encoding 425 ms alongside, sought footage decoded 1 frames: h264_mediacodec on MediaCodec (1 reader) · render 13.7 s
+01-01 19:44:00.300  6714  6755 I concat  : concat_host::export: export: 320x568 15.000 fps · gif · 0 kbps · 1 clips
+01-01 19:44:04.600  6714  6755 I concat  : concat_export: export: drawing on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl)
+01-01 19:44:04.600  6714  8360 I concat  : concat_export: export: encoding with gif (software)
+01-01 19:44:11.918  6714  6755 I concat  : concat_host::export: export: rendering · 2 frames
+01-01 19:44:12.041  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:44:13.277  6714  6755 I concat  : concat_host::export: export: rendering · frame 1 of 2
+01-01 19:44:13.288  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:44:13.986  6714  6755 I concat  : concat_log::op: export: done in 13.7 s · 2 frames at 0.1 fps · 320x568 at 15 fps, encoded with gif (software), drawn on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl), picture 2 of 2 frames at 0.2 fps: planning 105 µs, waiting for footage 0 µs, seeking footage 33 ms for 2 frames, drawing 8.64 s, waiting for the encoder 3 µs, encoding 39 ms alongside, sought footage decoded 2 frames: h264_mediacodec on MediaCodec (1 reader) · render 13.7 s
+01-01 19:44:14.000  6714  6755 I concat  : concat_host::export: export: 480x854 30.000 fps · h264 · 0 kbps · 1 clips
+01-01 19:44:17.907  6714  6755 I concat  : concat_export: export: drawing on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl)
+01-01 19:44:18.130  6714  8461 I concat  : concat_export: export: encoding with h264_mediacodec (hardware)
+01-01 19:44:26.837  6714  6755 I concat  : concat_host::export: export: rendering · 3 frames
+01-01 19:44:26.943  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:44:28.215  6714  6755 I concat  : concat_host::export: export: rendering · frame 1 of 3
+01-01 19:44:28.314  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:44:29.434  6714  6755 I concat  : concat_host::export: export: rendering · frame 2 of 3
+01-01 19:44:29.450  6714  6755 E concat  : wgpu_hal::gles::adapter: Fake map
+01-01 19:44:30.437  6714  6755 I concat  : concat_host::export: export: muxing · 3 frames
+01-01 19:44:30.449  6714  6755 I concat  : concat_log::op: export: done in 16.4 s · 3 frames at 0.2 fps · sound mixed alongside the picture in 671 ms, 480x854 at 30 fps, encoded with h264_mediacodec (hardware), drawn on Android Emulator OpenGL ES Translator (Google SwiftShader) (Cpu, Gl), picture 3 of 3 frames at 0.3 fps: planning 179 µs, waiting for footage 0 µs, seeking footage 226 ms for 3 frames, drawing 11.1 s, waiting for the encoder 134 µs, encoding 137 ms alongside, sought footage decoded 2 frames: h264_mediacodec on MediaCodec (1 reader) · render 16.4 s · mux 10 ms
+01-01 19:44:30.688  6714  6748 I concat  : smoke: note: Frame ended in Done(bytes=706668, published=content://media/external_primary/images/media/22, note=null), h264 instead: false
+01-01 19:44:30.688  6714  6748 I concat  : smoke: note: Gif ended in Done(bytes=64730, published=content://media/external_primary/images/media/23, note=null), h264 instead: false
+01-01 19:44:30.688  6714  6748 I concat  : smoke: note: Video ended in Done(bytes=42377, published=content://media/external_primary/video/media/24, note=null), h264 instead: true
+01-01 19:44:31.312  6714  6758 I concat  : concat_footage::people: footage: 2.00 s of picture looked at for people in 491 ms
+01-01 19:44:31.331  6714  8187 I concat  : smoke: note: heads ended in heads.done after 638 ms: []
+01-01 19:44:31.341  6714  7066 I concat  : smoke: note: reframe: {"changed":true,"actions":[{"action":"reframe","ok":true,"clips":["c7"]}]}
+01-01 19:44:31.346  6714  6748 I concat  : smoke: note: head bump: {"changed":true,"actions":[{"action":"head_bump","ok":true,"note":"no song was listened to here, so it moves at the tempo set in it: beats.find on the song, then again"},{"action":"motion_blur","ok":true}]}
+01-01 19:44:31.410  6714  8187 I concat  : smoke: note: layers: {"changed":true,"actions":[{"action":"cutout_in","ok":true,"clips":["c45"]},{"action":"duplicate_over","ok":true,"clips":["c50"]}]}
+01-01 19:44:59.425  6714  6758 I concat  : concat_footage::sound: footage: 1.50 s of sound heard in 27.8 s: 0 stretches of speech
+01-01 19:44:59.429  6714  6749 I concat  : smoke: note: the sound ended in transcript.done : known true, 0 pauses
+01-01 19:44:59.491  6714  6748 I concat  : smoke: note: captions: [Caption(id=c56, laneId=t55, start=0.0, end=0.5, text=Cut the words, words=[CaptionWord(text=Cut, keyword=false), CaptionWord(text=the, keyword=false), CaptionWord(text=words, keyword=true)], keywordColor=#ffe14d), Caption(id=c57, laneId=t55, start=0.5, end=1.0, text=and the picture goes, words=[CaptionWord(text=and, keyword=false), CaptionWord(text=the, keyword=false), CaptionWord(text=picture, keyword=false), CaptionWord(text=goes, keyword=false)], keywordColor=#ffe14d)], 1 replaced
+01-01 19:45:01.102  6714  8920 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:45:01.498  6714  8915 I concat  : concat_host::copies: copies: /storage/emulated/0/Android/media/media.zykhor.editor/smoke-export.mov has its light copy
+01-01 19:45:03.041  6714  7066 I concat  : smoke: shot: transform
+01-01 19:45:03.069  6714  8920 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 1962 ms
+01-01 19:45:03.069  6714  8920 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 1962 ms
+01-01 19:45:07.325  6714  8920 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:45:07.563  6714  9087 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:07.564  6714  9087 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:08.287  6714  9085 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:45:08.493  6714  9081 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:08.494  6714  9081 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:08.636  6714  9085 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 341 ms
+01-01 19:45:08.636  6714  9085 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 341 ms
+01-01 19:45:10.548  6714  8187 I concat  : smoke: shot: curve
+01-01 19:45:16.051  6714  9152 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:45:17.400  6714  9154 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:17.400  6714  9154 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:17.478  6714  9148 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:17.478  6714  9148 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:17.922  6714  9158 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:17.923  6714  9158 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:18.049  6714  9157 I concat  : smoke: shot: library
+01-01 19:45:18.412  6714  9158 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:18.412  6714  9158 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:18.561  6714  9148 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:18.561  6714  9148 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:21.485  6714  9152 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 5292 ms
+01-01 19:45:21.485  6714  9152 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 5292 ms
+01-01 19:45:24.188  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:45:25.553  6714  9157 I concat  : smoke: shot: presets
+01-01 19:45:26.154  6714  9152 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:45:26.679  6714  9229 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:26.679  6714  9229 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:27.650  6714  9219 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:27.650  6714  9219 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:27.942  6714  9223 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:45:28.733  6714  9345 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:28.734  6714  9345 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:29.682  6714  9219 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:29.682  6714  9219 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:29.910  6714  9223 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 1779 ms
+01-01 19:45:29.911  6714  9223 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 1779 ms
+01-01 19:45:31.590  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:45:33.055  6714  6748 I concat  : smoke: shot: layer
+01-01 19:45:33.605  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:45:34.088  6714  9359 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:34.088  6714  9359 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:34.147  6714  9359 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:34.147  6714  9359 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:34.737  6714  9219 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:34.737  6714  9219 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:34.975  6714  9404 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:45:35.611  6714  6748 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:45:36.195  6714  9223 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:45:36.391  6714  9406 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:36.392  6714  9406 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:37.119  6714  9400 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:37.119  6714  9400 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:37.415  6714  9413 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:37.415  6714  9413 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:37.474  6714  9404 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 2478 ms
+01-01 19:45:37.474  6714  9404 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 2478 ms
+01-01 19:45:38.170  6714  9400 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:38.171  6714  9400 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:39.274  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:45:40.706  6714  6748 I concat  : smoke: shot: transitions
+01-01 19:45:41.287  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:45:42.458  6714  9442 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:45:42.731  6714  9404 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:45:43.580  6714  9444 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:43.580  6714  9444 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:43.740  6714  9438 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:43.740  6714  9438 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:45.044  6714  9442 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 2578 ms
+01-01 19:45:45.044  6714  9442 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 2578 ms
+01-01 19:45:46.871  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:45:48.207  6714  9213 I concat  : smoke: shot: colour
+01-01 19:45:48.903  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:45:49.404  6714  9442 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:45:49.969  6714  9473 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:45:50.035  6714  9473 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 64 ms
+01-01 19:45:50.035  6714  9473 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 64 ms
+01-01 19:45:53.633  6714  9473 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:45:54.446  6714  9503 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:45:55.016  6714  9504 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:55.016  6714  9504 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:45:55.710  6714  8187 I concat  : smoke: shot: cutout
+01-01 19:45:55.963  6714  9499 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:45:55.963  6714  9499 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:45:59.197  6714  9503 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 4620 ms
+01-01 19:45:59.197  6714  9503 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 4620 ms
+01-01 19:46:01.742  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:46:03.179  6714  9503 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:46:03.210  6714  9215 I concat  : smoke: shot: headbump
+01-01 19:46:03.431  6714  9506 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:46:03.431  6714  9506 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:46:03.724  6714  9550 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:46:04.075  6714  9550 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 231 ms
+01-01 19:46:04.075  6714  9550 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 231 ms
+01-01 19:46:07.480  6714  9550 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:46:08.171  6714  9580 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:46:08.251  6714  9580 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 79 ms
+01-01 19:46:08.251  6714  9580 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 79 ms
+01-01 19:46:10.712  6714  9215 I concat  : smoke: shot: mixtape
+01-01 19:46:15.414  6714  9642 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:46:15.494  6714  9642 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 78 ms
+01-01 19:46:15.494  6714  9642 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 78 ms
+01-01 19:46:18.220  6714  6749 I concat  : smoke: shot: football
+01-01 19:46:22.855  6714  9688 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:46:22.958  6714  9688 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 93 ms
+01-01 19:46:22.958  6714  9688 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 93 ms
+01-01 19:46:25.720  6714  9157 I concat  : smoke: shot: motionblur
+01-01 19:46:30.342  6714  9787 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:46:30.410  6714  9787 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 66 ms
+01-01 19:46:30.410  6714  9787 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 66 ms
+01-01 19:46:33.222  6714  9156 I concat  : smoke: shot: reframe
+01-01 19:46:37.517  6714  9789 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:46:37.517  6714  9789 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:46:37.866  6714  9850 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:46:37.942  6714  9850 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 74 ms
+01-01 19:46:37.942  6714  9850 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 74 ms
+01-01 19:46:40.723  6714  9156 I concat  : smoke: shot: sounds
+01-01 19:46:45.500  6714  9914 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:46:45.583  6714  9914 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 81 ms
+01-01 19:46:45.583  6714  9914 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 81 ms
+01-01 19:46:48.224  6714  7065 I concat  : smoke: shot: voice
+01-01 19:46:52.552  6714  9979 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:46:52.552  6714  9979 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:46:52.979  6714  9977 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:46:53.078  6714  9977 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 94 ms
+01-01 19:46:53.078  6714  9977 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 94 ms
+01-01 19:46:53.480  6714  9973 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:46:53.480  6714  9973 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:46:55.725  6714  6749 I concat  : smoke: shot: volume
+01-01 19:47:00.354  6714 10026 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:47:00.428  6714 10026 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 73 ms
+01-01 19:47:00.428  6714 10026 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 73 ms
+01-01 19:47:03.227  6714  8579 I concat  : smoke: shot: duck
+01-01 19:47:07.933  6714 10088 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:47:08.027  6714 10088 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 86 ms
+01-01 19:47:08.027  6714 10088 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 86 ms
+01-01 19:47:10.734  6714  8579 I concat  : smoke: shot: track
+01-01 19:47:15.488  6714 10151 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:47:16.147  6714 10151 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 646 ms
+01-01 19:47:16.147  6714 10151 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 646 ms
+01-01 19:47:18.235  6714  8579 I concat  : smoke: shot: stabilize
+01-01 19:47:22.237  6714  8579 I concat  : smoke: note: stabilized: Success([SteadyClip(clipId=c7, measured=true, skipped=false, zoom=1.0, needed=1.0)])
+01-01 19:47:23.008  6714 10214 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:47:23.888  6714 10214 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 874 ms
+01-01 19:47:23.888  6714 10214 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 874 ms
+01-01 19:47:25.737  6714  9213 I concat  : smoke: shot: mask
+01-01 19:47:29.964  6714 10265 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:47:29.965  6714 10265 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:47:30.561  6714 10263 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:47:30.905  6714 10263 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 331 ms
+01-01 19:47:30.905  6714 10263 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 331 ms
+01-01 19:47:30.927  6714 10259 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:47:30.927  6714 10259 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:47:33.238  6714  9213 I concat  : smoke: shot: brush
+01-01 19:47:37.779  6714 10327 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:47:37.846  6714 10327 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 66 ms
+01-01 19:47:37.846  6714 10327 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 66 ms
+01-01 19:47:40.741  6714  7065 I concat  : smoke: shot: beats
+01-01 19:47:45.374  6714 10390 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:47:45.449  6714 10390 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 73 ms
+01-01 19:47:45.449  6714 10390 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 73 ms
+01-01 19:47:48.242  6714  9213 I concat  : smoke: shot: ai
+01-01 19:47:52.905  6714 10454 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:47:53.123  6714 10454 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 107 ms
+01-01 19:47:53.123  6714 10454 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 107 ms
+01-01 19:47:55.743  6714  9213 I concat  : smoke: shot: critic
+01-01 19:48:00.446  6714 10516 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:48:00.532  6714 10516 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 80 ms
+01-01 19:48:00.532  6714 10516 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 80 ms
+01-01 19:48:03.244  6714  6748 I concat  : smoke: shot: script
+01-01 19:48:07.974  6714 10564 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:48:08.052  6714 10564 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 76 ms
+01-01 19:48:08.052  6714 10564 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 76 ms
+01-01 19:48:10.746  6714  9156 I concat  : smoke: shot: captionlist
+01-01 19:48:14.958  6714 10565 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:48:14.958  6714 10565 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:48:15.582  6714 10625 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:48:16.046  6714 10625 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 348 ms
+01-01 19:48:16.046  6714 10625 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 348 ms
+01-01 19:48:18.248  6714  7065 I concat  : smoke: shot: remap
+01-01 19:48:23.026  6714 10689 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:48:23.629  6714 10689 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 528 ms
+01-01 19:48:23.629  6714 10689 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 528 ms
+01-01 19:48:25.749  6714 10707 I concat  : smoke: shot: hits
+01-01 19:48:30.540  6714 10769 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:48:30.916  6714 10769 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 352 ms
+01-01 19:48:30.916  6714 10769 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 352 ms
+01-01 19:48:33.250  6714 10703 I concat  : smoke: shot: speed
+01-01 19:48:37.959  6714 10815 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:48:38.295  6714 10817 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:48:38.296  6714 10817 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:48:38.461  6714 10811 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:48:38.461  6714 10811 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:48:38.888  6714 10836 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:48:38.888  6714 10836 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:48:39.096  6714 10815 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 1061 ms
+01-01 19:48:39.096  6714 10815 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 1061 ms
+01-01 19:48:39.594  6714 10811 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:48:39.594  6714 10811 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:48:40.751  6714  9156 I concat  : smoke: shot: text
+01-01 19:48:45.756  6714 10881 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:48:45.829  6714 10881 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 72 ms
+01-01 19:48:45.829  6714 10881 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 72 ms
+01-01 19:48:48.252  6714 10696 I concat  : smoke: shot: export.line
+01-01 19:48:53.286  6714 10943 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:48:53.466  6714 10943 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 176 ms
+01-01 19:48:53.466  6714 10943 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 176 ms
+01-01 19:48:55.753  6714 10693 I concat  : smoke: shot: export
+01-01 19:49:01.029  6714 11011 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:49:01.134  6714 11011 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 103 ms
+01-01 19:49:01.135  6714 11011 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 103 ms
+01-01 19:49:03.254  6714 10693 I concat  : smoke: shot: export.own
+01-01 19:49:07.801  6714 11057 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:49:07.890  6714 11057 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 87 ms
+01-01 19:49:07.890  6714 11057 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 87 ms
+01-01 19:49:10.756  6714  6748 I concat  : smoke: shot: before
+01-01 19:49:15.264  6714 11121 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:49:15.330  6714 11121 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 64 ms
+01-01 19:49:15.330  6714 11121 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 64 ms
+01-01 19:49:18.257  6714  9157 I concat  : smoke: shot: editor
+01-01 19:49:22.306  6714  9157 I concat  : smoke: note: song: 2 marks, beats zoom, top lane shown: false
+01-01 19:49:22.554  6714 11123 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:49:22.554  6714 11123 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:49:22.570  6714 11186 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:49:22.571  6714 11186 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:49:23.125  6714 11186 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:49:23.125  6714 11186 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:49:23.469  6714 11184 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:49:23.579  6714 11180 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:49:23.579  6714 11180 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:49:23.761  6714 11184 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 287 ms
+01-01 19:49:23.761  6714 11184 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 287 ms
+01-01 19:49:25.806  6714 10693 I concat  : smoke: shot: marks
+01-01 19:49:29.858  6714  6758 I concat  : concat_footage::hits: footage: 12.0 s of sound heard for drums in 47 ms: 12 kicks, 12 snares
+01-01 19:49:29.864  6714 10696 I concat  : smoke: note: Zoom on 12 kicks and 12 snares: {"changed":true,"actions":[{"action":"react","ok":true}]}, 5 keys
+01-01 19:49:29.868  6714 10696 I concat  : smoke: note: Flash on 12 kicks and 12 snares: {"changed":true,"actions":[{"action":"add_effect","ok":true},{"action":"react","ok":true}]}, 4 keys
+01-01 19:49:30.832  6714 11250 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:49:31.228  6714 11250 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 390 ms
+01-01 19:49:31.228  6714 11250 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 390 ms
+01-01 19:49:33.371  6714 10707 I concat  : smoke: shot: react
+01-01 19:49:38.529  6714 11315 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:49:38.529  6714 11315 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:49:38.606  6714 11313 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:49:38.788  6714 11309 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:49:38.788  6714 11309 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:49:39.006  6714 11313 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 311 ms
+01-01 19:49:39.007  6714 11313 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 311 ms
+01-01 19:49:40.873  6714  9157 I concat  : smoke: shot: export.gif
+01-01 19:49:45.718  6714 11377 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:49:45.806  6714 11377 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 85 ms
+01-01 19:49:45.806  6714 11377 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 85 ms
+01-01 19:49:48.374  6714  7065 I concat  : smoke: shot: pick
+01-01 19:49:53.432  6714 11429 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:49:53.641  6714 11429 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 201 ms
+01-01 19:49:53.641  6714 11429 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 201 ms
+01-01 19:49:55.874  6714  6748 I concat  : smoke: shot: rig
+01-01 19:50:00.713  6714 11492 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:50:01.317  6714 11492 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 513 ms
+01-01 19:50:01.317  6714 11492 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 513 ms
+01-01 19:50:03.375  6714  6748 I concat  : smoke: shot: camera
+01-01 19:50:07.909  6714 11545 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:07.917  6714 11545 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:08.491  6714 11543 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:50:08.572  6714 11543 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 79 ms
+01-01 19:50:08.572  6714 11543 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 79 ms
+01-01 19:50:08.684  6714 11539 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:50:08.685  6714 11539 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:50:10.876  6714  7065 I concat  : smoke: shot: ai.plan
+01-01 19:50:15.461  6714 11560 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:15.461  6714 11560 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:16.185  6714 11604 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:50:17.266  6714 11606 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:17.266  6714 11606 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:18.096  6714 11604 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 1781 ms
+01-01 19:50:18.096  6714 11604 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 1781 ms
+01-01 19:50:18.103  6714 11600 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:50:18.103  6714 11600 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:50:18.377  6714  7065 I concat  : smoke: shot: ai.done
+01-01 19:50:23.126  6714 11604 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:50:23.401  6714 11686 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:50:23.471  6714 11686 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 1080x1920 up in 69 ms
+01-01 19:50:23.471  6714 11686 I concat  : concat_mobile::render: the preview is on a 1080x1920 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 1080x1920 up in 69 ms
+01-01 19:50:25.878  6714  9213 I concat  : smoke: shot: full
+01-01 19:50:31.888  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:50:32.364  6714 11686 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:50:33.379  6714  7065 I concat  : smoke: shot: home
+01-01 19:50:42.168  6714 11801 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:50:42.278  6714 11801 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 106 ms
+01-01 19:50:42.278  6714 11801 I concat  : concat_mobile::render: the preview is on a 471x838 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 106 ms
+01-01 19:50:44.881  6714 10693 I concat  : smoke: shot: side.editor
+01-01 19:50:49.167  6714 11804 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:49.167  6714 11804 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:49.167  6714 11874 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:49.167  6714 11874 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:49.973  6714 11872 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:50:50.059  6714 11868 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:50:50.060  6714 11868 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:50:50.234  6714 11872 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 255 ms
+01-01 19:50:50.234  6714 11872 I concat  : concat_mobile::render: the preview is on a 471x838 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 255 ms
+01-01 19:50:52.381  6714  7065 I concat  : smoke: shot: side.transform
+01-01 19:50:56.651  6714 11938 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:56.651  6714 11938 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:56.901  6714 11877 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:56.901  6714 11877 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:50:57.233  6714 11936 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:50:57.637  6714 11932 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:50:57.637  6714 11932 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:50:59.882  6714 10705 I concat  : smoke: shot: side.library
+01-01 19:51:02.525  6714 11936 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 5101 ms
+01-01 19:51:02.529  6714 11936 I concat  : concat_mobile::render: the preview is on a 471x838 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 5101 ms
+01-01 19:51:05.966  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:51:07.385  6714  9213 I concat  : smoke: shot: side.mixtape
+01-01 19:51:07.974  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:51:08.384  6714 12000 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:51:08.817  6714 11939 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:51:08.817  6714 11939 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:51:08.838  6714 11932 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:51:08.839  6714 11932 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:51:09.090  6714 12002 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:51:09.090  6714 12002 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:51:09.244  6714 11936 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:51:09.263  6714 12000 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 848 ms
+01-01 19:51:09.263  6714 12000 I concat  : concat_mobile::render: the preview is on a 471x838 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 848 ms
+01-01 19:51:09.350  6714 11996 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:51:09.350  6714 11996 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:51:13.421  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:51:13.947  6714 12000 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:51:14.888  6714 10693 I concat  : smoke: shot: side.export
+01-01 19:51:15.163  6714 12031 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:51:15.468  6714 12031 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 172 ms
+01-01 19:51:15.468  6714 12031 I concat  : concat_mobile::render: the preview is on a 471x838 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 471x838 up in 172 ms
+01-01 19:51:20.800  6714 12031 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:51:22.398  6714  9156 I concat  : smoke: shot: side.home
+01-01 19:51:29.902  6714 10697 I concat  : smoke: shot: side.settings
+01-01 19:51:33.902  6714 10697 I concat  : smoke: size: 1600x2560 320
+01-01 19:51:43.488  6714 12229 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:51:43.722  6714 12229 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 331x588 up in 88 ms
+01-01 19:51:43.722  6714 12229 I concat  : concat_mobile::render: the preview is on a 331x588 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 331x588 up in 88 ms
+01-01 19:51:45.403  6714  7065 I concat  : smoke: shot: tablet.side.editor
+01-01 19:51:50.401  6714 12336 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:51:50.637  6714 12338 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:51:50.637  6714 12338 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:51:50.822  6714 12336 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 331x588 up in 419 ms
+01-01 19:51:50.822  6714 12336 I concat  : concat_mobile::render: the preview is on a 331x588 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 331x588 up in 419 ms
+01-01 19:51:51.618  6714 12332 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:51:51.618  6714 12332 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:51:52.904  6714 10705 I concat  : smoke: shot: tablet.side.transform
+01-01 19:51:57.584  6714 12400 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:51:59.993  6714 12402 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:51:59.993  6714 12402 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:52:00.198  6714 12396 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:52:00.198  6714 12396 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:52:00.405  6714 10693 I concat  : smoke: shot: tablet.side.library
+01-01 19:52:02.269  6714 12400 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 331x588 up in 4681 ms
+01-01 19:52:02.269  6714 12400 I concat  : concat_mobile::render: the preview is on a 331x588 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 331x588 up in 4681 ms
+01-01 19:52:05.289  6714 12422 W concat  : concat_host::playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:52:05.289  6714 12422 W concat  : concat_mobile: playback: audio stream error: A buffer underrun or overrun occurred.
+01-01 19:52:05.361  6714 12396 W concat  : concat_host::playback: audio stream failed; rebuilding
+01-01 19:52:05.361  6714 12396 W concat  : concat_mobile: playback: audio stream failed; rebuilding
+01-01 19:52:07.173  6714  6714 W concat  : concat_mobile::render: the preview's surface went while a frame was still being drawn
+01-01 19:52:07.906  6714  9213 I concat  : smoke: shot: tablet.side.home
+01-01 19:52:08.178  6714 12400 W concat  : concat_mobile::render: frame: the surface went before the frame was done
+01-01 19:52:14.037  6714 12477 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:52:14.127  6714 12477 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 557x991 up in 87 ms
+01-01 19:52:14.127  6714 12477 I concat  : concat_mobile::render: the preview is on a 557x991 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 557x991 up in 87 ms
+01-01 19:52:15.413  6714 10705 I concat  : smoke: shot: tablet.editor
+01-01 19:52:20.826  6714 12559 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:52:20.912  6714 12559 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 557x991 up in 84 ms
+01-01 19:52:20.913  6714 12559 I concat  : concat_mobile::render: the preview is on a 557x991 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 557x991 up in 84 ms
+01-01 19:52:22.916  6714 10705 I concat  : smoke: shot: tablet.mixtape
+01-01 19:52:28.917  6714 10707 I concat  : smoke: size: reset reset
+01-01 19:52:38.921  6714 10707 I concat  : smoke: shot: settings
+01-01 19:52:44.922  6714 10697 I concat  : smoke: shot: settings.Ai
+01-01 19:52:50.922  6714 10705 I concat  : smoke: shot: settings.Look
+01-01 19:52:56.923  6714 10705 I concat  : smoke: shot: settings.Editing
+01-01 19:53:02.924  6714 10705 I concat  : smoke: shot: settings.Tools
+01-01 19:53:08.925  6714  7065 I concat  : smoke: shot: settings.Storage
+01-01 19:53:14.148  6714 10703 W concat  : concat_host::projects: projects: the recents list is changed without a lock other processes see: lock() not supported
+01-01 19:53:14.902  6714 10696 I concat  : concat_media::hardware: 3 readers already decode on MediaCodec; more decode in software
+01-01 19:53:14.996  6714 12945 W concat  : concat_mobile::render::target: Backends(VULKAN) would not draw on the surface (no Backends(VULKAN) adapter: No suitable graphics adapter found; noop not requested, vulkan found no adapters, metal not requested, dx12 not requested, gl not requested, webgpu not requested)
+01-01 19:53:15.555  6714 12945 I concat  : concat_mobile::render::target: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 546 ms
+01-01 19:53:15.555  6714 12945 I concat  : concat_mobile::render: the preview is on a 505x897 surface: gpu: Android Emulator OpenGL ES Translator (Google SwiftShader) (Gl, Cpu, Rgba8Unorm) surface 505x897 up in 546 ms
+01-01 19:53:16.504  6714 12940 I concat  : concat_host::copies: copies: /data/user/0/media.zykhor.editor/cache/smoke-light.mp4 has its light copy
+01-01 19:53:16.721  6714 10703 I concat  : smoke: note: light copy: 932385 bytes of 827891 after 2511 ms
+01-01 19:53:18.724  6714 10703 I concat  : smoke: note: light copies cleared: 932385 bytes, 0 left
+01-01 19:53:18.725  6714 10703 I concat  : smoke: export finished: /data/user/0/media.zykhor.editor/cache/exports/smoke-1798832489887.mp4 (827891 bytes)
