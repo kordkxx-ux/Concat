@@ -467,14 +467,8 @@ fn run(
             let peak = f64::from(left.max(right));
             stat(&|stats| stats.audio_peak = stats.audio_peak.max(peak));
             window_frames += 1;
-            let mut late = 0u64;
-            next_frame += interval;
-            let after = Instant::now();
-            if next_frame < after {
-                // Late: the frames missed are skipped, not queued.
-                late = ((after - next_frame).as_secs_f64() / interval.as_secs_f64()).ceil() as u64;
-                next_frame = after + interval;
-            }
+            let late;
+            (next_frame, late) = after_frame(next_frame, interval, Instant::now());
             let elapsed = window_start.elapsed();
             let window_fps = (elapsed >= Duration::from_secs(1)).then(|| {
                 let rate = window_frames as f64 / elapsed.as_secs_f64();
@@ -532,6 +526,20 @@ fn run(
             stat(&|stats| note(stats, &drawn));
         }
     }
+}
+
+/// When the frame after one that was due at `due` is drawn, and how many
+/// frames were missed meanwhile. A late one is followed at once, by whichever
+/// frame the sound has come to by then: waiting for the next beat of the
+/// timeline's rate would have a phone that takes 35 ms for a frame of 33
+/// show every second one.
+fn after_frame(due: Instant, interval: Duration, now: Instant) -> (Instant, u64) {
+    let next = due + interval;
+    if next >= now {
+        return (next, 0);
+    }
+    let missed = ((now - next).as_secs_f64() / interval.as_secs_f64()).floor() as u64;
+    (now, missed)
 }
 
 /// How often a still frame the surface or the device refused is tried again:
@@ -1283,6 +1291,25 @@ mod tests {
         assert_eq!(super::fit((1920, 1080), (1080, 2000)), (1080, 608));
         assert_eq!(super::fit((1080, 1920), (1080, 1200)), (674, 1200));
         assert_eq!(super::fit((640, 360), (1080, 2000)), (640, 360));
+    }
+
+    #[test]
+    fn a_frame_a_little_late_does_not_cost_the_next_one() {
+        use std::time::{Duration, Instant};
+        let begun = Instant::now();
+        let ms = Duration::from_millis;
+        let on_time = super::after_frame(begun, ms(33), begun + ms(20));
+        assert_eq!(on_time, (begun + ms(33), 0));
+        // 35 ms a frame is 28 frames a second, not 15.
+        let (mut due, mut now, mut drawn) = (begun, begun, 0);
+        while now < begun + ms(1000) {
+            now = now.max(due) + ms(35);
+            (due, _) = super::after_frame(due, ms(33), now);
+            drawn += 1;
+        }
+        assert!(drawn >= 28, "{drawn}");
+        let (_, missed) = super::after_frame(begun, ms(33), begun + ms(100));
+        assert_eq!(missed, 2);
     }
 
     #[test]
