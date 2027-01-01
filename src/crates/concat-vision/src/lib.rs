@@ -54,6 +54,7 @@
 pub mod apply;
 #[cfg(feature = "infer")]
 pub mod brush;
+pub mod carry;
 pub mod compact;
 pub mod enhance;
 #[cfg(feature = "infer")]
@@ -74,6 +75,7 @@ pub mod strokes;
 pub use apply::{Mapping, cut, highlight};
 #[cfg(feature = "infer")]
 pub use brush::{Brush, Embedding};
+pub use carry::{Carried, Seen};
 #[cfg(feature = "infer")]
 pub use enhance::Enhancer;
 #[cfg(feature = "infer")]

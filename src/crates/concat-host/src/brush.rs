@@ -8,13 +8,14 @@
 //! and follows it: it decodes the frame the stroke was painted at, runs
 //! the brush model's encoder on it and its decoder on the stroke's
 //! points, and then walks the clip's analysed instants forward and
-//! backward from there, each frame prompted from the region the frame
-//! beside it had, so the region moves with its thing. Every region goes
-//! beside the media's masks, one per instant, where `concat-vision`
-//! paints it in. Where the thing is lost the rest of the run gets an
-//! empty region: nothing kept, nothing dropped, and the grid complete so
-//! the job is not asked again. The model's two files download on first
-//! use, like the segmenters'.
+//! backward from there. From each frame to the next the region is carried
+//! with the picture under it, and a few times a second the model reads the
+//! frame again and puts it right, so the region moves with its thing. Every
+//! region goes beside the media's masks, one per instant, where
+//! `concat-vision` paints it in. Where the thing is lost the rest of the run
+//! gets an empty region: nothing kept, nothing dropped, and the grid
+//! complete so the job is not asked again. The model's two files download
+//! on first use, like the segmenters'.
 //!
 //! One stroke at a time through a [`SingleFlight`]; the window queues the
 //! rest behind it. An embedding is kept for a few frames, so a second
@@ -32,7 +33,7 @@ use concat_doc::model::{CutoutMode, Model, Stroke, Subject};
 use concat_export::ClipKind;
 use concat_media::{DecodeOptions, Decoder, FrameSource};
 use concat_vision::{
-    Brush, Embedding, MASK_RATE, Mask, MaskStore, ModelId, mask_dir, models, region_dir,
+    Brush, Embedding, MASK_RATE, Mask, MaskStore, ModelId, Seen, mask_dir, models, region_dir,
 };
 
 use crate::cutout::Progress;
@@ -141,9 +142,17 @@ impl RegionRequest {
 /// How many frames' embeddings stay in memory. Each is a few megabytes;
 /// a few frames is a session of strokes on one shot.
 const EMBEDDINGS: usize = 6;
-/// The backward walk decodes this many frames at a time and holds their
-/// embeddings, since a decoder only runs forward.
+/// The backward walk decodes this many frames at a time and holds them,
+/// since a decoder only runs forward.
 const BACKWARD_CHUNK: usize = 8;
+/// The model reads one instant in this many, four a second; between them
+/// the region is carried with the picture. On real shots of things that move
+/// that held on to them no worse than reading every instant from where the
+/// thing had been, and mostly better, in a fifth of the readings.
+const READ_EVERY: u64 = 5;
+/// Readings in a row that may fail to know the thing again while the
+/// picture says it is still there, before it is lost.
+const DOUBTS: u32 = 3;
 
 /// A frame read lately: its media and source millisecond, and what the
 /// encoder made of it.
@@ -319,52 +328,73 @@ impl Brushes {
             }
             Ok(())
         };
+        // One more frame followed into: its region, or `None` when the thing
+        // is lost there.
+        let on = |trail: &mut Trail, millis: u64, frame: &Frame| -> Result<Option<Mask>, String> {
+            let due = (millis.abs_diff(seed_ms) / step).is_multiple_of(READ_EVERY);
+            trail.on(Seen::of(frame), due, |moved| {
+                let embedding = self.embed(&brush, &request.media_path, millis, frame)?;
+                brush.track(&embedding, moved)
+            })
+        };
 
         let forward: Vec<u64> = wanted.iter().copied().filter(|&m| m > seed_ms).collect();
         for run in runs(&forward, step) {
-            let mut decoder = open(run[0], run.len())?;
             // The frame before; past a stretch that no clip shows, the
             // last one known, so the clip after it still has its thing.
-            let mut previous = known_before(&store, run[0], seed_ms, step)
+            let (at, region) = known_before(&store, run[0], seed_ms, step)
                 .ok_or_else(|| "brush: the region before is missing".to_owned())?;
+            let beside = at + step == run[0];
+            let mut decoder = open(
+                if beside { at } else { run[0] },
+                run.len() + usize::from(beside),
+            )?;
+            let mut trail = Trail::from(region);
+            if beside {
+                trail.seen = decoder
+                    .next_frame()
+                    .map_err(|error| error.to_string())?
+                    .map(|frame| Seen::of(&frame));
+            }
             for (index, &millis) in run.iter().enumerate() {
                 if stopped() {
                     return Err(Halt::Cancelled);
                 }
-                let Some(frame) = decoder.next_frame().map_err(|error| error.to_string())? else {
+                let region = match decoder.next_frame().map_err(|error| error.to_string())? {
+                    Some(frame) => on(&mut trail, millis, &frame)?,
+                    None => None,
+                };
+                let Some(region) = region else {
                     lost_after(&mut store, &run[index..])?;
                     done += run.len() - index;
                     break;
                 };
-                let embedding = self.embed(&brush, &request.media_path, millis, &frame)?;
-                match brush.track(&embedding, &previous)? {
-                    Some(region) => {
-                        store.put(millis, &region)?;
-                        previous = Arc::new(region);
-                        done += 1;
-                        progress(Progress::Analysing(done as f32 / total as f32));
-                    }
-                    None => {
-                        lost_after(&mut store, &run[index..])?;
-                        done += run.len() - index;
-                        break;
-                    }
-                }
+                store.put(millis, &region)?;
+                done += 1;
+                progress(Progress::Analysing(done as f32 / total as f32));
             }
         }
 
         let backward: Vec<u64> = wanted.iter().copied().filter(|&m| m < seed_ms).collect();
-        for run in runs(&backward, step) {
+        for run in runs(&backward, step).into_iter().rev() {
             // Nearest the seed first: the run's tail, in chunks, each
             // decoded forward and walked backward.
             let mut chunk_end = run.len();
-            let mut lost = false;
-            while chunk_end > 0 && !lost {
+            let after = known_after(&store, run[chunk_end - 1], seed_ms, step);
+            let beside = after
+                .as_ref()
+                .map(|(at, _)| *at)
+                .filter(|&at| at == run[chunk_end - 1] + step);
+            let mut trail = after.map(|(_, region)| Trail::from(region));
+            while let (Some(following), true) = (trail.as_mut(), chunk_end > 0) {
                 let chunk_start = chunk_end.saturating_sub(BACKWARD_CHUNK);
-                let chunk = &run[chunk_start..chunk_end];
+                let mut chunk = run[chunk_start..chunk_end].to_vec();
+                // With the first chunk comes the frame it is walked from.
+                let from = beside.filter(|_| chunk_end == run.len());
+                chunk.extend(from);
                 let mut decoder = open(chunk[0], chunk.len())?;
                 let mut frames: Vec<(u64, Frame)> = Vec::with_capacity(chunk.len());
-                for &millis in chunk {
+                for &millis in &chunk {
                     if stopped() {
                         return Err(Halt::Cancelled);
                     }
@@ -373,33 +403,31 @@ impl Brushes {
                         None => break,
                     }
                 }
+                let mut lost = false;
                 for &(millis, ref frame) in frames.iter().rev() {
-                    let Some(previous) = known_after(&store, millis, seed_ms, step) else {
+                    if stopped() {
+                        return Err(Halt::Cancelled);
+                    }
+                    if Some(millis) == from {
+                        following.seen = Some(Seen::of(frame));
+                        continue;
+                    }
+                    let Some(region) = on(following, millis, frame)? else {
                         lost = true;
                         break;
                     };
-                    let embedding = self.embed(&brush, &request.media_path, millis, frame)?;
-                    match brush.track(&embedding, &previous)? {
-                        Some(region) => {
-                            store.put(millis, &region)?;
-                            done += 1;
-                            progress(Progress::Analysing(done as f32 / total as f32));
-                        }
-                        None => {
-                            lost = true;
-                            break;
-                        }
-                    }
+                    store.put(millis, &region)?;
+                    done += 1;
+                    progress(Progress::Analysing(done as f32 / total as f32));
+                }
+                if lost {
+                    break;
                 }
                 chunk_end = chunk_start;
             }
             // Whatever the walk did not reach - lost, or the file short -
             // is empty, so the grid is whole.
-            let left: Vec<u64> = run
-                .iter()
-                .copied()
-                .filter(|&m| store.mask_at(m as f64 / 1000.0).is_none())
-                .collect();
+            let left = missing_of(&store, &run);
             done += left.len();
             lost_after(&mut store, &left)?;
         }
@@ -408,12 +436,71 @@ impl Brushes {
     }
 }
 
-/// The region nearest before `millis`, looking back as far as `seed`.
-fn known_before(store: &MaskStore, millis: u64, seed: u64, step: u64) -> Option<Arc<Mask>> {
+/// A region on its way along a clip, away from the stroke.
+struct Trail {
+    region: Arc<Mask>,
+    /// The frame `region` lies over, unless it is not at hand.
+    seen: Option<Seen>,
+    /// Readings in a row that did not know the thing again.
+    unsure: u32,
+}
+
+impl Trail {
+    fn from(region: Arc<Mask>) -> Trail {
+        Trail {
+            region,
+            seen: None,
+            unsure: 0,
+        }
+    }
+
+    /// The region in the next frame, `seen`: carried there with the picture,
+    /// and read by the model where a reading is `due` or the picture changed
+    /// too much to carry it. `None` when the thing is lost.
+    fn on(
+        &mut self,
+        seen: Seen,
+        due: bool,
+        read: impl FnOnce(&Mask) -> Result<Option<Mask>, String>,
+    ) -> Result<Option<Mask>, String> {
+        let carried = self
+            .seen
+            .as_ref()
+            .map(|before| before.carry(&seen, &self.region));
+        let (moved, sure, there) = carried.map_or_else(
+            || (Mask::clone(&self.region), false, false),
+            |carried| (carried.mask, carried.sure, carried.there),
+        );
+        let region = if due || !sure {
+            match read(&moved)? {
+                Some(region) => {
+                    self.unsure = 0;
+                    region
+                }
+                // The picture says it is still there; the model may have
+                // met a blurred frame.
+                None if there && self.unsure < DOUBTS => {
+                    self.unsure += 1;
+                    moved
+                }
+                None => return Ok(None),
+            }
+        } else {
+            moved
+        };
+        self.seen = Some(seen);
+        self.region = Arc::new(region.clone());
+        Ok(Some(region))
+    }
+}
+
+/// The region nearest before `millis`, looking back as far as `seed`, and
+/// its instant.
+fn known_before(store: &MaskStore, millis: u64, seed: u64, step: u64) -> Option<(u64, Arc<Mask>)> {
     let mut at = millis.checked_sub(step)?;
     loop {
-        if let Some(found) = store.mask_at(at as f64 / 1000.0) {
-            return Some(found);
+        if let Some(found) = known_at(store, at) {
+            return Some((at, found));
         }
         if at <= seed {
             return None;
@@ -422,18 +509,34 @@ fn known_before(store: &MaskStore, millis: u64, seed: u64, step: u64) -> Option<
     }
 }
 
-/// The region nearest after `millis`, looking on as far as `seed`.
-fn known_after(store: &MaskStore, millis: u64, seed: u64, step: u64) -> Option<Arc<Mask>> {
+/// The region nearest after `millis`, looking on as far as `seed`, and its
+/// instant.
+fn known_after(store: &MaskStore, millis: u64, seed: u64, step: u64) -> Option<(u64, Arc<Mask>)> {
     let mut at = millis + step;
     loop {
-        if let Some(found) = store.mask_at(at as f64 / 1000.0) {
-            return Some(found);
+        if let Some(found) = known_at(store, at) {
+            return Some((at, found));
         }
         if at >= seed {
             return None;
         }
         at += step;
     }
+}
+
+/// The region of this very instant, not of one near it.
+fn known_at(store: &MaskStore, millis: u64) -> Option<Arc<Mask>> {
+    let seconds = millis as f64 / 1000.0;
+    (store.nearest_millis(seconds) == Some(millis)).then(|| store.mask_at(seconds))?
+}
+
+/// Which of `instants` the store has no region for.
+fn missing_of(store: &MaskStore, instants: &[u64]) -> Vec<u64> {
+    instants
+        .iter()
+        .copied()
+        .filter(|&millis| known_at(store, millis).is_none())
+        .collect()
 }
 
 /// Every instant the ranges need that the store lacks, ascending, once.
@@ -457,4 +560,72 @@ fn runs(instants: &[u64], step: u64) -> Vec<Vec<u64>> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A grainy picture whose grain is `shift` pixels further right.
+    fn seen(shift: usize) -> Seen {
+        let mut frame = Frame::transparent(160, 96);
+        for (at, pixel) in frame.pixels_mut().chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((at % 160 + 400 - shift) as f32, (at / 160) as f32);
+            let wave = (x * 0.5).sin() + (y * 0.43).cos() + (x * 0.19 + y * 0.31).sin();
+            let value = (128.0 + wave * 35.0) as u8;
+            pixel.copy_from_slice(&[value, value, value, 255]);
+        }
+        Seen::of(&frame)
+    }
+
+    fn block() -> Arc<Mask> {
+        let mut mask = Mask::filled(160, 96, 0);
+        for y in 30..60 {
+            mask.bytes_mut()[y * 160 + 50..y * 160 + 90].fill(255);
+        }
+        Arc::new(mask)
+    }
+
+    #[test]
+    fn between_readings_the_region_goes_with_the_picture() {
+        let mut trail = Trail::from(block());
+        trail.seen = Some(seen(0));
+        let moved = trail
+            .on(seen(6), false, |_| panic!("no reading is due"))
+            .expect("followed")
+            .expect("not lost");
+        assert!(moved.at(93, 45) >= 128 && moved.at(52, 45) < 128);
+        // A reading is asked about the place it moved to, and its answer
+        // stands.
+        let read = trail
+            .on(seen(12), true, |asked| {
+                assert!(asked.at(99, 45) >= 128);
+                Ok(Some(Mask::filled(4, 4, 255)))
+            })
+            .expect("read");
+        assert_eq!(read, Some(Mask::filled(4, 4, 255)));
+    }
+
+    #[test]
+    fn a_few_bad_readings_are_forgiven_and_a_cut_is_not() {
+        let mut trail = Trail::from(block());
+        trail.seen = Some(seen(0));
+        for at in 1..=DOUBTS as usize {
+            assert!(trail.on(seen(at), true, |_| Ok(None)).unwrap().is_some());
+        }
+        assert!(trail.on(seen(5), true, |_| Ok(None)).unwrap().is_none());
+
+        let mut trail = Trail::from(block());
+        trail.seen = Some(seen(0));
+        let mut noise = Frame::transparent(160, 96);
+        for (at, value) in noise.pixels_mut().iter_mut().enumerate() {
+            *value = ((at / 4 * 7919) % 251) as u8;
+        }
+        let cut = trail.on(Seen::of(&noise), false, |_| Ok(None));
+        assert!(cut.unwrap().is_none());
+
+        // With no frame beside it the region is read at once, due or not.
+        let mut trail = Trail::from(block());
+        assert!(trail.on(seen(0), false, |_| Ok(None)).unwrap().is_none());
+    }
 }

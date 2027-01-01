@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "ایکسپورٹ شروع نہیں ہوا۔",
   "phoneEditor.exportSettings": "ایکسپورٹ کی ترتیبات",
   "phoneEditor.fullScreen": "فل اسکرین",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "کی فریم",
   "phoneEditor.leaveFullScreen": "فل اسکرین سے نکلیں",
   "phoneEditor.move": "منتقل کریں",

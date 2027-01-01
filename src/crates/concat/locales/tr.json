@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "Dışa aktarma başlamadı.",
   "phoneEditor.exportSettings": "Dışa aktarma ayarları",
   "phoneEditor.fullScreen": "Tam ekran",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "Anahtar kare",
   "phoneEditor.leaveFullScreen": "Tam ekrandan çık",
   "phoneEditor.move": "Taşı",

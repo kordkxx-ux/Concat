@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "এক্সপোর্ট শুরু হয়নি।",
   "phoneEditor.exportSettings": "এক্সপোর্ট সেটিংস",
   "phoneEditor.fullScreen": "ফুল স্ক্রিন",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "কিফ্রেম",
   "phoneEditor.leaveFullScreen": "ফুল স্ক্রিন থেকে বের হন",
   "phoneEditor.move": "সরান",

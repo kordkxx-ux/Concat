@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "Ekspor tidak dapat dimulai.",
   "phoneEditor.exportSettings": "Pengaturan ekspor",
   "phoneEditor.fullScreen": "Layar penuh",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "Keyframe",
   "phoneEditor.leaveFullScreen": "Keluar dari layar penuh",
   "phoneEditor.move": "Pindah",

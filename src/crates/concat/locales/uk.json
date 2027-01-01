@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "Експорт не запустився.",
   "phoneEditor.exportSettings": "Налаштування експорту",
   "phoneEditor.fullScreen": "На весь екран",
+  "phoneEditor.importSkipped": "Не вдалося відкрити файлів: {0} з {1}. Решту додано.",
   "phoneEditor.keyframe": "Ключовий кадр",
   "phoneEditor.leaveFullScreen": "Вийти з повноекранного режиму",
   "phoneEditor.move": "Перемістити",

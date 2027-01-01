@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "Het exporteren is niet gestart.",
   "phoneEditor.exportSettings": "Exportinstellingen",
   "phoneEditor.fullScreen": "Volledig scherm",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "Sleutelframe",
   "phoneEditor.leaveFullScreen": "Volledig scherm verlaten",
   "phoneEditor.move": "Verplaatsen",

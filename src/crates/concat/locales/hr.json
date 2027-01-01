@@ -803,6 +803,7 @@
   "phoneEditor.exportNotStarted": "Izvoz se nije pokrenuo.",
   "phoneEditor.exportSettings": "Postavke izvoza",
   "phoneEditor.fullScreen": "Cijeli zaslon",
+  "phoneEditor.importSkipped": "Files that could not be opened: {0} of {1}. The rest are in.",
   "phoneEditor.keyframe": "Ključni kadar",
   "phoneEditor.leaveFullScreen": "Izađi iz cijelog zaslona",
   "phoneEditor.move": "Pomakni",
