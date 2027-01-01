@@ -341,6 +341,10 @@ class ConcatApi(val engine: EngineBridge) {
         method("duck.lay").put("path", path).put("clipIds", JSONArray(clipIds)).put("level", level).put("fade", fade),
     )
 
+    /** `clips.loudness`: how loud each of these clips is heard, its volume and its effects in it. */
+    suspend fun clipsLoudness(path: String, clipIds: List<String>): List<Loudness> =
+        (request(method("clips.loudness").put("path", path).put("clipIds", JSONArray(clipIds))) as JSONArray).objects().map(Loudness::from)
+
     private suspend fun job(request: JSONObject): String = (request(request) as JSONObject).getString("job")
 
     // -- clip operations that need the host: a frame grabbed, a file probed or written --

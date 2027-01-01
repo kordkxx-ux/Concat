@@ -1,0 +1,13 @@
+[[case]]
+name = "default"
+chain = "bass=g=10.00:f=80:w=0.8,volume=2.175,asoftclip=type=tanh,volume=0.670,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "minimum"
+at = "min"
+chain = "bass=g=0.00:f=80:w=0.8,volume=1.000,asoftclip=type=tanh,volume=0.950,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "maximum"
+at = "max"
+chain = "bass=g=20.00:f=80:w=0.8,volume=5.623,asoftclip=type=tanh,volume=0.437,alimiter=limit=0.97:level=false:latency=true"

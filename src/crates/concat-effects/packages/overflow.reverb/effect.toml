@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.reverb"
+name = "Reverb"
+kind = "audio"
+category = "Space"
+order = 1
+intensity = "amount"
+description = "A dense reverb, from a small room to a cave."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 1
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "size"
+label = "Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "tail"
+label = "Tail"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[ffmpeg]
+let = [
+  "near = 0.3 + size / 100 * 0.9",
+  "far = 0.4 + size / 100 * 1.6",
+  "wet = amount / 100",
+  "hold = 0.35 + tail / 100 * 0.6",
+]
+chain = "aecho=1:0.9:{fixed(23 * near, 1)}|{fixed(31 * near, 1)}|{fixed(43 * near, 1)}|{fixed(59 * near, 1)}:{fixed(max(wet * 0.5, 0.0001), 4)}|{fixed(max(wet * 0.42, 0.0001), 4)}|{fixed(max(wet * 0.36, 0.0001), 4)}|{fixed(max(wet * 0.3, 0.0001), 4)},aecho=1:0.85:{fixed(101 * far, 1)}|{fixed(157 * far, 1)}|{fixed(229 * far, 1)}|{fixed(331 * far, 1)}|{fixed(463 * far, 1)}|{fixed(619 * far, 1)}:{fixed(max(wet * 0.6 * pow(hold, 1), 0.0001), 4)}|{fixed(max(wet * 0.6 * pow(hold, 2), 0.0001), 4)}|{fixed(max(wet * 0.6 * pow(hold, 3), 0.0001), 4)}|{fixed(max(wet * 0.6 * pow(hold, 4), 0.0001), 4)}|{fixed(max(wet * 0.6 * pow(hold, 5), 0.0001), 4)}|{fixed(max(wet * 0.6 * pow(hold, 6), 0.0001), 4)},alimiter=limit=0.97:level=false:latency=true"

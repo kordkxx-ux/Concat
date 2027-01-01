@@ -1,0 +1,13 @@
+[[case]]
+name = "default"
+chain = "acompressor=threshold=0.10000:ratio=4.00:attack=10.0:release=150.0:makeup=2.2387:knee=4,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "minimum"
+at = "min"
+chain = "acompressor=threshold=0.00316:ratio=1.00:attack=1.0:release=20.0:makeup=1.0000:knee=4,alimiter=limit=0.97:level=false:latency=true"
+
+[[case]]
+name = "maximum"
+at = "max"
+chain = "acompressor=threshold=1.00000:ratio=20.00:attack=200.0:release=1000.0:makeup=15.8489:knee=4,alimiter=limit=0.97:level=false:latency=true"
