@@ -2899,14 +2899,8 @@ fn keep_version(
 ) -> Result<versions::Version, ApiError> {
     let document = session.document();
     let seconds = document.showing_end().display_seconds();
-    versions::keep(
-        Path::new(session.path()),
-        &document,
-        seconds,
-        name,
-        unasked,
-    )
-    .map_err(ApiError::failed)
+    versions::keep(Path::new(session.path()), &document, seconds, name, unasked)
+        .map_err(ApiError::failed)
 }
 
 /// A document as the JSON its file is.

@@ -103,7 +103,7 @@ fun DoodleBody(desk: DoodleDesk, busy: Boolean, error: String?, onClose: () -> U
                         .put("wipe", if (wipe) minOf(0.5, (seconds - come).toDouble()) else 0.0).put("still", !alive),
                 )
             },
-            modifier = Modifier.padding(end = Spacing.sm), enabled = desk.lines.isNotEmpty() && !busy, icon = ConcatIcons.Check, height = 34.dp,
+            modifier = Modifier.padding(end = Spacing.sm), enabled = desk.lines.isNotEmpty() && !busy, icon = ConcatIcons.Plus, height = 34.dp,
         )
     }) {
         error?.let { Text(it, style = ConcatType.label, color = ConcatColors.warn) }

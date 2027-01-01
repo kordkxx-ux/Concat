@@ -157,8 +157,8 @@ impl<'a> Sketch<'a> {
 
     /// The frame at `time` seconds, RGBA with straight alpha.
     pub fn frame(&self, time: f32) -> Result<Vec<u8>, Error> {
-        let mut canvas = Pixmap::new(self.width, self.height)
-            .ok_or(Error::Canvas(self.width, self.height))?;
+        let mut canvas =
+            Pixmap::new(self.width, self.height).ok_or(Error::Canvas(self.width, self.height))?;
         // A dot takes as long as a short line, or it would be there at once.
         let costs: Vec<f32> = self
             .lines
@@ -192,7 +192,11 @@ impl<'a> Sketch<'a> {
     }
 
     fn draw(&self, canvas: &mut Pixmap, line: &Ready<'_>, part: (f32, f32), seed: u32) {
-        let Some(path) = path(line, part, if self.doodle.alive { Some(seed) } else { None }) else {
+        let Some(path) = path(
+            line,
+            part,
+            if self.doodle.alive { Some(seed) } else { None },
+        ) else {
             return;
         };
         let [r, g, b, a] = line.line.color;

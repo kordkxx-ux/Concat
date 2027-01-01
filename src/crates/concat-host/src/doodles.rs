@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use concat_core::{Frame, FrameRate};
 use concat_media::{EncodeOptions, Encoder, FrameSink, VideoCodec};
-pub use concat_text::doodle::{Doodle, Ink, Line};
 use concat_text::doodle::Sketch;
+pub use concat_text::doodle::{Doodle, Ink, Line};
 
 /// The folder in a project that holds them.
 pub const FOLDER: &str = "doodles";
@@ -84,8 +84,8 @@ fn draw(file: &Path, doodle: &Doodle, (width, height): (u32, u32)) -> Result<(),
         codec: VideoCodec::ProRes4444,
         ..EncodeOptions::default()
     };
-    let mut encoder = Encoder::create(file, width, height, rate, &options)
-        .map_err(|error| error.to_string())?;
+    let mut encoder =
+        Encoder::create(file, width, height, rate, &options).map_err(|error| error.to_string())?;
     let sketch = Sketch::new(doodle, width, height);
     let count = (doodle.seconds * RATE as f32).round().max(1.0) as u32;
     for index in 0..count {

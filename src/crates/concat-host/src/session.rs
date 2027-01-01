@@ -396,10 +396,7 @@ impl Session {
         if self.history.current().same_content(kept) {
             return Ok(None);
         }
-        let mut draft = self
-            .history
-            .current()
-            .begin("Go back to a version", ORIGIN);
+        let mut draft = self.history.current().begin("Go back to a version", ORIGIN);
         draft.adopt(kept).map_err(|error| error.to_string())?;
         let commit = draft.commit().map_err(|error| error.to_string())?;
         let changes = commit.changes().clone();

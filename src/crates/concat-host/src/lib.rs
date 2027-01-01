@@ -34,9 +34,9 @@ pub mod copies;
 pub mod crash;
 pub mod cutout;
 pub mod dirs;
+pub mod doodles;
 #[cfg(test)]
 mod earlier_project_tests;
-pub mod doodles;
 pub mod enhance;
 pub mod export;
 pub mod export_apart;

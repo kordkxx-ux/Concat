@@ -302,7 +302,14 @@ fn a_drawing_lies_over_everything_and_shows_what_is_under_it() {
     later["start"] = json!(2.5);
     assert!(run(&mut api, &path, &later).ok);
     assert_eq!(document(&api, &path).lanes.len(), lanes);
-    assert!(!run(&mut api, &path, &json!({ "do": "doodle", "start": 0.0, "lines": [] })).ok);
+    assert!(
+        !run(
+            &mut api,
+            &path,
+            &json!({ "do": "doodle", "start": 0.0, "lines": [] })
+        )
+        .ok
+    );
 }
 
 #[test]
@@ -339,7 +346,14 @@ fn a_version_is_gone_back_to_even_after_undo_and_another_day() {
     assert!(full[0].seconds > 0.0 && !full[0].unasked);
 
     let cut = items(&api, &path)[0].0.to_string();
-    assert!(run(&mut api, &path, &json!({ "do": "remove_clips", "clips": [cut] })).ok);
+    assert!(
+        run(
+            &mut api,
+            &path,
+            &json!({ "do": "remove_clips", "clips": [cut] })
+        )
+        .ok
+    );
     assert_eq!(items(&api, &path).len(), 2);
     back(&mut api, &full[0].id);
     assert_eq!(items(&api, &path).len(), 3);
