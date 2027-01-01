@@ -6497,6 +6497,181 @@ mod tests {
         );
     }
 
+    /// The cutouts: a character rises before every other white cut and
+    /// nowhere by the soft oval, over a shot gone black, out of a wide film
+    /// whose heads are off its middle; and made again nothing is left over.
+    #[test]
+    fn a_mixtapes_characters_rise_cut_out_before_the_white() {
+        use concat_footage::people::{Area, Onlooker, People, Sample, Seen};
+        use concat_footage::store::{Key, Store};
+        let (mut api, scratch, _events) = api();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: scratch.path().to_string_lossy().into_owned(),
+            name: "Rises".to_owned(),
+            video: Some(VideoSettings {
+                canvas: None,
+                width: 90,
+                height: 160,
+                rate_num: 30,
+                rate_den: 1,
+                color_space: Default::default(),
+            }),
+        }));
+        let path = scratch.path().join("Rises").to_string_lossy().into_owned();
+        let click = "aevalsrc='0.9*sin(2*PI*90*t)*exp(-18*mod(t,0.5))+0.4*sin(2*PI*2400*t)*exp(-60*mod(t,0.5))':d=26";
+        let mut song = String::new();
+        for (name, source) in [
+            ("one.mp4", "testsrc=size=320x160:rate=30:duration=9"),
+            ("two.mp4", "testsrc2=size=320x160:rate=30:duration=9"),
+            ("song.wav", click),
+        ] {
+            let file = scratch.path().join(name).to_string_lossy().into_owned();
+            let ran = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", source])
+                .args(if song.is_empty() && name.ends_with("mp4") {
+                    vec!["-pix_fmt", "yuv420p"]
+                } else {
+                    vec![]
+                })
+                .arg(&file)
+                .status();
+            if !ran.is_ok_and(|ran| ran.success()) {
+                return; // no ffmpeg on this machine
+            }
+            if name.ends_with("mp4") {
+                // Somebody is at the right of it all the way through.
+                let area = |left, top, right, bottom| Area {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                };
+                let seen = Seen {
+                    who: 1,
+                    body: area(0.6, 0.1, 1.0, 1.0),
+                    head: area(0.7, 0.2, 0.8, 0.6),
+                    sure: 0.9,
+                };
+                let samples = (0..36)
+                    .map(|at| Sample {
+                        at: f64::from(at) * 0.25,
+                        people: vec![seen],
+                        interest: None,
+                    })
+                    .collect();
+                let key = Key::of(Path::new(&file)).expect("a key");
+                let store = Store::open(&api.dirs);
+                store.put(
+                    &key,
+                    Onlooker::NAME,
+                    &People {
+                        seconds: 9.0,
+                        samples,
+                    },
+                );
+                store.put(&key, "0", &concat_footage::shots::Shots::default());
+            }
+            let start = clips(&api, &path)
+                .iter()
+                .map(|(_, item)| secs(item.start) + long(item.len))
+                .fold(0.0, f64::max);
+            let item = media::probe(&file).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+            let media_id = doc(&api, &path)
+                .media
+                .iter()
+                .find(|(_, media)| media.path == file)
+                .map(|(id, _)| id.to_string())
+                .expect("in the bin");
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id: media_id.clone(),
+                    start: if name.ends_with("wav") { 0.0 } else { start },
+                }),
+                gesture: None,
+            }));
+            song = media_id;
+        }
+        let of = |item: &dm::Item, media: &str| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media);
+        let clip_id = clips(&api, &path)
+            .into_iter()
+            .find(|(_, item)| of(item, &song))
+            .map(|(id, _)| id.to_string())
+            .expect("the song");
+        ok(api.dispatch(Request::BeatsFind {
+            path: path.clone(),
+            clip_id,
+            watch: false,
+        }));
+        api.finish();
+
+        let ask = json!({ "do": "mixtape", "length": 18.0, "cutouts": true, "pace": "beat" });
+        let mut made = Vec::new();
+        for _ in 0..2 {
+            let Reply::Bridge(report) = ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: vec![ask.clone()],
+                dry_run: false,
+            })) else {
+                panic!("not a report")
+            };
+            assert!(report.actions[0].ok, "{:?}", report.actions);
+            made.push(clips(&api, &path));
+        }
+        let end = |item: &dm::Item| secs(item.start) + long(item.len);
+        for made in &made {
+            let dimmed = |item: &dm::Item| {
+                item.effects.iter().filter_map(dm::Entry::known).any(|one| {
+                    one.package == "concat.adjust" && one.params["exposure"].keys.len() == 2
+                })
+            };
+            let hits: Vec<(f64, &str)> = made
+                .iter()
+                .filter_map(|(_, item)| match &item.content {
+                    dm::Content::Transition(effect) => {
+                        Some((secs(item.start), effect.package.as_str()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert!(hits.iter().all(|hit| hit.1 != "overflow.dark-rise"));
+            let (risen, shots): (Vec<_>, Vec<_>) = made
+                .iter()
+                .map(|(_, item)| item)
+                .filter(|item| matches!(item.content, dm::Content::Media(_)) && !of(item, &song))
+                .partition(|item| item.picture.cutout.is_some());
+            let white = risen
+                .iter()
+                .filter(|one| {
+                    hits.iter().any(|(at, package)| {
+                        *package == "overflow.white-hit" && (at - end(one)).abs() < 0.06
+                    })
+                })
+                .count();
+            assert!(white >= 2, "{white} before a white cut of {}", risen.len());
+            for one in &risen {
+                let under = shots
+                    .iter()
+                    .find(|shot| (end(shot) - end(one)).abs() < 0.02)
+                    .expect("a shot they come in over");
+                assert!(dimmed(under), "it goes dark");
+            }
+            assert_eq!(
+                shots.iter().filter(|shot| dimmed(shot)).count(),
+                risen.len(),
+                "and no other does"
+            );
+            for shot in &shots {
+                // The picture is 3.56 frames wide, the head a quarter of it
+                // to the right of its middle.
+                let x = shot.picture.offset_x.value;
+                assert!((x + 0.889).abs() < 0.01, "{x}");
+            }
+        }
+    }
+
     /// A song's beats, heard and laid: each piece on a beat, the velocity
     /// leaving where it starts and ends alone, a hit on each, and one undo.
     #[test]
