@@ -17,6 +17,7 @@ use concat_doc::model::{self as dm, ItemId, LaneId, Model};
 use concat_doc::{Document, Origin, Rate, Snap, Tick, TickDur, TickLen};
 use concat_footage::action::Action;
 use concat_footage::beat_edit::{Beat, lay, paced};
+use concat_footage::hits::Hits;
 use concat_footage::store::{Fact, Key, Store};
 use serde::{Deserialize, Serialize};
 
@@ -106,6 +107,12 @@ impl Api {
                     };
                 }
             };
+            if watch {
+                // For an edit that cuts on them; without them it goes by
+                // the beats alone.
+                let drums = stream.map(|stream| stream as u32);
+                let _ = Hits::of(&dirs, Path::new(&file), drums, &never, &mut |_| {});
+            }
             let count = videos.len().max(1) as f32;
             for (index, video) in videos.iter().enumerate() {
                 let mut on = |fraction: f32| said("watching", (index as f32 + fraction) / count);
@@ -162,6 +169,8 @@ pub(crate) fn laid(
 pub struct Listening {
     file: String,
     stream: Option<usize>,
+    /// The song's drums are heard as well.
+    drums: bool,
     videos: Vec<String>,
 }
 
@@ -191,6 +200,7 @@ impl Listening {
         Ok(Listening {
             file: media.path,
             stream: clip.stream.map(|stream| stream as usize),
+            drums: watch,
             videos: if watch {
                 videos(document, clip.id)
             } else {
@@ -214,6 +224,11 @@ impl Listening {
             cancel,
             &mut |fraction| said("listening", fraction),
         )?;
+        if self.drums {
+            // Without them an edit goes by the beats alone.
+            let stream = self.stream.map(|stream| stream as u32);
+            let _ = Hits::of(dirs, Path::new(&self.file), stream, cancel, &mut |_| {});
+        }
         let count = self.videos.len().max(1) as f32;
         for (index, video) in self.videos.iter().enumerate() {
             let mut on = |fraction: f32| said("watching", (index as f32 + fraction) / count);

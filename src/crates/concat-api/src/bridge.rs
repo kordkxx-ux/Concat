@@ -19,9 +19,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_doc::commands::{self, Command as Doc, ItemPatch};
 use concat_doc::model::{self as dm, ItemId, Model};
-use concat_doc::{Document, Origin, Tick};
+use concat_doc::{Document, Origin, Tick, TickDur};
 use concat_effects::Catalogue;
 use concat_effects::manifest::Kind;
+use concat_footage::action::Action as Moves;
 use concat_footage::people::People;
 use concat_footage::reframe;
 use concat_footage::shots::Shots;
@@ -923,7 +924,7 @@ impl<'a> Run<'a> {
                 let (before, _) = crate::insight::spare(&self.document, item);
                 let whole = span(item).1 - span(item).0;
                 let film = crate::beats::is_video(&self.document, item);
-                if film && before >= lead {
+                if film && before >= lead && !self.cut_before(item, lead) {
                     // What was filmed up to the cut.
                     let command = over(from, self);
                     self.wire(&command)?;
@@ -966,6 +967,24 @@ impl<'a> Run<'a> {
             })?;
         }
         Ok(copy)
+    }
+
+    /// Whether another shot of the footage ends within `lead` seconds
+    /// before a clip begins: what was filmed up to it is somebody else.
+    fn cut_before(&self, item: &dm::Item, lead: f64) -> bool {
+        let known = crate::beats::file_of(&self.document, item)
+            .and_then(|file| Moves::known(self.dirs, Path::new(file)));
+        let (Some(action), Some((a, b))) = (
+            known,
+            crate::beats::source_of(item, TickDur::ZERO, item.len),
+        ) else {
+            return false;
+        };
+        let pace = (b - a).abs() / (span(item).1 - span(item).0).max(1e-6);
+        action
+            .cuts
+            .iter()
+            .any(|cut| *cut > a - lead * pace + 0.02 && *cut <= a + 0.02)
     }
 
     pub(crate) fn trim(
@@ -1024,6 +1043,9 @@ impl<'a> Run<'a> {
         // Their own hits belong to the cut, not to the way in.
         self.chain(copy, |effects| {
             effects.retain(|effect| !crate::insight::LOUD.contains(&effect.package.as_str()));
+            // Over black, the rim of the background they were cut out of
+            // would be a halo.
+            effects.insert(0, effect_of("overflow.clean-edge", &BTreeMap::new()));
             if outline {
                 effects.push(effect_of(
                     "overflow.outline",
@@ -1082,17 +1104,25 @@ impl<'a> Run<'a> {
                         effects.push(effect_of("concat.adjust", &BTreeMap::new()));
                         effects.len() - 1
                     });
-                let held = effects[at]
-                    .params
-                    .get("exposure")
-                    .and_then(|param| param.value)
-                    .unwrap_or(0.0);
-                let mut exposure = dm::Param::fixed(Some(held));
-                exposure.keys = vec![
-                    dm::Key::linear(begin, held),
-                    dm::Key::linear(middle, (held - 3.0 * dark / 100.0).max(-3.0)),
-                ];
-                effects[at].params.insert("exposure".to_owned(), exposure);
+                // The light goes first, and what is white by nature, as a sky,
+                // is taken down to black with it.
+                let share = dark / 100.0;
+                for (name, down, least) in [
+                    ("exposure", 3.0 * share, -3.0),
+                    ("brightness", 100.0 * share * share, -100.0),
+                ] {
+                    let held = effects[at]
+                        .params
+                        .get(name)
+                        .and_then(|param| param.value)
+                        .unwrap_or(0.0);
+                    let mut param = dm::Param::fixed(Some(held));
+                    param.keys = vec![
+                        dm::Key::linear(begin, held),
+                        dm::Key::linear(middle, (held - down).max(least)),
+                    ];
+                    effects[at].params.insert(name.to_owned(), param);
+                }
                 Ok(())
             })?;
         }
@@ -1974,6 +2004,31 @@ impl<'a> Run<'a> {
 /// Where a way back is written, whether it is yet or not.
 fn target_of(project: &Path, way: &Back) -> Option<PathBuf> {
     concat_host::reverse::target_for(project, &way.media, way.start, way.covered, false)
+}
+
+/// Takes back what [`Run::cutout_in`] did to the light of the clip before.
+pub(crate) fn lit_again(effects: &mut Vec<dm::Effect>) {
+    effects.retain_mut(|effect| {
+        if effect.package != "concat.adjust" {
+            return true;
+        }
+        let mut dimmed = false;
+        for name in ["exposure", "brightness"] {
+            if let Some(param) = effect.params.get_mut(name)
+                && let [from, to] = &param.keys[..]
+                && to.value < from.value
+            {
+                *param = dm::Param::fixed(Some(from.value));
+                dimmed = true;
+            }
+        }
+        // One that was put there for it goes altogether.
+        !dimmed
+            || effect
+                .params
+                .values()
+                .any(|param| !param.keys.is_empty() || param.value.is_none_or(|value| value != 0.0))
+    });
 }
 
 /// The motion blur, which goes after whatever moves the picture.

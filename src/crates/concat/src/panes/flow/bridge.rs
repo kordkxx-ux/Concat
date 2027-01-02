@@ -54,6 +54,12 @@ const BASS: &str = "bass";
 /// How many beats a move takes.
 const EVERY: [(&str, &str); 4] = [("0.5", "½"), ("1", "1"), ("2", "2"), ("4", "4")];
 
+/// How often a mixtape's picture changes after its drop.
+const PACES: [(&str, &str); 3] = [
+    ("song", "phoneMixtape.paceSong"),
+    ("beat", "phoneMixtape.paceBeat"),
+    ("two_beats", "phoneMixtape.paceTwo"),
+];
 /// Lengths of a mixtape one click away; nought is the engine's own.
 const LENGTHS: [u32; 5] = [0, 10, 15, 20, 30];
 /// How many beats from one white cut to the next.
@@ -106,6 +112,7 @@ pub struct BridgeModels {
     songs: Rc<VecModel<FlowChip>>,
     lengths: Rc<VecModel<FlowChip>>,
     flashes: Rc<VecModel<FlowChip>>,
+    paces: Rc<VecModel<FlowChip>>,
     mix_bumps: Rc<VecModel<FlowChip>>,
     foot_zooms: Rc<VecModel<FlowChip>>,
     foot_lengths: Rc<VecModel<FlowChip>>,
@@ -231,6 +238,8 @@ pub struct BridgePane {
     power: f64,
     length: u32,
     flash: u32,
+    /// How often the picture changes after the drop.
+    pace: &'static str,
     cutouts: bool,
     dark: bool,
     smear: bool,
@@ -280,6 +289,7 @@ impl Default for BridgePane {
             power: 60.0,
             length: 0,
             flash: 4,
+            pace: PACES[0].0,
             cutouts: true,
             dark: false,
             smear: true,
@@ -413,6 +423,11 @@ impl BridgePane {
             "mix-cutouts" => self.cutouts = !self.cutouts,
             "mix-dark" => self.dark = !self.dark,
             "mix-smear" => self.smear = !self.smear,
+            "mix-pace" => {
+                if let Some((id, _)) = PACES.iter().find(|(id, _)| *id == on) {
+                    self.pace = id;
+                }
+            }
             "mix-wave" => self.wave = !self.wave,
             "mix-mirror" => self.mirror = !self.mirror,
             "mix-bump" => self.bump = on.to_owned(),
@@ -689,7 +704,7 @@ impl BridgePane {
     fn asked(&self, song: &str) -> Value {
         let mut ask = json!({
             "do": "mixtape", "song": song, "intensity": self.power, "flash_every": self.flash,
-            "shuffle": self.seed, "cutouts": self.cutouts, "dark_look": self.dark,
+            "shuffle": self.seed, "cutouts": self.cutouts, "pace": self.pace, "dark_look": self.dark,
             "second_wave": self.wave, "mirror": self.mirror,
             "motion_blur": if self.smear { 55 } else { 0 },
         });
@@ -1040,6 +1055,13 @@ impl BridgePane {
                 })
                 .collect(),
         );
+        sync(
+            &models.paces,
+            PACES
+                .iter()
+                .map(|(id, key)| chip(id, &t(key), self.pace == *id))
+                .collect(),
+        );
         let mut bumps = vec![chip("", &t("phoneMixtape.without"), self.bump.is_empty())];
         bumps.extend(
             PRESETS
@@ -1108,6 +1130,7 @@ impl BridgeModels {
         page.set_mix_songs(of(&self.songs));
         page.set_mix_lengths(of(&self.lengths));
         page.set_mix_flashes(of(&self.flashes));
+        page.set_mix_paces(of(&self.paces));
         page.set_mix_bumps(of(&self.mix_bumps));
         page.set_foot_zooms(of(&self.foot_zooms));
         page.set_foot_lengths(of(&self.foot_lengths));

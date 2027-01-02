@@ -23,6 +23,9 @@ description: OverFlow's AI bridge (bridge.run), the head bump and the Mixtape an
 
 - `mixtape.rs`. Its numbers are measured from thirteen reference edits: candidates 2 beats each, the answer 4, one shot a beat after the drop, white every 4 beats, the lead-in cuts landing at 80% of their length (`landing()`), white half gone in about 0.13 s.
 - One transition at a time, never the same twice running. A new transition that shows the next shot before its cut needs its share in `landing()`.
+- `pace` (default `song`): a shot a beat, two beats in a bar under 0.7 of the usual force, one beat a bar cut in two where a kick or snare hits in its middle (`beats.find` with `watch` hears the drums). `cuts()` lays the places; flashes are counted in beats from the drop, not in shots.
+- The cuts come from a `Deck`: all are seen before one comes again. `face-zoom` only where both faces are known; with `cutouts` on, `dark-rise` is always the exact cutout (`cutout_in`) and never its soft oval, and every other white cut has one before it.
+- `fill()` puts known heads in the frame instead of the middle of a wide picture; only a picture nobody has placed is moved.
 - `second_wave` is measured from two of them: a black screen with the words for 2 beats, the silhouette for 2, whose it is for 8 (4 when there is no room), the second drop on a bar where the song grows. `second()` finds the place; no place is a note, not an error.
 - `mirror` cuts a picture before a drop into a piece a beat, every other one flipped. The pieces after the first are called `Mixtape mirror`, and `clear()` joins them up again, so a mixtape made over a mixtape starts from whole pictures. Anything new that is laid needs a name `clear()` knows.
 - The references themselves stay out of the repository.
