@@ -78,8 +78,11 @@ import kotlin.math.abs
 /** The pages of the sound screen. */
 enum class SoundTab(@StringRes val label: Int) {
     Shelf(R.string.sounds_sounds),
+    Styles(R.string.phoneSound_styles),
     Voice(R.string.voice_voiceLevel),
     Volume(R.string.phoneCommon_volume),
+    Equalizer(R.string.phoneSound_equalizer),
+    Process(R.string.phoneSound_process),
     Duck(R.string.phoneSound_duck),
 }
 
@@ -90,15 +93,20 @@ fun SoundPanel(sound: SoundViewModel, editor: EditorViewModel, tab: SoundTab, on
     val now by sound.ui.collectAsStateWithLifecycle()
     // Nothing plays on once the screen is away.
     DisposableEffect(tab) { onDispose { sound.hush() } }
-    LaunchedEffect(tab, ui.view != null) { if (tab == SoundTab.Voice || tab == SoundTab.Volume) editor.chooseSound() }
+    LaunchedEffect(tab, ui.view != null) { if (tab != SoundTab.Shelf && tab != SoundTab.Duck) editor.chooseSound() }
 
     ToolPanel(stringResource(R.string.common_audio), onClose = onClose, scroll = tab != SoundTab.Shelf) {
         GlassTabs(SoundTab.entries.map { stringResource(it.label) }, tab.ordinal, { onTab(SoundTab.entries[it]) }, Modifier.fillMaxWidth())
         val clip = ui.view?.clip(ui.selected)?.takeIf { it.hasSound }
+        if (clip == null && tab != SoundTab.Shelf && tab != SoundTab.Duck) return@ToolPanel PanelLabel(stringResource(R.string.phoneSound_choose))
+        if (tab != SoundTab.Shelf && tab != SoundTab.Duck && tab != SoundTab.Voice) LevelMeter(editor, ui.playing)
         when (tab) {
             SoundTab.Shelf -> ShelfPage(sound, now, editor, onImport)
-            SoundTab.Voice -> if (clip == null) PanelLabel(stringResource(R.string.phoneSound_choose)) else VoicePage(sound, now, editor, ui, clip)
-            SoundTab.Volume -> if (clip == null) PanelLabel(stringResource(R.string.phoneSound_choose)) else VolumePage(editor, ui, clip)
+            SoundTab.Voice -> clip?.let { VoicePage(sound, now, editor, ui, it) }
+            SoundTab.Volume -> clip?.let { VolumePage(editor, ui, it) }
+            SoundTab.Styles -> clip?.let { StylesPage(editor, ui, it) }
+            SoundTab.Equalizer -> clip?.let { EqualizerPage(editor, ui, it) }
+            SoundTab.Process -> clip?.let { ProcessPage(editor, ui, it) }
             SoundTab.Duck -> DuckPage(sound, now, editor, ui)
         }
     }
@@ -278,6 +286,7 @@ private fun VolumePage(editor: EditorViewModel, ui: EditorUi, clip: Clip) {
     Chips {
         for (preset in listOf(0f, 0.5f, 1f, 1.5f, 2f)) ChoiceChip(percent(preset), selected = abs(heard - preset) < 1e-3, onClick = { editor.setVolume(preset.toDouble()) })
     }
+    LoudnessRow(editor, ui, clip)
     VolumeLine(clip, at) { share -> editor.scrubTo((clip.start + share * clip.duration).coerceAtMost(clip.end - 1e-3)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconAction(ConcatIcons.StepBack, stringResource(R.string.phoneSound_keyBefore), { editor.seekVolumeKey(false) }, enabled = keys.isNotEmpty(), size = 20.dp)

@@ -19,9 +19,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_doc::commands::{self, Command as Doc, ItemPatch};
 use concat_doc::model::{self as dm, ItemId, Model};
-use concat_doc::{Document, Origin, Tick};
+use concat_doc::{Document, Origin, Tick, TickDur};
 use concat_effects::Catalogue;
 use concat_effects::manifest::Kind;
+use concat_footage::action::Action as Moves;
 use concat_footage::people::People;
 use concat_footage::reframe;
 use concat_footage::shots::Shots;
@@ -64,7 +65,7 @@ pub enum Curve {
 }
 
 impl Curve {
-    fn wire(self) -> KeyEase {
+    pub(crate) fn wire(self) -> KeyEase {
         match self {
             Curve::Linear => [0.0, 0.0, 1.0, 1.0],
             Curve::Smooth => [0.42, 0.0, 0.58, 1.0],
@@ -692,6 +693,20 @@ pub enum Action {
     /// then from the drop a shot a beat that zooms and plays there and back.
     /// `bridge.prepare` first writes the videos' ways back.
     Football(Football),
+    /// An edit of the person's clips cut as another one is: a new shot
+    /// wherever the video `pattern` has one, over its sound. It has to have
+    /// been looked through with `clips.scenes` first, and goes.
+    RepeatEdit(crate::twin::Repeat),
+    /// Photos move as if the camera did, the character nearer than what is
+    /// behind them. Their masks are found as it is shown.
+    LivePhoto(crate::lively::LivePhoto),
+    /// Copies of a clip's character that do what they do a moment later,
+    /// beside them or as a trail.
+    Clones(crate::lively::Clones),
+    /// 2 to 9 clips at once, each in a cell of its own.
+    Collage(crate::lively::Collage),
+    /// Lines drawn by hand over the picture, which draw themselves.
+    Doodle(crate::doodle::Doodle),
 }
 
 /// Where a character comes in from.
@@ -812,6 +827,8 @@ pub(crate) struct Run<'a> {
     commands: Vec<Doc>,
     /// The ways back that would be shown if they were written.
     pub(crate) wants: Vec<Back>,
+    /// Only tried: nothing is written to the disk.
+    pub(crate) dry: bool,
 }
 
 /// What one command came to.
@@ -830,6 +847,7 @@ impl<'a> Run<'a> {
             document,
             commands: Vec::new(),
             wants: Vec::new(),
+            dry: false,
         }
     }
 
@@ -923,7 +941,7 @@ impl<'a> Run<'a> {
                 let (before, _) = crate::insight::spare(&self.document, item);
                 let whole = span(item).1 - span(item).0;
                 let film = crate::beats::is_video(&self.document, item);
-                if film && before >= lead {
+                if film && before >= lead && !self.cut_before(item, lead) {
                     // What was filmed up to the cut.
                     let command = over(from, self);
                     self.wire(&command)?;
@@ -966,6 +984,24 @@ impl<'a> Run<'a> {
             })?;
         }
         Ok(copy)
+    }
+
+    /// Whether another shot of the footage ends within `lead` seconds
+    /// before a clip begins: what was filmed up to it is somebody else.
+    fn cut_before(&self, item: &dm::Item, lead: f64) -> bool {
+        let known = crate::beats::file_of(&self.document, item)
+            .and_then(|file| Moves::known(self.dirs, Path::new(file)));
+        let (Some(action), Some((a, b))) = (
+            known,
+            crate::beats::source_of(item, TickDur::ZERO, item.len),
+        ) else {
+            return false;
+        };
+        let pace = (b - a).abs() / (span(item).1 - span(item).0).max(1e-6);
+        action
+            .cuts
+            .iter()
+            .any(|cut| *cut > a - lead * pace + 0.02 && *cut <= a + 0.02)
     }
 
     pub(crate) fn trim(
@@ -1024,6 +1060,9 @@ impl<'a> Run<'a> {
         // Their own hits belong to the cut, not to the way in.
         self.chain(copy, |effects| {
             effects.retain(|effect| !crate::insight::LOUD.contains(&effect.package.as_str()));
+            // Over black, the rim of the background they were cut out of
+            // would be a halo.
+            effects.insert(0, effect_of("overflow.clean-edge", &BTreeMap::new()));
             if outline {
                 effects.push(effect_of(
                     "overflow.outline",
@@ -1082,17 +1121,25 @@ impl<'a> Run<'a> {
                         effects.push(effect_of("concat.adjust", &BTreeMap::new()));
                         effects.len() - 1
                     });
-                let held = effects[at]
-                    .params
-                    .get("exposure")
-                    .and_then(|param| param.value)
-                    .unwrap_or(0.0);
-                let mut exposure = dm::Param::fixed(Some(held));
-                exposure.keys = vec![
-                    dm::Key::linear(begin, held),
-                    dm::Key::linear(middle, (held - 3.0 * dark / 100.0).max(-3.0)),
-                ];
-                effects[at].params.insert("exposure".to_owned(), exposure);
+                // The light goes first, and what is white by nature, as a sky,
+                // is taken down to black with it.
+                let share = dark / 100.0;
+                for (name, down, least) in [
+                    ("exposure", 3.0 * share, -3.0),
+                    ("brightness", 100.0 * share * share, -100.0),
+                ] {
+                    let held = effects[at]
+                        .params
+                        .get(name)
+                        .and_then(|param| param.value)
+                        .unwrap_or(0.0);
+                    let mut param = dm::Param::fixed(Some(held));
+                    param.keys = vec![
+                        dm::Key::linear(begin, held),
+                        dm::Key::linear(middle, (held - down).max(least)),
+                    ];
+                    effects[at].params.insert(name.to_owned(), param);
+                }
                 Ok(())
             })?;
         }
@@ -1967,6 +2014,14 @@ impl<'a> Run<'a> {
                 let note = crate::football::make(self, ask)?;
                 Ok((Vec::new(), Some(note)))
             }
+            Action::RepeatEdit(ask) => {
+                let note = crate::twin::make(self, ask)?;
+                Ok((Vec::new(), Some(note)))
+            }
+            Action::LivePhoto(ask) => Ok((crate::lively::live_photo(self, ask)?, None)),
+            Action::Clones(ask) => Ok((crate::lively::clones(self, ask)?, None)),
+            Action::Collage(ask) => Ok((crate::lively::collage(self, ask)?, None)),
+            Action::Doodle(ask) => crate::doodle::make(self, ask),
         }
     }
 }
@@ -1974,6 +2029,31 @@ impl<'a> Run<'a> {
 /// Where a way back is written, whether it is yet or not.
 fn target_of(project: &Path, way: &Back) -> Option<PathBuf> {
     concat_host::reverse::target_for(project, &way.media, way.start, way.covered, false)
+}
+
+/// Takes back what [`Run::cutout_in`] did to the light of the clip before.
+pub(crate) fn lit_again(effects: &mut Vec<dm::Effect>) {
+    effects.retain_mut(|effect| {
+        if effect.package != "concat.adjust" {
+            return true;
+        }
+        let mut dimmed = false;
+        for name in ["exposure", "brightness"] {
+            if let Some(param) = effect.params.get_mut(name)
+                && let [from, to] = &param.keys[..]
+                && to.value < from.value
+            {
+                *param = dm::Param::fixed(Some(from.value));
+                dimmed = true;
+            }
+        }
+        // One that was put there for it goes altogether.
+        !dimmed
+            || effect
+                .params
+                .values()
+                .any(|param| !param.keys.is_empty() || param.value.is_none_or(|value| value != 0.0))
+    });
 }
 
 /// The motion blur, which goes after whatever moves the picture.
@@ -2133,8 +2213,9 @@ pub(crate) fn ran(
     project: PathBuf,
     document: &Document<Model>,
     actions: &[Value],
+    dry: bool,
 ) -> Result<(Option<Doc>, Vec<BridgeResult>), ApiError> {
-    let (run, out) = tried(dirs, project, document, actions)?;
+    let (run, out) = tried(dirs, project, document, actions, dry)?;
     Ok((run.whole(), out))
 }
 
@@ -2144,6 +2225,7 @@ fn tried<'a>(
     project: PathBuf,
     document: &Document<Model>,
     actions: &[Value],
+    dry: bool,
 ) -> Result<(Run<'a>, Vec<BridgeResult>), ApiError> {
     if actions.is_empty() || actions.len() > MOST {
         return Err(ApiError::invalid(format!(
@@ -2151,6 +2233,7 @@ fn tried<'a>(
         )));
     }
     let mut run = Run::new(dirs, project, document.clone());
+    run.dry = dry;
     let mut out = Vec::new();
     for given in actions {
         let name = given["do"].as_str().unwrap_or_default().to_owned();
@@ -2188,7 +2271,7 @@ pub(crate) fn ways_back(
     document: &Document<Model>,
     actions: &[Value],
 ) -> Result<Vec<concat_host::ReverseRequest>, ApiError> {
-    let (run, _) = tried(dirs, project.clone(), document, actions)?;
+    let (run, _) = tried(dirs, project.clone(), document, actions, true)?;
     let mut wanted: Vec<concat_host::ReverseRequest> = Vec::new();
     for way in run.wants {
         let target = target_of(&project, &way)
@@ -2218,7 +2301,7 @@ impl Api {
         let session = self.session(path)?;
         let project = PathBuf::from(session.path());
         let document = Document::clone(&session.document());
-        let (command, out) = ran(&dirs, project, &document, actions)?;
+        let (command, out) = ran(&dirs, project, &document, actions, dry_run)?;
         let mut changed = false;
         if !dry_run && let Some(command) = command {
             self.apply_doc(path, command)?;

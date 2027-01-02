@@ -132,9 +132,15 @@ impl Schemas {
 /// every field: the Rust width of a number (`"format": "uint32"`, its range
 /// stands beside it) and `"default": null`, which being left out of
 /// `required` says already. A twentieth of the whole tool list was these.
+/// Nor does the type of a constant, which the constant has.
 fn plain(schema: Value) -> Value {
     match schema {
-        Value::Object(object) => Value::Object(
+        Value::Object(mut object) => Value::Object({
+            if object.get("const").is_some_and(Value::is_string)
+                && object.get("type").is_some_and(Value::is_string)
+            {
+                object.remove("type");
+            }
             object
                 .into_iter()
                 // A field may be called either name; its schema is an object.
@@ -144,8 +150,8 @@ fn plain(schema: Value) -> Value {
                     _ => true,
                 })
                 .map(|(key, value)| (key, plain(value)))
-                .collect(),
-        ),
+                .collect()
+        }),
         Value::Array(items) => Value::Array(items.into_iter().map(plain).collect()),
         other => other,
     }

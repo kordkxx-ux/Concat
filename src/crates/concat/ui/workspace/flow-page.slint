@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Zakk Media
 
-// OverFlow's page: presets, an edit to the beat, Mixtape, Football, Head
-// Bump, tracking, Smart Reframe, the cutout, Time Remap, the check, and asking for an
-// edit in words. It is a page of the library and, with room for the whole of
+// OverFlow's page: presets, hits, an edit to the beat, effects tied to the
+// drums, Mixtape, Football, Head Bump, tracking, layers, Smart Reframe, the
+// cutout, Time Remap, music under speech, the check, and asking for an edit
+// in words. It is a page of the library and, with room for the whole of
 // a style at once, a pane of its own (flow-pane.slint).
 // One global holds what it shows and the four things it can say; see
 // `panes::flow` and `panes::flow::bridge` for what each name does.
@@ -70,14 +71,18 @@ export global Flow {
     in-out property <string> page: "presets";
     out property <[FlowTab]> tabs: [
         { id: "presets", label: I18n.t("phoneLibrary.presets"), glyph: Glyph.wand },
+        { id: "hits", label: I18n.t("phoneHits.title"), glyph: Glyph.bolt },
         { id: "beat", label: I18n.t("phoneFlow.beat"), glyph: Glyph.waveform },
+        { id: "react", label: I18n.t("phoneReact.title"), glyph: Glyph.drum },
         { id: "mixtape", label: I18n.t("phoneMixtape.title"), glyph: Glyph.film },
         { id: "football", label: I18n.t("phoneFootball.title"), glyph: Glyph.ball },
         { id: "head", label: I18n.t("phoneHead.title"), glyph: Glyph.user },
         { id: "track", label: I18n.t("phoneTrack.title"), glyph: Glyph.target },
+        { id: "layers", label: I18n.t("common.layer"), glyph: Glyph.layers },
         { id: "reframe", label: I18n.t("phoneReframe.title"), glyph: Glyph.crop },
         { id: "cutout", label: I18n.t("phoneCutout.title"), glyph: Glyph.sticker },
         { id: "remap", label: "Remap", glyph: Glyph.speed-curve },
+        { id: "duck", label: I18n.t("phoneSound.duck"), glyph: Glyph.meter },
         { id: "check", label: I18n.t("phoneCheck.title"), glyph: Glyph.check },
         { id: "words", label: I18n.t("phoneAi.title"), glyph: Glyph.sparkle },
     ];
@@ -169,6 +174,7 @@ export global Flow {
     in property <float> mix-power: 60;
     in property <[FlowChip]> mix-lengths;
     in property <[FlowChip]> mix-flashes;
+    in property <[FlowChip]> mix-paces;
     in property <[FlowChip]> mix-bumps;
     in property <bool> mix-cutouts;
     in property <bool> mix-dark;
@@ -217,6 +223,61 @@ export global Flow {
     in property <bool> track-square;
     in property <bool> track-outside;
     in property <[FlowDial]> track-dials;
+
+    // one-click hits
+    in property <bool> hit-clip;
+    in property <int> hit-level: 1;
+    in property <bool> hit-everywhere;
+    in property <[FlowCard]> hit-cards;
+    in property <[FlowChip]> hit-blurs;
+
+    // tied to the drums
+    in property <bool> react-clip;
+    in property <bool> react-song;
+    in property <bool> react-heard;
+    in property <bool> react-everywhere;
+    in property <bool> react-marks: true;
+    in property <bool> react-working;
+    in property <float> react-done;
+    in property <string> react-error;
+    in property <[FlowChip]> react-songs;
+    in property <[FlowCard]> react-tricks;
+    in property <[FlowChip]> react-targets;
+    in property <[FlowChip]> react-knobs;
+    in property <[FlowChip]> react-parts;
+    in property <[FlowDial]> react-dials;
+    in property <[FlowDial]> react-ends;
+    /// Something is picked to follow the sound, and it follows it already.
+    in property <bool> react-tied;
+    in property <bool> react-rides;
+    /// What it follows over the clip, 1000 by 100, where the playhead is
+    /// along it, and how far down the threshold is, both 0 to 1.
+    in property <string> react-graph;
+    in property <float> react-now: -1;
+    in property <float> react-low;
+
+    // layers: links, groups and the camera
+    in property <bool> rig-chosen;
+    in property <bool> rig-others;
+    in property <[FlowChip]> rig-parents;
+    in property <[FlowDial]> rig-dials;
+    in property <bool> rig-can-group;
+    in property <bool> rig-is-group;
+    in property <bool> rig-can-open;
+    in property <bool> rig-inside;
+    in property <bool> rig-filming;
+    in property <[FlowChip]> rig-moves;
+
+    // music under speech
+    in property <bool> duck-ready;
+    in property <bool> duck-keyed;
+    in property <[FlowChip]> duck-songs;
+    in property <[FlowDial]> duck-dials;
+    in property <bool> duck-working;
+    in property <float> duck-done;
+    in property <string> duck-note;
+    in property <string> duck-said;
+    in property <string> duck-error;
 
     // smart reframe
     in property <[FlowChip]> shapes;
@@ -769,6 +830,11 @@ component MixRhythm inherits Group {
         picked(id) => { Flow.act("mix-length", id); }
     }
     Chips {
+        items: Flow.mix-paces;
+        least: 130px;
+        picked(id) => { Flow.act("mix-pace", id); }
+    }
+    Chips {
         items: Flow.mix-flashes;
         least: 130px;
         picked(id) => { Flow.act("mix-flash", id); }
@@ -1197,6 +1263,349 @@ component TrackPage inherits Page {
     }
     if !(root.two && Flow.track-mode == "found"): TrackThing { }
     if !root.two && Flow.track-mode == "found": TrackUse { }
+}
+
+// Strong effects, one click each.
+component HitsSet inherits Group {
+    title: I18n.t("phoneHits.strength");
+    if !Flow.hit-clip: Note { text: I18n.t("phoneCatalogue.selectToApply"); }
+    Row {
+        SegmentedControl {
+            options: [I18n.t("phoneHits.light"), I18n.t("phoneHits.medium"), I18n.t("phoneHits.hard")];
+            current: Flow.hit-level;
+            changed(at) => { Flow.act("hit-level", at); }
+        }
+    }
+    SwitchRow {
+        label: I18n.t("phoneHits.allClips");
+        checked: Flow.hit-everywhere;
+        toggled => { Flow.act("hit-everywhere", ""); }
+    }
+}
+
+component HitsBlur inherits Group {
+    title: I18n.t("phoneBlur.title");
+    Chips {
+        items: Flow.hit-blurs;
+        least: 68px;
+        picked(id) => { Flow.act("hit-blur", id); }
+    }
+    Note { text: I18n.t("phoneBlur.note"); }
+}
+
+component HitsPage inherits Page {
+    if root.two: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            HitsSet { }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            HitsBlur { }
+        }
+    }
+    if !root.two: HitsSet { }
+    Group {
+        title: I18n.t("phoneHits.title");
+        Cards {
+            items: Flow.hit-cards;
+            picked(id) => { Flow.act("hit", id); }
+        }
+        Note { text: I18n.t("phoneHits.note"); }
+    }
+    if !root.two: HitsBlur { }
+}
+
+// The sound something follows over the clip, with the threshold across it.
+component Heard inherits Rectangle {
+    height: 64px;
+
+    Rectangle {
+        x: Theme.pad;
+        width: parent.width - 2 * Theme.pad;
+        height: parent.height;
+        border-radius: Theme.r;
+        background: Theme.well;
+        clip: true;
+
+        Path {
+            x: 0;
+            y: 4px;
+            width: parent.width;
+            height: parent.height - 8px;
+            fit: fill;
+            viewbox-width: 1000;
+            viewbox-height: 100;
+            commands: Flow.react-graph;
+            stroke: Theme.accent;
+            stroke-width: 2px;
+        }
+        Rectangle {
+            x: 0;
+            y: 4px + (parent.height - 8px) * Flow.react-low;
+            width: parent.width;
+            height: 1px;
+            background: Theme.fg-muted;
+        }
+        if Flow.react-now >= 0 && Flow.react-now <= 1: Rectangle {
+            x: (parent.width - 1px) * Flow.react-now;
+            y: 0;
+            width: 1px;
+            height: parent.height;
+            background: Theme.fg;
+        }
+    }
+}
+
+component ReactReady inherits Group {
+    title: I18n.t("phoneReact.title");
+    if !Flow.react-clip: Note { text: I18n.t("phoneCatalogue.selectToApply"); }
+    if Flow.react-clip && !Flow.react-song: Note { text: I18n.t("phoneReact.noSong"); }
+    if Flow.react-songs.length > 0: Chips {
+        items: Flow.react-songs;
+        least: 150px;
+        picked(id) => { Flow.act("react-song", id); }
+    }
+    Cards {
+        items: Flow.react-tricks;
+        least: 76px;
+        picked(id) => { Flow.act("react-trick", id); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneHits.allClips");
+        checked: Flow.react-everywhere;
+        toggled => { Flow.act("react-everywhere", ""); }
+    }
+    SwitchRow {
+        label: I18n.t("phoneReact.drums");
+        checked: Flow.react-marks;
+        toggled => { Flow.act("react-marks", ""); }
+    }
+}
+
+component ReactHand inherits Group {
+    title: I18n.t("phoneReact.what");
+    Chips {
+        items: Flow.react-targets;
+        least: 78px;
+        picked(id) => { Flow.act("react-target", id); }
+    }
+    if Flow.react-knobs.length > 0: Chips {
+        items: Flow.react-knobs;
+        least: 84px;
+        picked(id) => { Flow.act("react-knob", id); }
+    }
+    if !Flow.react-tied: Note { text: I18n.t("phoneReact.hint"); }
+    Chips {
+        items: Flow.react-parts;
+        least: 92px;
+        picked(id) => { Flow.act("react-part", id); }
+    }
+    if Flow.react-heard: Heard { }
+    if Flow.react-tied: Dials { items: Flow.react-ends; }
+    Dials { items: Flow.react-dials; }
+    Note { text: I18n.t("phoneReact.note"); }
+}
+
+component ReactPage inherits Page {
+    if root.two && Flow.react-song: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            ReactReady { }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            ReactHand { }
+        }
+    }
+    if !(root.two && Flow.react-song): ReactReady { }
+    if !root.two && Flow.react-song: ReactHand { }
+}
+
+component ReactFoot inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 8px;
+
+    if Flow.react-working: Job {
+        note: I18n.t("phoneReact.listening");
+        done: Flow.react-done;
+        stop => { Flow.act("react-stop", ""); }
+    }
+    if !Flow.react-working && Flow.react-error != "": Wrong { text: Flow.react-error; }
+    if !Flow.react-working: Row {
+        if !Flow.react-heard: Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.drum;
+            label: I18n.t("phoneReact.listen");
+            enabled: Flow.react-song;
+            clicked => { Flow.act("react-listen", ""); }
+        }
+        if Flow.react-heard: Button {
+            horizontal-stretch: 2;
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.drum;
+            label: I18n.t("phoneReact.tie");
+            enabled: Flow.react-tied;
+            clicked => { Flow.act("react-tie", ""); }
+        }
+        if Flow.react-rides: Button {
+            horizontal-stretch: 1;
+            block: true;
+            large: true;
+            label: I18n.t("phoneReact.untie");
+            clicked => { Flow.act("react-untie", ""); }
+        }
+    }
+}
+
+// What moves the chosen clip along with it.
+component RigLink inherits Group {
+    title: I18n.t("phoneRig.link");
+    Note {
+        text: !Flow.rig-chosen ? I18n.t("phoneCatalogue.selectToApply")
+            : Flow.rig-others ? I18n.t("phoneRig.note") : I18n.t("phoneRig.nobody");
+    }
+    if Flow.rig-parents.length > 0: Chips {
+        items: Flow.rig-parents;
+        least: 118px;
+        picked(id) => { Flow.act("rig-tie", id); }
+    }
+}
+
+component RigGroup inherits Group {
+    title: I18n.t("phoneRig.group");
+    Row {
+        Button {
+            block: true;
+            glyph: Glyph.layers;
+            label: I18n.t("phoneRig.makeGroup");
+            enabled: Flow.rig-can-group;
+            clicked => { Flow.act("rig-group", ""); }
+        }
+        if Flow.rig-is-group: Button {
+            block: true;
+            label: I18n.t("phoneRig.ungroup");
+            clicked => { Flow.act("rig-ungroup", ""); }
+        }
+    }
+    if Flow.rig-can-open || Flow.rig-inside: Row {
+        if Flow.rig-can-open: Button {
+            block: true;
+            label: I18n.t("phoneRig.open");
+            clicked => { Flow.act("rig-open", ""); }
+        }
+        if Flow.rig-inside: Button {
+            block: true;
+            label: I18n.t("phoneRig.leave");
+            clicked => { Flow.act("rig-leave", ""); }
+        }
+    }
+}
+
+component RigCamera inherits Group {
+    title: I18n.t("phoneRig.camera");
+    Note { text: I18n.t("phoneRig.cameraNote"); }
+    if !Flow.rig-filming: Row {
+        Button {
+            block: true;
+            glyph: Glyph.camera;
+            label: I18n.t("phoneRig.camera");
+            clicked => { Flow.act("rig-camera", ""); }
+        }
+    }
+    if Flow.rig-filming: Chips {
+        items: Flow.rig-moves;
+        picked(id) => { Flow.act("rig-move", id); }
+    }
+    if Flow.rig-dials.length > 0: Dials { items: Flow.rig-dials; }
+    if Flow.rig-dials.length > 0: Note { text: I18n.t("phoneRig.depthNote"); }
+}
+
+component LayersPage inherits Page {
+    if root.two: HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            spacing: 10px;
+            RigLink { }
+            RigGroup { }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            alignment: start;
+            RigCamera { }
+        }
+    }
+    if !root.two: RigLink { }
+    if !root.two: RigGroup { }
+    if !root.two: RigCamera { }
+}
+
+// The music turned down where somebody speaks.
+component DuckPage inherits Page {
+    Group {
+        title: I18n.t("phoneSound.duck");
+        Note {
+            text: Flow.duck-ready ? I18n.t("phoneSound.duckNote") : I18n.t("phoneSound.noMusic");
+        }
+        if Flow.duck-songs.length > 0: Chips {
+            items: Flow.duck-songs;
+            least: 150px;
+            picked(id) => { Flow.act("duck-song", id); }
+        }
+        Dials { items: Flow.duck-dials; }
+        if Flow.duck-keyed: Row {
+            Button {
+                block: true;
+                label: I18n.t("phoneSound.clearKeys");
+                clicked => { Flow.act("duck-clear", ""); }
+            }
+        }
+    }
+}
+
+component DuckFoot inherits VerticalLayout {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    spacing: 8px;
+
+    if Flow.duck-working: Job {
+        note: Flow.duck-note;
+        done: Flow.duck-done;
+        stop => { Flow.act("duck-stop", ""); }
+    }
+    if !Flow.duck-working && Flow.duck-error != "": Wrong { text: Flow.duck-error; }
+    if !Flow.duck-working && Flow.duck-said != "": Note { text: Flow.duck-said; }
+    if !Flow.duck-working: Row {
+        Button {
+            block: true;
+            large: true;
+            primary: true;
+            glyph: Glyph.meter;
+            label: I18n.t("phoneSound.duckGo");
+            enabled: Flow.duck-ready;
+            clicked => { Flow.act("duck", ""); }
+        }
+    }
 }
 
 component ReframePage inherits Page {
@@ -1797,6 +2206,8 @@ export component FlowPage inherits Rectangle {
 
     property <bool> railed: root.width >= 470px;
     property <length> rail: root.railed ? 148px : 0px;
+    /// The rows draw together where the rail is too short for all of them.
+    property <length> pitch: Math.clamp((root.height - 14px) / Flow.tabs.length, 26px, 38px);
     property <length> strip-w: (root.width - 16px) / 4;
     property <length> top: root.railed ? 0px
         : 12px + Math.ceil(Flow.tabs.length / 4) * 44px;
@@ -1825,9 +2236,9 @@ export component FlowPage inherits Rectangle {
 
         for tab[i] in Flow.tabs: TabButton {
             x: 8px;
-            y: 10px + i * 38px;
+            y: 10px + i * root.pitch;
             width: root.rail - 12px;
-            height: 34px;
+            height: root.pitch - 4px;
             tab: tab;
             clicked => { root.turn(tab.id); }
         }
@@ -1856,6 +2267,10 @@ export component FlowPage inherits Rectangle {
         height: Math.max(0px, root.height - root.top - foot.height);
 
         if Flow.page == "presets": PresetsPage { }
+        if Flow.page == "hits": HitsPage { two: root.two; }
+        if Flow.page == "react": ReactPage { two: root.two; }
+        if Flow.page == "layers": LayersPage { two: root.two; }
+        if Flow.page == "duck": DuckPage { two: root.two; }
         if Flow.page == "beat": BeatPage { }
         if Flow.page == "mixtape": MixtapePage { two: root.two; }
         if Flow.page == "football": FootballPage { two: root.two; }
@@ -1882,6 +2297,8 @@ export component FlowPage inherits Rectangle {
             background: Theme.line;
         }
         feet := VerticalLayout {
+            if Flow.page == "react": ReactFoot { }
+            if Flow.page == "duck": DuckFoot { }
             if Flow.page == "beat": BeatFoot { }
             if Flow.page == "mixtape": MixtapeFoot { }
             if Flow.page == "football": FootballFoot { }

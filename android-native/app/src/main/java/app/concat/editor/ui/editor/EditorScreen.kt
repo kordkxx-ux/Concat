@@ -172,7 +172,7 @@ private enum class Group(val label: Int) {
 internal val QUALITIES = listOf(R.string.phonePreview_full, R.string.phonePreview_half, R.string.phonePreview_third, R.string.phonePreview_quarter)
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, React, Track, Script, CaptionList, Steady, Brush, Rig, Camera }
+private enum class Panel { Transform, Speed, Sound, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Colour, Cutout, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Beats, Hits, Remap, Ai, Critic, HeadBump, Mixtape, Football, MotionBlur, Reframe, BeatMarks, React, Track, Script, CaptionList, Steady, Brush, Rig, Camera, Repeat, LivePhoto, Clones, Collage, Doodle, Versions }
 
 /** Panels that set something as it is touched, so their cross puts it all back; the others start work of their own. */
 private val SETTINGS = setOf(
@@ -281,17 +281,22 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "speech" -> Panel.Speech
                 "ai", "ai.plan", "ai.done" -> Panel.Ai
                 "critic" -> Panel.Critic
-                "colour" -> Panel.Colour
+                "colour", "curves", "wheels", "mixer" -> Panel.Colour
                 "cutout" -> Panel.Cutout
                 "headbump" -> Panel.HeadBump
                 "mixtape" -> Panel.Mixtape
                 "football" -> Panel.Football
+                "repeat" -> Panel.Repeat
+                "livephoto" -> Panel.LivePhoto
+                "collage" -> Panel.Collage
+                "doodle" -> Panel.Doodle
+                "versions" -> Panel.Versions
                 "motionblur" -> Panel.MotionBlur
                 "reframe" -> Panel.Reframe
                 "script" -> Panel.Script
                 "captionlist" -> Panel.CaptionList
                 "track" -> Panel.Track
-                "sounds", "voice", "volume", "duck" -> Panel.Sound
+                "sounds", "voice", "volume", "duck", "soundstyles", "equalizer", "process" -> Panel.Sound
                 else -> null
             },
         )
@@ -302,6 +307,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 "voice" -> SoundTab.Voice
                 "volume" -> SoundTab.Volume
                 "duck" -> SoundTab.Duck
+                "soundstyles" -> SoundTab.Styles
+                "equalizer" -> SoundTab.Equalizer
+                "process" -> SoundTab.Process
                 else -> SoundTab.Shelf
             },
         )
@@ -413,6 +421,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     var ringing by remember { mutableStateOf(false) }
     val masking = remember { MaskDesk() }
     val brushing = remember { BrushDesk() }
+    val doodling = remember { DoodleDesk() }
     var headAsk by remember { mutableStateOf(org.json.JSONObject().put("preset", "side_to_side")) }
     val view = ui.view
     // Opened for captions on a project with nothing in it to caption (the
@@ -448,6 +457,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             "text" -> Panel.TextEdit
             "mask" -> Panel.Mask
             "brush" -> Panel.Brush
+            "clones" -> Panel.Clones
             else -> null
         }
         if (startTool == "before") model.show(Showing.NoEffects)
@@ -590,6 +600,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         }
                         if (panel == Panel.Mask && !fullscreen) selected?.let { clip -> AtPlayhead(model) { at -> MaskOverlay(view, clip, at, masking, model) } }
                         if (panel == Panel.Brush && !fullscreen) selected?.let { clip -> AtPlayhead(model) { at -> BrushOverlay(clip, at, brushing, model) } }
+                        if (panel == Panel.Doodle && !fullscreen) DoodleCanvas(doodling, model::pause)
                         if (panel == Panel.Track && inlineEdit == null && !fullscreen) AtPlayhead(model) { at -> TrackOverlay(track, model, at) }
                         inlineEdit?.let { id ->
                             view.clip(id)?.let { clip ->
@@ -734,6 +745,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                         library = LibraryTab.Filters
                                     },
                                     onClose = close,
+                                    start = when (startTool) {
+                                        "curves" -> ColourPage.Curves
+                                        "wheels" -> ColourPage.Wheels
+                                        "mixer" -> ColourPage.Mixer
+                                        else -> ColourPage.Ready
+                                    },
+                                    scopes = startTool == "wheels",
                                 )
                                 Panel.Cutout -> CutoutPanel(model, bridge, close, onBrush = { panel = Panel.Brush })
                                 Panel.Aspect -> view?.let { v -> AspectPanel(v, { model.setAspect(it.width, it.height) }, close) }
@@ -765,6 +783,12 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Track -> TrackPanel(track, model, model.position, close)
                                 Panel.Mixtape -> MixtapePanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
                                 Panel.Football -> FootballPanel(bridge, model, onAddSong = { pickAudio.launch(arrayOf("audio/*")) }, onClose = close)
+                                Panel.Repeat -> RepeatPanel(bridge, model, application.concat.media, onAddVideo = { pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) }, onClose = close)
+                                Panel.LivePhoto -> LivePhotoPanel(bridge, model, close)
+                                Panel.Clones -> ClonesPanel(bridge, model, close)
+                                Panel.Collage -> CollagePanel(bridge, model, application.concat.media, close)
+                                Panel.Doodle -> DoodlePanel(doodling, bridge, model, close)
+                                Panel.Versions -> VersionsPanel(model, close)
                                 Panel.Hits -> HitsPanel(model, close)
                                 Panel.Rig -> selected?.let { clip -> view?.let { v -> RigPanel(clip, v, { model.tie(clip, it) }, { model.setDepth(clip, it) }, close) } }
                                 Panel.Camera -> selected?.let { clip -> CameraPanel(clip, { model.moveCamera(clip, it) }, { panel = Panel.Transform }, close) }
@@ -1347,6 +1371,12 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
                 "colour" -> (panel == Panel.Colour) to onClip(open(Panel.Colour))
                 "mixtape" -> (panel == Panel.Mixtape) to open(Panel.Mixtape)
                 "football" -> (panel == Panel.Football) to open(Panel.Football)
+                "repeat" -> (panel == Panel.Repeat) to open(Panel.Repeat)
+                "livephoto" -> (panel == Panel.LivePhoto) to open(Panel.LivePhoto)
+                "clones" -> (panel == Panel.Clones) to onClip(open(Panel.Clones))
+                "collage" -> (panel == Panel.Collage) to open(Panel.Collage)
+                "doodle" -> (panel == Panel.Doodle) to open(Panel.Doodle)
+                "versions" -> (panel == Panel.Versions) to open(Panel.Versions)
                 "motionblur" -> (panel == Panel.MotionBlur) to open(Panel.MotionBlur)
                 "headbump" -> (panel == Panel.HeadBump) to onClip(open(Panel.HeadBump))
                 "cutout" -> (panel == Panel.Cutout) to onClip(open(Panel.Cutout))
@@ -1360,6 +1390,9 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
                 "fromphone" -> false to a.addAudio
                 "voice" -> (a.soundTab == SoundTab.Voice) to { a.openSound(SoundTab.Voice) }
                 "duck" -> (a.soundTab == SoundTab.Duck) to { a.openSound(SoundTab.Duck) }
+                "soundstyles" -> (a.soundTab == SoundTab.Styles) to { a.openSound(SoundTab.Styles) }
+                "equalizer" -> (a.soundTab == SoundTab.Equalizer) to { a.openSound(SoundTab.Equalizer) }
+                "process" -> (a.soundTab == SoundTab.Process) to { a.openSound(SoundTab.Process) }
                 "volume" -> (a.soundTab == SoundTab.Volume) to { a.openSound(SoundTab.Volume) }
                 "voiceover" -> (panel == Panel.Voiceover) to open(Panel.Voiceover)
                 "speech" -> (panel == Panel.Speech) to open(Panel.Speech)
@@ -1446,6 +1479,9 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
     val volume = sound(ConcatIcons.Volume, R.string.phoneCommon_volume, SoundTab.Volume)
     val voice = sound(ConcatIcons.Mic, R.string.voice_title, SoundTab.Voice)
     val duck = sound(ConcatIcons.Meter, R.string.phoneSound_duck, SoundTab.Duck)
+    val styles = sound(ConcatIcons.Sparkle, R.string.phoneSound_styles, SoundTab.Styles)
+    val equalizer = sound(ConcatIcons.Sliders, R.string.phoneSound_equalizer, SoundTab.Equalizer)
+    val process = sound(ConcatIcons.Waveform, R.string.phoneSound_process, SoundTab.Process)
     val apart = selected.soundOf != null || a.view?.clips.orEmpty().any { it.soundOf == selected.id }
     val detach = Tool(ConcatIcons.Link, stringResource(if (apart) R.string.studio_reattachAudio else R.string.studio_detachAudio), active = apart, onClick = m::toggleDetached)
     val shots = Tool(ConcatIcons.Film, stringResource(R.string.phoneScenes_title), onClick = m::splitScenes)
@@ -1479,7 +1515,7 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
             Group.Look -> listOfNotNull(effects, onLayer.takeIf { laid > 0 }, presets, hits, react, colour, filters, motionBlur, transition.takeIf { selected.trackId == mainTrackId }, opacity)
             Group.Move -> listOfNotNull(remap.takeIf { video }, speed, headBump, animation, follow, link)
             Group.Frame -> listOfNotNull(transform, crop, cutout, mask, brush, steady.takeIf { video }, reframe.takeIf { video }, flip, reset)
-            Group.Sound -> if (video) listOf(volume, mute, fade, voice, duck, detach, beatMarks, captions) else listOf(captions)
+            Group.Sound -> if (video) listOf(volume, mute, styles, equalizer, process, fade, voice, duck, detach, beatMarks, captions) else listOf(captions)
         }
     }
     return buildList {
@@ -1506,6 +1542,9 @@ private fun toolsFor(selected: Clip?, page: MenuPage?, mainTrackId: String?, pan
         if (audio || grouped) add(volume)
         if (grouped) add(colour)
         if (grouped) add(filters)
+        if (audio) add(styles)
+        if (audio) add(equalizer)
+        if (audio) add(process)
         if (audio) add(voice)
         if (audio) add(duck)
         if (audio && apart) add(detach)

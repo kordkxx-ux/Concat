@@ -110,6 +110,38 @@ pub enum Request {
         #[serde(default)]
         name: Option<String>,
     },
+    /// Keeps the edit as it stands as a version, to go back to later.
+    #[serde(rename = "versions.keep")]
+    VersionsKeep {
+        /// The project folder.
+        path: String,
+        /// What to call it.
+        #[serde(default)]
+        name: String,
+    },
+    /// The versions kept, newest first.
+    #[serde(rename = "versions.list")]
+    VersionsList {
+        /// The project folder.
+        path: String,
+    },
+    /// Goes back to a version, as one undoable step. The edit it replaces
+    /// is kept as a version by itself.
+    #[serde(rename = "versions.restore")]
+    VersionsRestore {
+        /// The project folder.
+        path: String,
+        /// The version.
+        id: String,
+    },
+    /// Removes a version for good and answers with those left.
+    #[serde(rename = "versions.remove")]
+    VersionsRemove {
+        /// The project folder.
+        path: String,
+        /// The version.
+        id: String,
+    },
     /// Sets the active timeline's frame and rate, as an undoable edit.
     #[serde(rename = "project.setVideo")]
     ProjectSetVideo {
@@ -963,6 +995,18 @@ pub enum Request {
         #[serde(default)]
         per_second: Option<f32>,
     },
+    /// How loud each of these clips is as it is heard in the edit, by the
+    /// measure platforms turn videos up and down by: its volume, fades and
+    /// sound effects count, whatever else plays does not. Nothing is
+    /// changed: a clip's volume times `10^((wanted - lufs) / 20)` brings it
+    /// to the loudness wanted.
+    #[serde(rename = "clips.loudness")]
+    ClipsLoudness {
+        /// The project folder.
+        path: String,
+        /// The clips, each one that has sound.
+        clip_ids: Vec<String>,
+    },
     /// The project's cover as a PNG: the picture `edit.apply` `setCover`
     /// chose, the frame it names, or with none a frame early in the edit.
     /// What a projects screen's card and a phone's cover square show.
@@ -1727,6 +1771,8 @@ pub enum Reply {
     View(Box<EditorView>),
     /// [`Request::ProjectList`].
     Projects(Vec<ProjectInfo>),
+    /// [`Request::VersionsList`], and what keeps or removes one.
+    Versions(Vec<concat_host::versions::Version>),
     /// [`Request::ProjectDocument`].
     Document(Value),
     /// [`Request::MediaProbe`].
@@ -1782,6 +1828,8 @@ pub enum Reply {
     Bridge(BridgeReport),
     /// [`Request::MediaPeaks`].
     Peaks(PeaksInfo),
+    /// [`Request::ClipsLoudness`].
+    Loudness(Vec<ClipLoudness>),
     /// [`Request::CaptionsList`].
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
@@ -1828,6 +1876,20 @@ pub struct SteadyClip {
     /// How shaky it is as shot, as a share of the frame's height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shake: Option<f64>,
+}
+
+/// How loud one clip is: [`Request::ClipsLoudness`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipLoudness {
+    /// The clip.
+    pub clip_id: String,
+    /// Integrated loudness in LUFS; absent for silence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lufs: Option<f64>,
+    /// The largest sample, 1 full scale: what there is left to turn up by.
+    pub peak: f64,
 }
 
 /// The sounds on offer: [`Request::SoundsList`]'s reply.

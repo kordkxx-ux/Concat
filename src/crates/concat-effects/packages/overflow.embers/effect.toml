@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.embers"
+name = "Embers"
+kind = "effect"
+category = "Particles"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Sparks rise through the frame and burn out, as over a fire."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 90
+
+[[param]]
+key = "count"
+label = "Count"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "size"
+label = "Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "wind"
+label = "Wind"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 20
+
+[[param]]
+key = "hue"
+label = "Colour"
+unit = "°"
+min = 0
+max = 360
+step = 1
+default = 18
+
+[[param]]
+key = "haze"
+label = "Warm Haze"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.4

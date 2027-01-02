@@ -9,13 +9,17 @@ use std::path::Path;
 
 use concat_doc::Document;
 use concat_doc::commands::Command;
-use concat_doc::model::{Frame, Model};
+use concat_doc::model::{Frame, Item, Model};
 use concat_host::AppDirs;
 use serde_json::Value;
 
 use crate::ApiError;
+pub use concat_footage::hits::{Band, Hit, Hits};
+
 pub use crate::beats::{HeardSong, Listening};
+pub use crate::duck::Hearkening;
 pub use crate::heads::Looking;
+pub use crate::insight::Shots;
 use crate::message::{
     BeatInfo, BeatPlan, BridgeResult, CurvePoint, ExportPlan, ExportSpec, PlanEffect, Suggestion,
 };
@@ -120,7 +124,7 @@ pub fn run(
     document: &Document<Model>,
     actions: &[Value],
 ) -> Result<(Option<Command>, Vec<BridgeResult>), ApiError> {
-    crate::bridge::ran(dirs, project.to_owned(), document, actions)
+    crate::bridge::ran(dirs, project.to_owned(), document, actions, false)
 }
 
 /// What [`crate::Request::BridgePrepare`] would write for the actions.
@@ -153,6 +157,12 @@ impl Drums {
         })
     }
 
+    /// What was heard there before, if anybody listened: read, never
+    /// worked out.
+    pub fn known(&self, dirs: &AppDirs) -> Option<Hits> {
+        Hits::known(dirs, &self.file, self.stream)
+    }
+
     /// Listens, unless somebody has: what is heard is kept with the file.
     pub fn run(
         &self,
@@ -160,8 +170,32 @@ impl Drums {
         cancel: &std::sync::atomic::AtomicBool,
         said: &mut dyn FnMut(f32),
     ) -> Result<(), concat_core::Halt> {
-        concat_footage::hits::Hits::of(dirs, &self.file, self.stream, cancel, said).map(|_| ())
+        Hits::of(dirs, &self.file, self.stream, cancel, said).map(|_| ())
     }
+}
+
+/// The moments of a clip's file it plays, on the timeline: each given in
+/// seconds of the file, in the order given, those it does not play left
+/// out. True through its trim, its speed and its speed graph.
+pub fn heard_at(clip: &Item, moments: &[f64]) -> Vec<Option<f64>> {
+    let start = clip.start.display_seconds();
+    let piece = crate::react::Piece::of(clip, clip);
+    moments
+        .iter()
+        .map(|moment| Some(start + piece.as_ref()?.heard(*moment)?))
+        .collect()
+}
+
+/// See [`crate::Request::DuckLay`]: the music `clip_ids` turned down to
+/// `level` of itself while anybody speaks over it, within `fade` seconds.
+pub fn duck(
+    dirs: &AppDirs,
+    document: &Document<Model>,
+    clip_ids: &[String],
+    level: f64,
+    fade: f64,
+) -> Result<Command, ApiError> {
+    crate::duck::lay(dirs, document, clip_ids, &[], Some(level), Some(fade))
 }
 
 /// See [`crate::Request::ProjectCheck`].

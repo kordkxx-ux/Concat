@@ -300,7 +300,11 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
                     when {
                         first.what in Plan.WHOLE -> {
                             val ask = EditTools.engine(first.action)
-                            if (first.what == "mixtape") desk.bridge.makeMixtape(editor, ask) else desk.bridge.makeFootball(editor, ask)
+                            when (first.what) {
+                                "mixtape" -> desk.bridge.makeMixtape(editor, ask)
+                                "football" -> desk.bridge.makeFootball(editor, ask)
+                                else -> desk.bridge.makeRepeat(editor, ask.optString("pattern"), !ask.optBoolean("no_sound"), ask.optInt("shuffle"))
+                            }
                             mark(chunk, StepState.Done)
                         }
                         first.engine -> {
@@ -414,8 +418,9 @@ class AiViewModel(application: Application, private val path: String) : AndroidV
             } else {
                 append("run_actions edits at once, as one step to undo. ")
             }
-            append("Mixtape, the team's first style, is one action: a question under pictures whose heads nod, the drop, then a new shot on every beat, each cut its own way, white every few beats; with second_wave a new foe appears after the drop and it drops again, with mirror the pictures turn round on every beat. Before it, or a head_bump, call listen_to_song; before a head_bump on a video, find_heads. ")
+            append("Mixtape, the team's first style, is one action: a question under pictures whose heads nod, the drop, then a new shot about every beat, each cut its own way, white every few beats; with cutouts the next character rises cut out before a white cut, with pace beat or two_beats the shots are even, with second_wave a new foe appears after the drop and it drops again, with mirror the pictures turn round on every beat. Before it, or a head_bump, call listen_to_song; before a head_bump on a video, find_heads. ")
             append("Football, the second style, is one action too: the goal, or a photo a beat, before the drop, then a shot on every beat that zooms and plays there and back, and a second of black with the tag. Asked for a football or bouncy zoom reverse edit, use it; call listen_to_song first. ")
+            append("repeat_edit cuts the person's clips as another edit on the timeline is cut, over that edit's sound: asked to make one like this video, call watch_video on it, then give it as pattern. live_photo brings photos to life with depth; clones puts copies of a character beside them or as a trail; collage shows several clips at once; doodle draws by hand over the picture, such as a circle round a face or an arrow, and the drawing draws itself. ")
             append("duplicate_over lays a copy of a clip on a layer over it, with cutout the character alone, so each can have effects of its own. cutout_in brings a clip's character in, cut out, over the clip before, and their background appears on the cut. face_zoom flies from one face into the next; call find_heads on both clips first. ")
             append("Characters come in without an outline: ask for one only when the person did. motion_blur is real motion blur, after the shakes, on every clip or some; asked for motion blur or RSMB, use it. ")
             append("reframe keeps the people of videos in the frame when the project is another shape than the footage, and can give the project that shape too; call find_heads on each video first. ")

@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.equalizer"
+name = "Equalizer"
+kind = "audio"
+category = "Tone"
+order = 1
+intensity = "b150"
+aliases = ["eq"]
+description = "Seven bands from sub to air, each up or down, and the ends cut off. Flat as it comes."
+
+[[param]]
+key = "b60"
+label = "Sub"
+unit = "dB"
+min = -15
+max = 15
+step = 0.5
+default = 0
+
+[[param]]
+key = "b150"
+label = "Bass"
+unit = "dB"
+min = -15
+max = 15
+step = 0.5
+default = 0
+
+[[param]]
+key = "b400"
+label = "Low Mids"
+unit = "dB"
+min = -15
+max = 15
+step = 0.5
+default = 0
+
+[[param]]
+key = "b1000"
+label = "Mids"
+unit = "dB"
+min = -15
+max = 15
+step = 0.5
+default = 0
+
+[[param]]
+key = "b2500"
+label = "Presence"
+unit = "dB"
+min = -15
+max = 15
+step = 0.5
+default = 0
+
+[[param]]
+key = "b6000"
+label = "Treble"
+unit = "dB"
+min = -15
+max = 15
+step = 0.5
+default = 0
+
+[[param]]
+key = "b12000"
+label = "Air"
+unit = "dB"
+min = -15
+max = 15
+step = 0.5
+default = 0
+
+[[param]]
+key = "low_cut"
+label = "Low Cut"
+unit = "Hz"
+min = 0
+max = 500
+step = 5
+default = 0
+
+[[param]]
+key = "high_cut"
+label = "High Cut"
+unit = "Hz"
+min = 1000
+max = 20000
+step = 100
+default = 20000
+
+[ffmpeg]
+chain = "aresample=48000,highpass=f={fixed(max(low_cut, 10), 1)}:mix={if(low_cut > 0, 1, 0)},lowpass=f={fixed(high_cut, 1)}:mix={if(high_cut < 20000, 1, 0)},equalizer=f=60:t=o:w=1.3:g={fixed(b60, 2)},equalizer=f=150:t=o:w=1.3:g={fixed(b150, 2)},equalizer=f=400:t=o:w=1.3:g={fixed(b400, 2)},equalizer=f=1000:t=o:w=1.3:g={fixed(b1000, 2)},equalizer=f=2500:t=o:w=1.3:g={fixed(b2500, 2)},equalizer=f=6000:t=o:w=1.3:g={fixed(b6000, 2)},equalizer=f=12000:t=o:w=1.3:g={fixed(b12000, 2)},alimiter=limit=0.97:level=false:latency=true"

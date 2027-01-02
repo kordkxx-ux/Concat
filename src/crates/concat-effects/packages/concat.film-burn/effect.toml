@@ -17,6 +17,15 @@ default = 70
 step = 1
 unit = "%"
 
+[[param]]
+key = "fire"
+label = "Rolling Fire"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
 [transition]
 entry = "effect.wgsl"
 xfade = "fadewhite"

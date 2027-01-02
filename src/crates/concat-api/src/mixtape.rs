@@ -7,8 +7,10 @@
 //! The shape is measured off thirteen edits of the kind. A question under
 //! two or more pictures whose heads nod, each for two beats; one picture
 //! for four, the answer; then the drop, white, and from there a new shot on
-//! every beat, each cut its own way and never the same way twice running,
-//! with a white one every few beats; and the last second goes to black.
+//! every beat, or as [`Pace`] says, each cut its own way and never the same
+//! way twice running, with a white one every few beats, every other of them
+//! with the next shot's character rising over the last one gone dark; and
+//! the last second goes to black.
 //! A longer one comes in two waves: some way after the drop the screen says
 //! that a new foe has appeared, there is a silhouette, whose it is nods as
 //! the answer did, and it drops again.
@@ -25,10 +27,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::ApiError;
 use crate::beats::{self, Roll, Slot, known_song, source_of, tick};
-use crate::bridge::{BLUR, ComesFrom, FACE, Run, TextLook, effect_of};
+use crate::bridge::{BLUR, ComesFrom, FACE, Run, TextLook, effect_of, lit_again};
 use crate::football;
 use crate::heads::{BUMP, BumpPreset};
 use crate::message::{BeatPlan, BumpAsk};
+use crate::react::known_hits;
 use crate::wire;
 
 /// What a clip this made is called, so the next one takes it away again.
@@ -53,6 +56,18 @@ const CUTS: [&str; 8] = [
     "overflow.band-cut",
     "overflow.smash-cut",
 ];
+/// The one of them that a character cut out exactly takes the place of.
+const RISE: &str = "overflow.dark-rise";
+/// Beats in a bar, for the pace.
+const BAR: usize = 4;
+/// Half a beat shorter than this is a flicker and not a shot.
+const LEAST_HALF: f64 = 0.18;
+/// The shortest way in of a character that is seen at all.
+const LEAD: f64 = 0.22;
+/// How tall a head is, in frames, for its character to be worth cutting out.
+const LARGE: f64 = 0.14;
+/// Stills looked at for a head when there are more than are asked about.
+const LOOKED: usize = 12;
 /// Beats a candidate is shown for, and the answer.
 const EACH: usize = 2;
 const ANSWER: usize = 4;
@@ -91,6 +106,21 @@ pub(crate) fn length_of(package: &str) -> f64 {
     }
 }
 
+/// How often the picture changes after a drop.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pace {
+    /// As the song goes: a shot a beat, two beats each where it is quiet,
+    /// and now and then two in a beat where a drum hits in the middle of it.
+    #[default]
+    Song,
+    /// A shot on every beat.
+    Beat,
+    /// A shot every two beats.
+    TwoBeats,
+}
+
 /// A mixtape edit. Everything may be left out.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -119,9 +149,12 @@ pub struct Mixtape {
     pub flash_every: Option<u32>,
     /// Straight in at the drop, with no question before it.
     pub no_intro: bool,
-    /// Every few cuts, the next shot's character comes in first, cut out,
-    /// over the last one gone dark. Their masks are found as it is shown.
+    /// Before every other white cut, and here and there between them, the
+    /// next shot's character comes in first, cut out exactly, over the last
+    /// one gone dark. Their masks are found as it is shown.
     pub cutouts: bool,
+    /// How often the picture changes after a drop.
+    pub pace: Pace,
     /// The dark, cold, washed look over what is after the drop.
     pub dark_look: bool,
     /// Motion blur after the drop, 0 to 200; 55 when left out, 0 for none.
@@ -153,6 +186,19 @@ pub(crate) struct Song {
     pub(crate) drop: usize,
     pub(crate) whole: f64,
     pub(crate) gap: f64,
+    /// Seconds into the clip of every kick and snare worth cutting on; none
+    /// when nobody has listened for them.
+    drums: Option<Vec<f64>>,
+}
+
+impl Song {
+    /// Whether a drum hits halfway from a beat to the next.
+    fn between(&self, at: usize) -> Option<bool> {
+        let drums = self.drums.as_ref()?;
+        let (a, b) = (self.beats.get(at)?.0, self.beats.get(at + 1)?.0);
+        let near = |hit: &f64| (hit - (a + b) / 2.0).abs() < 0.12 * (b - a);
+        Some(drums.iter().any(near))
+    }
 }
 
 /// The song named, or the longest sound there is, as it was heard.
@@ -240,7 +286,16 @@ pub(crate) fn song(run: &Run<'_>, named: Option<&str>) -> Result<Song, ApiError>
             .find(|at| all[*at].2)
             .unwrap_or(all.len().min(12) - 1),
     };
+    let drums = known_hits(run.dirs, &run.document, item).map(|hits| {
+        hits.kicks
+            .iter()
+            .chain(&hits.snares)
+            .filter(|hit| hit.force > 0.35)
+            .map(|hit| into(hit.time))
+            .collect()
+    });
     Ok(Song {
+        drums,
         id,
         gap: gap_of(&all),
         beats: all,
@@ -291,6 +346,165 @@ fn second(beats: &[(f64, f64, bool)], drop: usize, end: usize, most: usize) -> O
                     drop: at,
                 })
         })
+}
+
+/// Where the shots of a wave start, from the beat of its drop up to beat
+/// `to`: which beat, and whether it is the middle of it. `between` says if a
+/// drum hits there, and is none when nobody knows; `halves` is whether half
+/// a beat is long enough to be seen.
+fn cuts(
+    beats: &[(f64, f64, bool)],
+    from: usize,
+    to: usize,
+    pace: Pace,
+    halves: bool,
+    between: impl Fn(usize) -> Option<bool>,
+) -> Vec<(usize, bool)> {
+    let to = to.min(beats.len());
+    let bars: Vec<(usize, usize)> = (from..to)
+        .step_by(BAR)
+        .map(|at| (at, (at + BAR).min(to)))
+        .collect();
+    let loud = |(a, b): (usize, usize)| {
+        beats[a..b].iter().map(|beat| beat.1).sum::<f64>() / (b - a).max(1) as f64
+    };
+    let mut all: Vec<f64> = bars.iter().copied().map(loud).collect();
+    all.sort_by(f64::total_cmp);
+    let usual = all.get(all.len() / 2).copied().unwrap_or(0.0);
+    let mut out = Vec::new();
+    for (index, bar) in bars.into_iter().enumerate() {
+        // The drop's own bar is never a quiet one.
+        let quiet = index > 0 && loud(bar) < 0.7 * usual;
+        let slow = pace == Pace::TwoBeats || pace == Pace::Song && quiet;
+        // One beat in two at most once a bar, towards its end: where a drum
+        // says, or without one to go by at the end of every other bar.
+        let split = (pace == Pace::Song && !slow && halves && bar.1 - bar.0 == BAR)
+            .then(|| {
+                (bar.0 + 1..bar.1)
+                    .rev()
+                    .find(|at| between(*at).unwrap_or(index % 2 == 1 && *at + 1 == bar.1))
+            })
+            .flatten();
+        for at in (bar.0..bar.1).step_by(if slow { 2 } else { 1 }) {
+            out.push((at, false));
+            if split == Some(at) {
+                out.push((at, true));
+            }
+        }
+    }
+    out
+}
+
+/// The cuts of an edit dealt like cards: all of them are seen before one
+/// comes again, and never one twice running.
+#[derive(Default)]
+struct Deck {
+    left: Vec<&'static str>,
+    last: &'static str,
+}
+
+impl Deck {
+    /// The next one of those that `fit`; some always have to.
+    fn next(&mut self, roll: &mut Roll, mut fit: impl FnMut(&str) -> bool) -> &'static str {
+        for _ in 0..2 {
+            let last = self.last;
+            if let Some(at) = (0..self.left.len())
+                .rev()
+                .find(|at| self.left[*at] != last && fit(self.left[*at]))
+            {
+                self.last = self.left.remove(at);
+                return self.last;
+            }
+            self.left = CUTS.to_vec();
+            for at in (1..self.left.len()).rev() {
+                self.left.swap(at, roll.below(at + 1));
+            }
+        }
+        self.last = if self.last == CUTS[0] {
+            CUTS[3]
+        } else {
+            CUTS[0]
+        };
+        self.last
+    }
+}
+
+/// A picture nobody has placed fills the frame, with the heads in it where
+/// they are seen: an upright frame shows a third of a wide picture, and the
+/// middle third is often nobody.
+fn fill(run: &mut Run<'_>, id: ItemId) -> Result<(), ApiError> {
+    let gone = || ApiError::failed("a piece is gone");
+    let item = run.document.items.get(id).cloned().ok_or_else(gone)?;
+    if !beats::untouched(&item) {
+        return Ok(());
+    }
+    run.put(Doc::FrameClip {
+        item: id,
+        framing: Framing::Fill,
+        at: item.offset,
+    })?;
+    let item = run.document.items.get(id).cloned().ok_or_else(gone)?;
+    let Some(staged) = crate::heads::staged(run.dirs, &run.document, &item, long(item.len) * 0.5)
+    else {
+        return Ok(());
+    };
+    let (x, y) = staged.shift();
+    if x.abs() > 0.005 || y.abs() > 0.005 {
+        moved(run, id, (Some(x), Some(y)))?;
+    }
+    Ok(())
+}
+
+fn moved(run: &mut Run<'_>, id: ItemId, to: (Option<f64>, Option<f64>)) -> Result<(), ApiError> {
+    run.wire(&wire::Command::SetClipTransform {
+        clip_id: id.to_string(),
+        offset_x: to.0,
+        offset_y: to.1,
+        rotation: None,
+        scale: None,
+        stretch_x: None,
+        stretch_y: None,
+    })?;
+    Ok(())
+}
+
+/// The head bump on a picture before a drop, on both heads of a pair;
+/// without a head to be found, the whole picture thumps to the beat
+/// instead. Whether there was one.
+fn nod(run: &mut Run<'_>, id: ItemId, preset: BumpPreset, gap: f64) -> Result<bool, ApiError> {
+    let heads = run
+        .document
+        .items
+        .get(id)
+        .and_then(|item| crate::heads::staged(run.dirs, &run.document, item, 0.0))
+        .map_or(1, |staged| staged.heads.len());
+    let bump = BumpAsk {
+        preset: Some(preset),
+        everyone: heads > 1,
+        ..BumpAsk::default()
+    };
+    let found = run.bump(id, &bump).is_ok();
+    run.chain(id, |effects| {
+        if found {
+            // Whoever is small behind them stands still.
+            let mut count = 0;
+            effects.retain(|effect| {
+                count += usize::from(effect.package == BUMP);
+                effect.package != BUMP || count <= heads
+            });
+        } else {
+            let knobs = BTreeMap::from([
+                ("amount".to_owned(), 22.0),
+                ("lens".to_owned(), 30.0),
+                ("length".to_owned(), 200.0),
+                ("drift".to_owned(), 60.0),
+                ("bpm".to_owned(), (60.0 / gap.max(0.25)).min(240.0)),
+            ]);
+            effects.push(effect_of(HIT, &knobs));
+        }
+        Ok(())
+    })?;
+    Ok(found)
 }
 
 /// Takes away what an earlier edit of any style put on: its words and its
@@ -358,19 +572,7 @@ pub(crate) fn called(run: &mut Run<'_>, id: ItemId, name: &str) -> Result<(), Ap
 /// picture filled in, so there is no hole in the lane, and both are named,
 /// so the next mixtape takes them away.
 fn curtain(run: &mut Run<'_>, id: ItemId, shade: bool, time: f64) -> Result<(), ApiError> {
-    let item = run
-        .document
-        .items
-        .get(id)
-        .cloned()
-        .ok_or_else(|| ApiError::failed("a piece is gone"))?;
-    if beats::untouched(&item) {
-        run.put(Doc::FrameClip {
-            item: id,
-            framing: Framing::Fill,
-            at: item.offset,
-        })?;
-    }
+    fill(run, id)?;
     run.put(Doc::UpdateClip {
         item: id,
         patch: ItemPatch {
@@ -380,7 +582,7 @@ fn curtain(run: &mut Run<'_>, id: ItemId, shade: bool, time: f64) -> Result<(), 
             ..ItemPatch::default()
         },
     })?;
-    let fill = |run: &mut Run<'_>, id: ItemId, package: &str, knobs: &[(&str, f64)]| {
+    let paint = |run: &mut Run<'_>, id: ItemId, package: &str, knobs: &[(&str, f64)]| {
         let knobs = knobs
             .iter()
             .map(|(name, value)| ((*name).to_owned(), *value))
@@ -397,11 +599,11 @@ fn curtain(run: &mut Run<'_>, id: ItemId, shade: bool, time: f64) -> Result<(), 
         .cloned()
         .ok_or_else(|| ApiError::failed("a piece is gone"))?;
     if !shade {
-        return fill(run, id, SILHOUETTE, &[]);
+        return paint(run, id, SILHOUETTE, &[]);
     }
     // Nobody to cut out: the picture itself, almost gone in the dark.
     if crate::heads::on_frame(run.dirs, &run.document, &item, time * 0.2).is_none() {
-        return fill(
+        return paint(
             run,
             id,
             GRADE,
@@ -413,9 +615,9 @@ fn curtain(run: &mut Run<'_>, id: ItemId, shade: bool, time: f64) -> Result<(), 
         );
     }
     let figure = run.copy_over(id, None, Some(wire::Subject::Person))?;
-    fill(run, figure, SILHOUETTE, &[])?;
+    paint(run, figure, SILHOUETTE, &[])?;
     named(run, figure)?;
-    fill(
+    paint(
         run,
         id,
         SILHOUETTE,
@@ -489,15 +691,31 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             })
             .collect()
     } else {
-        stills[..stills.len() - kept]
-            .iter()
-            .copied()
-            .take(if films == 0 {
-                stills.len().div_ceil(2).min(4)
-            } else {
-                5
-            })
-            .collect()
+        let asked = &stills[..stills.len() - kept];
+        let most = if films == 0 {
+            stills.len().div_ceil(2).min(4)
+        } else {
+            5
+        };
+        if asked.len() > most && !ask.no_head_bump {
+            // More than are shown: those with a head to nod come first, all
+            // in the order they are in.
+            let (mut with, mut without) = (Vec::new(), Vec::new());
+            for (at, one) in asked.iter().enumerate() {
+                let nods =
+                    at < LOOKED
+                        && run.document.items.get(one.0).is_some_and(|item| {
+                            crate::heads::has_head(run.dirs, &run.document, item)
+                        });
+                if nods { &mut with } else { &mut without }.push((at, *one));
+            }
+            with.extend(without);
+            with.truncate(most);
+            with.sort_by_key(|(at, _)| *at);
+            with.into_iter().map(|(_, one)| one).collect()
+        } else {
+            asked.iter().copied().take(most).collect()
+        }
     };
     let room = song.drop;
     if room < ANSWER {
@@ -657,28 +875,50 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         }
     }
     let mut slots: Vec<Slot> = Vec::new();
-    let mut at = song.drop;
-    while at < song.beats.len() && beat(at) < end {
-        if let Some(wave) = wave.filter(|wave| at == wave.screen) {
-            at = wave.drop;
-        }
-        let to = if at + 1 < song.beats.len() {
-            beat(at + 1).min(end)
-        } else {
-            end
+    // For the start of each shot, beats since its drop, and whether it is
+    // the second of two in one.
+    let mut counted: BTreeMap<Tick, (usize, bool)> = BTreeMap::new();
+    let halves = song.gap / 2.0 >= LEAST_HALF;
+    let waves = match wave {
+        Some(wave) => vec![(song.drop, wave.screen), (wave.drop, song.beats.len())],
+        None => vec![(song.drop, song.beats.len())],
+    };
+    for (from, to) in waves {
+        let places = cuts(&song.beats, from, to, ask.pace, halves, |at| {
+            song.between(at)
+        });
+        let place = |(at, half): (usize, bool)| match song.beats.get(at + 1) {
+            Some(next) if half => on((song.beats[at].0 + next.0) / 2.0 - skip),
+            _ => beat(at),
         };
-        // The last one runs out into the black.
-        let last = to >= end || (end - to).display_seconds() < 0.9;
-        let to = if last { end } else { to };
-        slots.extend(slot(
-            beat(at),
-            to,
-            song.beats[at].1 * 0.65 + if song.beats[at].2 { 0.35 } else { 0.0 },
-        ));
-        if last {
-            break;
+        for (index, cut) in places.iter().enumerate() {
+            let start = place(*cut);
+            if start >= end {
+                break;
+            }
+            let to = match places.get(index + 1) {
+                Some(next) => place(*next).min(end),
+                None if to < song.beats.len() => beat(to).min(end),
+                None => end,
+            };
+            // The last one runs out into the black.
+            let last = to >= end || (end - to).display_seconds() < 0.9;
+            let to = if last { end } else { to };
+            let heard = song.beats[cut.0];
+            let power = match *cut {
+                // The drop has the best moment there is.
+                (at, false) if at == from => 2.0,
+                (_, half) => {
+                    heard.1 * if half { 0.4 } else { 0.65 }
+                        + if heard.2 && !half { 0.35 } else { 0.0 }
+                }
+            };
+            slots.extend(slot(start, to, power));
+            counted.insert(start, (cut.0 - from, cut.1));
+            if last {
+                break;
+            }
         }
-        at += 1;
     }
     let reel: Vec<(ItemId, TickLen)> = {
         let rest: Vec<_> = clips
@@ -770,8 +1010,10 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         ("contrast".to_owned(), 26.0),
         ("vignette".to_owned(), 22.0),
     ]);
-    let (mut last_cut, mut free) = (usize::MAX, origin);
-    let mut count = 0_usize;
+    let mut free = origin;
+    let mut deck = Deck::default();
+    // White cuts so far, and whether the last cut was one.
+    let (mut whites, mut was_white) = (0_usize, false);
     for (index, (id, start, len)) in shots.iter().copied().enumerate() {
         let item = run
             .document
@@ -784,6 +1026,7 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
                 ![BUMP, HIT, OLD_HIT, BLUR, football::ZOOM].contains(&effect.package.as_str())
                     && !football::is_look(effect)
             });
+            lit_again(effects);
             Ok(())
         })?;
         if let Some(wave) = wave
@@ -795,7 +1038,17 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         if carried.contains(&start) {
             called(run, id, CARRIED)?;
         }
+        fill(run, id)?;
         if turned.contains(&start) {
+            // The frame as a mirror shows it: what was off to one side is
+            // off to the other.
+            let picture = run.document.items.get(id).map(|item| item.picture.clone());
+            if let Some(off) = picture.map(|picture| picture.offset_x)
+                && off.keys.is_empty()
+                && off.value != 0.0
+            {
+                moved(run, id, (Some(-off.value), None))?;
+            }
             run.put(Doc::UpdateClip {
                 item: id,
                 patch: ItemPatch {
@@ -804,21 +1057,11 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
                 },
             })?;
         }
-        if beats::untouched(&item) {
-            run.put(Doc::FrameClip {
-                item: id,
-                framing: Framing::Fill,
-                at: item.offset,
-            })?;
-        }
         let nods = wave.is_some_and(|wave| (beat(wave.foe)..beat(wave.drop)).contains(&start));
         if start < falls || nods {
             if !ask.no_head_bump {
-                let bump = BumpAsk {
-                    preset: Some(ask.head_bump.unwrap_or(BumpPreset::SideToSide)),
-                    ..BumpAsk::default()
-                };
-                let found = run.bump(id, &bump).is_ok();
+                let preset = ask.head_bump.unwrap_or(BumpPreset::SideToSide);
+                let found = nod(run, id, preset, song.gap)?;
                 // A picture in pieces is one picture.
                 match found {
                     _ if carried.contains(&start) => {}
@@ -846,6 +1089,15 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
             // Over before the next one, however fast the song.
             ("length".to_owned(), (time * 700.0).clamp(80.0, 380.0)),
             ("seed".to_owned(), (index % 97 + 1) as f64),
+            // A photo has nothing of its own that moves: it is pushed into.
+            (
+                "drift".to_owned(),
+                if beats::is_video(&run.document, &item) {
+                    25.0
+                } else {
+                    100.0
+                },
+            ),
         ]);
         run.chain(id, |effects| {
             effects.push(effect_of(HIT, &knobs));
@@ -856,10 +1108,58 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
         })?;
         run.blur(id, ask.motion_blur.unwrap_or(55.0))?;
         let drops = start == falls || again == Some(start);
-        let white = drops || (every > 0 && count.is_multiple_of(every));
-        // Now and then somebody walks into it before it is there.
-        if ask.cutouts && !white && index > 0 && count % 4 == 2 {
-            let lead = (long(shots[index - 1].2) * 0.8).min(0.42);
+        let (beats_in, half) = counted.get(&start).copied().unwrap_or((usize::MAX, true));
+        let white = drops || every > 0 && !half && beats_in.is_multiple_of(every) && !was_white;
+        if index == 0 {
+            // Nothing before it to cut from.
+            free = start;
+            whites += 1;
+            was_white = true;
+            continue;
+        }
+        was_white = white;
+        // Short ones come one after another with nothing between.
+        let short = time.min(long(shots[index - 1].2)) < 0.7 * song.gap;
+        if short && !white {
+            continue;
+        }
+        // Who walks in before they are there.
+        let rises = ask.cutouts
+            && !drops
+            && if white {
+                whites % 2 == 1
+            } else {
+                every == 0 && beats_in % 4 == 2
+            };
+        whites += usize::from(white);
+        let last = shots[index - 1].0;
+        let exact = |run: &Run<'_>, lead: f64| {
+            lead >= LEAD
+                // Somebody has to be there, and large enough to be seen.
+                && run.document.items.get(id).is_some_and(|item| {
+                    crate::heads::on_frame(run.dirs, &run.document, item, time * 0.2)
+                        .is_some_and(|head| head.2 > LARGE)
+                })
+        };
+        // Not while the cut before is still going on.
+        let lead = (long(shots[index - 1].2) * 0.8)
+            .min(0.42)
+            .min((start - free).display_seconds());
+        let can = ask.cutouts && !drops && exact(run, lead);
+        let mut package = if white {
+            FLASH
+        } else if rises && can {
+            RISE
+        } else {
+            deck.next(&mut roll, |package| match package {
+                // Blind, it is a zoom into nothing.
+                FACE => run.faces(last, id, length_of(FACE)).is_some(),
+                // With the cutouts on it is an exact one or none.
+                RISE => can || !ask.cutouts,
+                _ => true,
+            })
+        };
+        if can && (rises || package == RISE) {
             let ways = [
                 ComesFrom::Below,
                 ComesFrom::Front,
@@ -868,33 +1168,18 @@ pub(crate) fn make(run: &mut Run<'_>, ask: &Mixtape) -> Result<String, ApiError>
                 ComesFrom::Right,
             ];
             let from = ways[roll.below(ways.len())];
-            if (start - free).display_seconds() >= 0.1
-                && lead >= 0.15
-                // Somebody has to be there, and large enough to be seen.
-                && crate::heads::on_frame(run.dirs, &run.document, &item, time * 0.2).is_some_and(|head| head.2 > 0.2)
-                && let Ok(copy) = run.cutout_in(id, lead, from, 80.0, false, wire::Subject::Person)
-            {
-                named(run, copy)?;
-                count += 1;
-                free = start;
-                continue;
+            match run.cutout_in(id, lead, from, 100.0, false, wire::Subject::Person) {
+                Ok(copy) => {
+                    named(run, copy)?;
+                    if !white {
+                        deck.last = RISE;
+                        free = start;
+                        continue;
+                    }
+                }
+                Err(_) if white => {}
+                Err(_) => package = CUTS[0],
             }
-        }
-        let package = if white {
-            FLASH
-        } else {
-            let mut pick = roll.below(CUTS.len());
-            if pick == last_cut {
-                pick = (pick + 1) % CUTS.len();
-            }
-            last_cut = pick;
-            CUTS[pick]
-        };
-        count += 1;
-        if index == 0 {
-            // Nothing before it to cut from.
-            free = start;
-            continue;
         }
         let gap = long(shots[index - 1].2).min(time);
         let mut span = length_of(package).min(gap * 0.95);
@@ -1079,6 +1364,57 @@ mod tests {
         // A picture too short to be held for eight beats is held for four.
         let short = second(&song, 12, 60, 4).expect("there is room");
         assert_eq!((short.drop - short.foe, short.drop % 4), (ANSWER, 0));
+    }
+
+    #[test]
+    fn the_shots_go_as_the_song_does() {
+        // Two loud bars, a quiet one, a loud one.
+        let song = beats(20, |at| if (12..16).contains(&at) { 0.2 } else { 0.8 });
+        let at = |pace, halves, drum: fn(usize) -> Option<bool>| {
+            cuts(&song, 4, 20, pace, halves, drum)
+                .into_iter()
+                .map(|(at, half)| at as f64 + if half { 0.5 } else { 0.0 })
+                .collect::<Vec<_>>()
+        };
+        let every: Vec<f64> = (4..20).map(f64::from).collect();
+        assert_eq!(at(Pace::Beat, true, |_| Some(true)), every);
+        let two: Vec<f64> = (2..10).map(|at| f64::from(at) * 2.0).collect();
+        assert_eq!(at(Pace::TwoBeats, true, |_| Some(true)), two);
+        // Nobody has heard the drums: the end of every other bar is split.
+        let quiet = [12.0, 14.0];
+        let wanted = |halves: [f64; 2]| {
+            let mut all: Vec<f64> = (4..12).chain(16..20).map(f64::from).collect();
+            all.extend(quiet.iter().chain(&halves));
+            all.sort_by(f64::total_cmp);
+            all
+        };
+        assert_eq!(at(Pace::Song, true, |_| None), wanted([11.5, 19.5]));
+        // Somebody has: where they hit, and nowhere else.
+        let hit = |at| Some(at == 6 || at == 17 || at == 13);
+        assert_eq!(at(Pace::Song, true, hit), wanted([6.5, 17.5]));
+        // Too fast a song to cut its beats in two.
+        assert_eq!(at(Pace::Song, false, hit).len(), 14);
+    }
+
+    #[test]
+    fn every_cut_is_seen_before_one_comes_again() {
+        let mut roll = Roll::new(3);
+        let mut deck = Deck::default();
+        let all: Vec<&str> = (0..24).map(|_| deck.next(&mut roll, |_| true)).collect();
+        for eight in all.chunks(CUTS.len()) {
+            let seen: std::collections::BTreeSet<&&str> = eight.iter().collect();
+            assert!(seen.len() >= CUTS.len() - 1, "{eight:?}");
+        }
+        // And not one twice running, nor one that does not fit.
+        let some: Vec<&str> = (0..40)
+            .map(|_| deck.next(&mut roll, |cut| cut != FACE && cut != RISE))
+            .collect();
+        assert!(
+            all.windows(2)
+                .chain(some.windows(2))
+                .all(|two| two[0] != two[1])
+        );
+        assert!(!some.contains(&FACE) && !some.contains(&RISE));
     }
 
     #[test]

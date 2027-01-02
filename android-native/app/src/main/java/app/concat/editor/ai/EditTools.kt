@@ -29,6 +29,7 @@ object EditTools {
     val BRIDGE = listOf(
         "move_clip", "trim_clip", "split_clip", "remove_clips", "set_speed", "set_transform", "set_keys", "move_key", "remove_keys", "add_effect", "set_effect", "remove_effect",
         "move_effect", "set_effect_keys", "shake", "head_bump", "remove_head_bump", "add_transition", "duplicate_over", "cutout_in", "face_zoom", "motion_blur", "reframe", "add_text", "mixtape", "football", "attach", "attach_effect",
+        "repeat_edit", "live_photo", "clones", "collage", "doodle",
     )
     val HEAD_BUMPS = listOf("side_to_side", "aggressive_mixtape", "bass_impact", "hard_head_bump", "soft_head_bob", "smooth_bounce", "anime_head_bump")
     val SHAKES = listOf("mixtape_hard", "aggressive_shake", "smooth_ae", "phonk_impact", "velocity_shake", "anime_amv", "brainrot_chaos", "handheld_camera", "bass_hit", "micro_jitter")
@@ -53,6 +54,7 @@ object EditTools {
 
     const val LISTEN = "listen_to_song"
     const val HEADS = "find_heads"
+    const val WATCH = "watch_video"
     const val FOLLOW = "follow"
     const val SPEECH = "read_speech"
     const val SOUNDS = "get_sounds"
@@ -75,6 +77,7 @@ object EditTools {
     val HANDS: List<AiTool> = listOf(
         AiTool(LISTEN, "Listens to the song on the timeline and watches the videos: its tempo, drop and beats, and where something happens in the footage. Needed once before a head_bump, a mixtape or a football edit; may take a minute.", null),
         AiTool(HEADS, "Looks through a video or a picture for whose head is where. Needed once for a video before head_bump or reframe. None found is an answer: then a head_bump needs a place.", JSONObject().put("type", "object").put("required", JSONArray(listOf("clip"))).put("properties", JSONObject().put("clip", kind("string", "The clip's id.")))),
+        AiTool(WATCH, "Watches a video for where its shots change. Needed once for the pattern before repeat_edit.", JSONObject().put("type", "object").put("required", JSONArray(listOf("clip"))).put("properties", JSONObject().put("clip", kind("string", "The video's id.")))),
         AiTool(
             FOLLOW, "Follows a head or a spot through a video and says where it goes, as shares of the frame. Needed before attach and attach_effect, which take the track it names. May take a minute.",
             JSONObject().put("type", "object").put("required", JSONArray(listOf("clip", "what"))).put(
@@ -105,8 +108,8 @@ object EditTools {
             val fields = JSONObject()
                 .put("do", one(BRIDGE, "The action."))
                 .put("clip", clip)
-                .put("clips", names("remove_clips, motion_blur, reframe: their ids; motion_blur takes every picture when left out, reframe every video."))
-                .put("start", number("move_clip, trim_clip, add_text: seconds.")).put("end", number("trim_clip, add_text: seconds."))
+                .put("clips", names("remove_clips, motion_blur, reframe, live_photo, collage: their ids; motion_blur takes every picture when left out, reframe every video, live_photo every photo. collage: 2 to 9, in the order of its cells."))
+                .put("start", number("move_clip, trim_clip, add_text, doodle: seconds.")).put("end", number("trim_clip, add_text: seconds."))
                 .put("track", kind("string", "move_clip: another lane's id. attach, attach_effect: the track follow named."))
                 .put("film", kind("string", "attach: the video it was followed in; clip is what goes along, a title, a sticker or a picture over it."))
                 .put("with_size", kind("boolean", "attach: grows as the thing does, true when left out.")).put("with_turn", kind("boolean", "attach: turns as it does, true when left out."))
@@ -133,18 +136,36 @@ object EditTools {
                 .put("everyone", kind("boolean", "head_bump: every head in the picture.")).put("head", kind("integer", "head_bump: which head, 0 the largest."))
                 .put("bass", number("head_bump: how much the song's force tells, 0 to 100.")).put("place", place)
                 .put("cutout", kind("boolean", "duplicate_over: the copy is the character alone."))
-                .put("side", one(listOf("below", "left", "right", "front"), "cutout_in: where the character comes in from.")).put("dark", number("cutout_in: how dark the clip before goes, 0 to 100."))
-                .put("outline", kind("boolean", "cutout_in: a white line around them. Only when the person asks for an outline.")).put("subject", one(listOf("person", "object", "auto"), "duplicate_over, cutout_in: who is cut out; object for a drawn character."))
-                .put("cutouts", kind("boolean", "mixtape: characters come in cut out before some of the cuts.")).put("amount", number("motion_blur: 0 to 200, 60 is usual, 0 takes it off.")).put("motion_blur", number("The same. mixtape: 55 when left out; football: 150."))
+                .put("side", one(listOf("below", "left", "right", "front", "both", "behind"), "cutout_in: where the character comes in from, below, left, right or front. clones: where the copies are, both, left, right or behind for a trail.")).put("dark", number("cutout_in: how dark the clip before goes, 0 to 100."))
+                .put("outline", kind("boolean", "cutout_in: a white line around them. Only when the person asks for an outline.")).put("subject", one(listOf("person", "object", "auto"), "duplicate_over, cutout_in, live_photo, clones: who is cut out; object for a drawn character."))
+                .put("cutouts", kind("boolean", "mixtape: characters come in cut out before some of the cuts.")).put("pace", one(listOf("song", "beat", "two_beats"), "mixtape: how often the picture changes after the drop; song when left out, faster and slower with the song.")).put("amount", number("motion_blur: 0 to 200, 60 is usual, 0 takes it off. live_photo: how far, 0 to 100, 50 is usual.")).put("motion_blur", number("The same. mixtape: 55 when left out; football: 150."))
                 .put("dark_look", kind("boolean", "mixtape: dark and cold after the drop."))
                 .put("second_wave", kind("boolean", "mixtape: after the drop a screen with foe_words, a silhouette, one more picture with a head bump, and a second drop.")).put("foe_words", kind("string", "mixtape: that screen's words, A new foe has appeared! when left out."))
                 .put("mirror", kind("boolean", "set_transform. mixtape: the pictures before a drop are mirrored on every beat."))
-                .put("transition", kind("string", "add_transition: its id.")).put("seconds", number("add_transition, cutout_in, face_zoom: how long."))
+                .put("transition", kind("string", "add_transition: its id.")).put("seconds", number("add_transition, cutout_in, face_zoom, collage, doodle: how long."))
                 .put("text", kind("string", "add_text: the words.")).put("look", one(listOf("meme", "big", "tag"), "add_text: meme under the picture, big in the middle, tag in blackletter."))
                 .put("question", kind("string", "mixtape: the words under the first pictures, as WHO'S THE GOAT?")).put("answer", kind("string", "mixtape: a word put together a letter a beat, up to 8 letters."))
                 .put("tag", kind("string", "The editor's name. mixtape: in the drop's flash; football: on the black at the end.")).put("length", number("mixtape, football: seconds in all."))
                 .put("head_bump", one(HEAD_BUMPS, "mixtape: how the heads move.")).put("no_head_bump", kind("boolean", "mixtape.")).put("no_intro", kind("boolean", "mixtape, football: straight in at the drop."))
-                .put("flash_every", kind("integer", "mixtape: a white cut every so many beats, 2 to 16.")).put("shuffle", kind("integer", "mixtape, football: another number, another choice of moments."))
+                .put("flash_every", kind("integer", "mixtape: a white cut every so many beats, 2 to 16.")).put("shuffle", kind("integer", "mixtape, football, repeat_edit: another number, another choice of moments."))
+                .put("pattern", kind("string", "repeat_edit: the video whose cuts are repeated; it goes, its sound stays.")).put("no_sound", kind("boolean", "repeat_edit: its sound goes too."))
+                .put("way", one(listOf("in_turn", "in", "out", "left", "right"), "live_photo: which way the camera goes.")).put("blur", number("live_photo: how blurred what is behind is, 0 to 100."))
+                .put("count", kind("integer", "clones: 1 to 6.")).put("delay", number("clones: seconds between one and the next, 0 to 2.")).put("spread", number("clones: how far apart, a share of the frame's width, 0.18 is usual."))
+                .put("layout", one(listOf("grid", "rows", "columns", "big_top", "big_left"), "collage.")).put("gap", number("collage: 0 to 10.")).put("round", number("collage: round corners, 0 to 100."))
+                .put("stagger", number("collage: seconds between one cell coming in and the next.")).put("on_beats", kind("boolean", "collage: the cells come in on the song's beats; listen_to_song first."))
+                .put("draw", number("doodle: seconds it takes to draw itself.")).put("wipe", number("doodle: seconds it takes to go at the end."))
+                .put(
+                    "lines",
+                    JSONObject().put("type", "array").put("description", "doodle: the lines in order, as a circle round something or an arrow.").put(
+                        "items",
+                        JSONObject().put("type", "object").put("required", JSONArray(listOf("points"))).put(
+                            "properties",
+                            JSONObject()
+                                .put("points", JSONObject().put("type", "array").put("description", "Each [x, y], shares of the frame from its top left.").put("items", JSONObject().put("type", "array").put("items", JSONObject().put("type", "number"))))
+                                .put("color", kind("string", "#rrggbb.")).put("width", number("A share of the frame's shorter side, 0.015 is usual.")).put("ink", one(listOf("marker", "neon", "sticker"), "marker when left out.")),
+                        ),
+                    ),
+                )
                 .put("caption", kind("string", "football: words on a white strip at the top until the drop."))
                 .put("zoom", one(listOf("in_turn", "in", "out"), "football: which way the shots zoom; in_turn when left out."))
                 .put("light", number("football: light at every cut, 0 to 100, 30 when left out.")).put("no_reverse", kind("boolean", "football: videos play only forward."))

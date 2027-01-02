@@ -36,6 +36,7 @@ mod brush;
 mod brush_tests;
 #[cfg(feature = "schema")]
 mod contract;
+mod doodle;
 mod duck;
 mod exports;
 mod football;
@@ -46,6 +47,10 @@ pub mod heads;
 mod insight;
 mod job;
 mod lettering;
+mod lively;
+#[cfg(test)]
+mod lively_tests;
+mod loudness;
 pub mod message;
 mod mixtape;
 #[cfg(test)]
@@ -64,6 +69,7 @@ pub mod track;
 mod transcript;
 #[cfg(test)]
 mod transcript_tests;
+mod twin;
 mod voice;
 pub mod wire;
 
@@ -85,6 +91,7 @@ use concat_host::export::{self, Exporter};
 use concat_host::preview::{FrameSpec, Monitor};
 use concat_host::stabilize::{StabilizeRequest, Stabilizers};
 use concat_host::templates::{self, SlotFill};
+use concat_host::versions;
 use concat_host::{Brushes, RegionRequest};
 use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
 use concat_speech::split::{Split, Splitters};
@@ -586,6 +593,10 @@ impl Api {
                     )?))
                 })
             }
+            Request::ClipsLoudness { path, clip_ids } => {
+                let work = self.loudness_work(&path, &clip_ids)?;
+                Box::new(move || Ok(Reply::Loudness(work()?)))
+            }
             Request::PreviewFrame {
                 path,
                 time,
@@ -640,6 +651,34 @@ impl Api {
             Request::ProjectSave { path, name } => {
                 self.save(&path, name.as_deref())?;
                 Ok(Reply::Done(Done {}))
+            }
+            Request::VersionsKeep { path, name } => {
+                let session = self.session(&path)?;
+                keep_version(session, &name, false)?;
+                Ok(Reply::Versions(versions::list(Path::new(session.path()))))
+            }
+            Request::VersionsList { path } => {
+                let session = self.session(&path)?;
+                Ok(Reply::Versions(versions::list(Path::new(session.path()))))
+            }
+            Request::VersionsRestore { path, id } => {
+                let session = self.session_mut(&path)?;
+                let root = PathBuf::from(session.path());
+                let kept = versions::read(&root, &id).map_err(ApiError::failed)?;
+                let already = versions::list(&root).first().is_some_and(|newest| {
+                    versions::read(&root, &newest.id)
+                        .is_ok_and(|newest| newest.same_content(&session.document()))
+                });
+                if !already && !kept.same_content(&session.document()) {
+                    keep_version(session, "", true)?;
+                }
+                session.go_back_to(&kept).map_err(ApiError::failed)?;
+                view(view_of(session, None))
+            }
+            Request::VersionsRemove { path, id } => {
+                let root = PathBuf::from(self.session(&path)?.path());
+                versions::remove(&root, &id).map_err(ApiError::failed)?;
+                Ok(Reply::Versions(versions::list(&root)))
             }
             Request::ProjectSetVideo { path, video } => {
                 let frame = video.doc().map_err(ApiError::invalid)?;
@@ -1005,6 +1044,7 @@ impl Api {
             request @ (Request::MediaProbe { .. }
             | Request::MediaFilmstrip { .. }
             | Request::MediaPeaks { .. }
+            | Request::ClipsLoudness { .. }
             | Request::PreviewFrame { .. }
             | Request::ProjectCover { .. }) => self.apart(request)?(),
         }
@@ -2428,6 +2468,7 @@ fn stands_apart(request: &Request) -> bool {
         Request::MediaProbe { .. }
             | Request::MediaFilmstrip { .. }
             | Request::MediaPeaks { .. }
+            | Request::ClipsLoudness { .. }
             | Request::PreviewFrame { .. }
             | Request::ProjectCover { .. }
     )
@@ -2855,6 +2896,18 @@ fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
         },
         created_id: created.map(|id| id.to_string()),
     }
+}
+
+/// Keeps the edit of `session` as a version of its project.
+fn keep_version(
+    session: &Session,
+    name: &str,
+    unasked: bool,
+) -> Result<versions::Version, ApiError> {
+    let document = session.document();
+    let seconds = document.showing_end().display_seconds();
+    versions::keep(Path::new(session.path()), &document, seconds, name, unasked)
+        .map_err(ApiError::failed)
 }
 
 /// A document as the JSON its file is.
@@ -6495,6 +6548,181 @@ mod tests {
                 .all(|(_, item)| !matches!(item.content, dm::Content::Title(_))
                     && !item.picture.flip_h)
         );
+    }
+
+    /// The cutouts: a character rises before every other white cut and
+    /// nowhere by the soft oval, over a shot gone black, out of a wide film
+    /// whose heads are off its middle; and made again nothing is left over.
+    #[test]
+    fn a_mixtapes_characters_rise_cut_out_before_the_white() {
+        use concat_footage::people::{Area, Onlooker, People, Sample, Seen};
+        use concat_footage::store::{Key, Store};
+        let (mut api, scratch, _events) = api();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: scratch.path().to_string_lossy().into_owned(),
+            name: "Rises".to_owned(),
+            video: Some(VideoSettings {
+                canvas: None,
+                width: 90,
+                height: 160,
+                rate_num: 30,
+                rate_den: 1,
+                color_space: Default::default(),
+            }),
+        }));
+        let path = scratch.path().join("Rises").to_string_lossy().into_owned();
+        let click = "aevalsrc='0.9*sin(2*PI*90*t)*exp(-18*mod(t,0.5))+0.4*sin(2*PI*2400*t)*exp(-60*mod(t,0.5))':d=26";
+        let mut song = String::new();
+        for (name, source) in [
+            ("one.mp4", "testsrc=size=320x160:rate=30:duration=9"),
+            ("two.mp4", "testsrc2=size=320x160:rate=30:duration=9"),
+            ("song.wav", click),
+        ] {
+            let file = scratch.path().join(name).to_string_lossy().into_owned();
+            let ran = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i", source])
+                .args(if song.is_empty() && name.ends_with("mp4") {
+                    vec!["-pix_fmt", "yuv420p"]
+                } else {
+                    vec![]
+                })
+                .arg(&file)
+                .status();
+            if !ran.is_ok_and(|ran| ran.success()) {
+                return; // no ffmpeg on this machine
+            }
+            if name.ends_with("mp4") {
+                // Somebody is at the right of it all the way through.
+                let area = |left, top, right, bottom| Area {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                };
+                let seen = Seen {
+                    who: 1,
+                    body: area(0.6, 0.1, 1.0, 1.0),
+                    head: area(0.7, 0.2, 0.8, 0.6),
+                    sure: 0.9,
+                };
+                let samples = (0..36)
+                    .map(|at| Sample {
+                        at: f64::from(at) * 0.25,
+                        people: vec![seen],
+                        interest: None,
+                    })
+                    .collect();
+                let key = Key::of(Path::new(&file)).expect("a key");
+                let store = Store::open(&api.dirs);
+                store.put(
+                    &key,
+                    Onlooker::NAME,
+                    &People {
+                        seconds: 9.0,
+                        samples,
+                    },
+                );
+                store.put(&key, "0", &concat_footage::shots::Shots::default());
+            }
+            let start = clips(&api, &path)
+                .iter()
+                .map(|(_, item)| secs(item.start) + long(item.len))
+                .fold(0.0, f64::max);
+            let item = media::probe(&file).expect("probes").to_new_media();
+            api.apply_doc(&path, DocCommand::AddMedia { media: item })
+                .expect("added");
+            let media_id = doc(&api, &path)
+                .media
+                .iter()
+                .find(|(_, media)| media.path == file)
+                .map(|(id, _)| id.to_string())
+                .expect("in the bin");
+            ok(api.dispatch(Request::EditApply {
+                path: path.clone(),
+                command: Box::new(Command::AddClipAtFirstFree {
+                    media_id: media_id.clone(),
+                    start: if name.ends_with("wav") { 0.0 } else { start },
+                }),
+                gesture: None,
+            }));
+            song = media_id;
+        }
+        let of = |item: &dm::Item, media: &str| matches!(&item.content, dm::Content::Media(cut) if cut.media.to_string() == media);
+        let clip_id = clips(&api, &path)
+            .into_iter()
+            .find(|(_, item)| of(item, &song))
+            .map(|(id, _)| id.to_string())
+            .expect("the song");
+        ok(api.dispatch(Request::BeatsFind {
+            path: path.clone(),
+            clip_id,
+            watch: false,
+        }));
+        api.finish();
+
+        let ask = json!({ "do": "mixtape", "length": 18.0, "cutouts": true, "pace": "beat" });
+        let mut made = Vec::new();
+        for _ in 0..2 {
+            let Reply::Bridge(report) = ok(api.dispatch(Request::BridgeRun {
+                path: path.clone(),
+                actions: vec![ask.clone()],
+                dry_run: false,
+            })) else {
+                panic!("not a report")
+            };
+            assert!(report.actions[0].ok, "{:?}", report.actions);
+            made.push(clips(&api, &path));
+        }
+        let end = |item: &dm::Item| secs(item.start) + long(item.len);
+        for made in &made {
+            let dimmed = |item: &dm::Item| {
+                item.effects.iter().filter_map(dm::Entry::known).any(|one| {
+                    one.package == "concat.adjust" && one.params["exposure"].keys.len() == 2
+                })
+            };
+            let hits: Vec<(f64, &str)> = made
+                .iter()
+                .filter_map(|(_, item)| match &item.content {
+                    dm::Content::Transition(effect) => {
+                        Some((secs(item.start), effect.package.as_str()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert!(hits.iter().all(|hit| hit.1 != "overflow.dark-rise"));
+            let (risen, shots): (Vec<_>, Vec<_>) = made
+                .iter()
+                .map(|(_, item)| item)
+                .filter(|item| matches!(item.content, dm::Content::Media(_)) && !of(item, &song))
+                .partition(|item| item.picture.cutout.is_some());
+            let white = risen
+                .iter()
+                .filter(|one| {
+                    hits.iter().any(|(at, package)| {
+                        *package == "overflow.white-hit" && (at - end(one)).abs() < 0.06
+                    })
+                })
+                .count();
+            assert!(white >= 2, "{white} before a white cut of {}", risen.len());
+            for one in &risen {
+                let under = shots
+                    .iter()
+                    .find(|shot| (end(shot) - end(one)).abs() < 0.02)
+                    .expect("a shot they come in over");
+                assert!(dimmed(under), "it goes dark");
+            }
+            assert_eq!(
+                shots.iter().filter(|shot| dimmed(shot)).count(),
+                risen.len(),
+                "and no other does"
+            );
+            for shot in &shots {
+                // The picture is 3.56 frames wide, the head a quarter of it
+                // to the right of its middle.
+                let x = shot.picture.offset_x.value;
+                assert!((x + 0.889).abs() < 0.01, "{x}");
+            }
+        }
     }
 
     /// A song's beats, heard and laid: each piece on a beat, the velocity

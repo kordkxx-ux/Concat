@@ -3,7 +3,7 @@
 
 // Prism Lens. Drawn for OverFlow.
 
-struct Params { amount: f32, ghosts: f32, spread: f32, spin: f32, clear: f32 }
+struct Params { amount: f32, ghosts: f32, spread: f32, spin: f32, clear: f32, split: f32 }
 
 fn pct(v: f32) -> f32 {
     return clamp(v, 0.0, 100.0) / 100.0;
@@ -31,7 +31,16 @@ fn effect(uv: vec2<f32>) -> vec4<f32> {
         let s = sample(fold(uv + vec2<f32>(cos(w) * frame.size.y / frame.size.x, sin(w)) * 0.24 * pct(params.spread))).rgb;
         sum += s * mix(vec3<f32>(1.0), hue(f32(k) / params.ghosts) * 1.6, 0.45);
     }
+    // Light spread out into its colours, further the further from the middle.
+    let apart = pct(params.split);
+    var fan = vec3<f32>(0.0);
+    for (var k = 0; k < 16; k++) {
+        let f = f32(k) / 15.0;
+        let tone = clamp(vec3<f32>(1.0) - abs(vec3<f32>(f) - vec3<f32>(0.0, 0.5, 1.0)) * 2.0, vec3<f32>(0.0), vec3<f32>(1.0));
+        let zoom = 1.0 - (f - 0.35) * 0.55 * pct(params.spread);
+        fan += sample(fold((uv - vec2<f32>(0.5)) * zoom + vec2<f32>(0.5))).rgb * tone / vec3<f32>(4.2666667, 7.4666667, 4.2666667);
+    }
     let edge = smoothstep(mix(0.0, 0.45, pct(params.clear)) - 0.12, mix(0.0, 0.45, pct(params.clear)) + 0.2, length(d));
-    let o = mix(c.rgb, sum / params.ghosts, 0.75);
+    let o = mix(mix(c.rgb, sum / params.ghosts, 0.75), fan * 1.08, apart);
     return vec4<f32>(mix(c.rgb, o, edge * pct(params.amount)), c.a);
 }

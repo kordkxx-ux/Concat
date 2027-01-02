@@ -267,6 +267,28 @@ pub fn catalogue() -> Vec<Tool> {
             Summary,
         ),
         method(
+            "version_keep",
+            "Keep a version",
+            "Keeps the edit as it stands under a `name`, to go back to on any day; undo goes only as far as this session. Answers with every version kept.",
+            "versions.keep",
+            Raw,
+        ),
+        method(
+            "versions_list",
+            "List versions",
+            "The versions kept of a project, newest first: `id`, `name`, when (`at`, milliseconds since 1970), `clips` and `seconds`.",
+            "versions.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "version_restore",
+            "Go back to a version",
+            "Makes the edit what it was in a version, as one undoable step. What it replaces is kept as a version too.",
+            "versions.restore",
+            Summary,
+        ),
+        method(
             "edit_undo",
             "Undo",
             "Steps an open project's history back one edit (a batch is one edit).",
@@ -629,7 +651,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "bridge_run",
             "Edit by name",
-            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `attach` makes a title, sticker or video go along with what `clips_track` followed in another clip; `attach_effect` works an effect only where that is, such as a blur over a face. `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `reframe` keeps the people of videos in the frame when the footage is another shape, on `clips` or on every one, with `width` and `height` giving the timeline that frame in the same step; run `clips_heads` on each video first. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot on every beat; `second_wave` adds a screen, a silhouette, one more nodding picture and another drop, `mirror` turns the pictures before a drop round on every beat. `football` makes one too: the goal, or a photo a beat, then from the drop a shot a beat that zooms and plays there and back; run `bridge_prepare` with the same actions first. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
+            "Edits an open project with plain actions in the timeline's seconds: `actions` is a list, each with `do` and that action's own fields. Clips: `move_clip`, `trim_clip`, `split_clip`, `remove_clips`, `set_speed`. Place: `set_transform` (x, y, scale, scale_x, scale_y, rotation, opacity, anchor_x, anchor_y, mirror, fill). Keys: `set_keys`, `move_key`, `remove_keys` with a `curve` of `linear`, `smooth`, `ease_in`, `ease_out`, `overshoot` or `snap`. Effects: `add_effect`, `set_effect`, `remove_effect`, `move_effect`, `set_effect_keys`; `catalogue_list` has every id and knob. `shake` by name. `head_bump` makes a head nod to the song while the body stays (presets `soft_head_bob`, `hard_head_bump`, `side_to_side`, `bass_impact`, `aggressive_mixtape`, `smooth_bounce`, `anime_head_bump`). `attach` makes a title, sticker or video go along with what `clips_track` followed in another clip; `attach_effect` works an effect only where that is, such as a blur over a face. `add_transition` over a cut, `add_text`. `duplicate_over` lays a copy on a lane over the clip, with `cutout` the character alone; `cutout_in` brings a clip's character in cut out over the clip before, their background with the cut; `face_zoom` flies from face to face. `motion_blur` follows what moved in the picture and smears that, on `clips` or on every one. `reframe` keeps the people of videos in the frame when the footage is another shape, on `clips` or on every one, with `width` and `height` giving the timeline that frame in the same step; run `clips_heads` on each video first. `mixtape` makes the whole edit out of the clips and the song: a question under pictures whose heads nod, the drop, then a new shot about every beat (`pace`: `song`, `beat`, `two_beats`); `second_wave` adds a screen, a silhouette, one more nodding picture and another drop, `mirror` turns the pictures before a drop round on every beat. `football` makes one too: the goal, or a photo a beat, then from the drop a shot a beat that zooms and plays there and back; run `bridge_prepare` with the same actions first. `repeat_edit` cuts the clips as the video `pattern` is cut and keeps its sound; run `clips_scenes` on it first. `live_photo` moves photos as if the camera did, the character nearer than what is behind. `clones` puts copies of a character beside them or as a trail, each a moment later. `collage` shows 2 to 9 clips at once, popping in one by one or on the beats. `doodle` draws lines by hand over the picture that draw themselves: circle a face, point an arrow. Each action is checked and says how it went; those that can be done are done together, as one step to undo. `dryRun: true` changes nothing.",
             "bridge.run",
             Raw,
         ),
@@ -1255,6 +1277,15 @@ mod tests {
             (
                 "edit_apply",
                 json!({ "path": "/tmp/Cut", "command": { "op": "addTrack" } }),
+            ),
+            (
+                "version_keep",
+                json!({ "path": "/tmp/Cut", "name": "Before the drop" }),
+            ),
+            ("versions_list", json!({ "path": "/tmp/Cut" })),
+            (
+                "version_restore",
+                json!({ "path": "/tmp/Cut", "id": "1767225600000" }),
             ),
             ("edit_undo", json!({ "path": "/tmp/Cut" })),
             ("edit_redo", json!({ "path": "/tmp/Cut" })),

@@ -21,7 +21,10 @@
 /// transition placed as a clip is a fourth bar of the same build: each wears
 /// its own colour, so a look, an effect, a grade and a transition are told
 /// apart on the lanes without opening one.
-export enum ClipKind { video, audio, image, text, filter, effect, adjustment, transition, shape, sound-layer }
+///
+/// A group is clips on a timeline of their own, placed as one; a camera is
+/// a bar over the lanes it films.
+export enum ClipKind { video, audio, image, text, filter, effect, adjustment, transition, shape, sound-layer, group, camera }
 
 /// What a press on a clip means. One tool since the razor went - a cut
 /// is made at the playhead, by B or the tray - and the type stays for the
@@ -140,6 +143,10 @@ export struct ClipData {
     /// As many as the zoom has room for; empty for a clip with none heard.
     beats: string,
     bars: string,
+    /// The kicks and the snares heard in the sound, the same way, each tick
+    /// as long as the hit is hard; empty until somebody has listened.
+    kicks: string,
+    snares: string,
     /// Whether the clip has sound: a sound clip, or a video whose file
     /// carries an audio stream. A silent video draws no sound band.
     has-audio: bool,

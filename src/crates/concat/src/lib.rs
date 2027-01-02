@@ -1272,6 +1272,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         let Some(sequence) = state.doc().view.tabs.get(index.max(0) as usize).copied() else {
             return;
         };
+        // The tab of the group that is open: back out to it.
+        while state.group_open().is_some_and(|_| {
+            state.leave_group() && doc_view::showing(state.doc()) != Some(sequence)
+        }) {}
+        if doc_view::showing(state.doc()) == Some(sequence) {
+            return;
+        }
         state.selection.clear();
         state.apply(Command::SelectTimeline { sequence });
     }));
@@ -1423,6 +1430,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_clip_dragged(on_lanes!(|state, seconds: f32, pixels: f32| {
         state.clip_dragged(seconds, pixels);
+    }));
+    editor.on_clip_opened(on_lanes!(|state, id: SharedString| {
+        state.open_group(&id);
     }));
     editor.on_clip_released(on_window!(|state| {
         state.clip_released();
@@ -3191,6 +3201,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         theme.get_kind_transition_well(),
                     ),
                     ClipKind::Shape => (theme.get_kind_shape(), theme.get_kind_shape_well()),
+                    ClipKind::Group => (theme.get_kind_group(), theme.get_kind_group_well()),
+                    ClipKind::Camera => (theme.get_kind_camera(), theme.get_kind_camera_well()),
                     ClipKind::SoundLayer => (
                         theme.get_kind_sound_layer(),
                         theme.get_kind_sound_layer_well(),

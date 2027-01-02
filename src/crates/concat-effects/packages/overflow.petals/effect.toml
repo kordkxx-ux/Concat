@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.petals"
+name = "Petals"
+kind = "effect"
+category = "Particles"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Petals, leaves or confetti tumble down through the frame."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "kind"
+label = "Kind"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Sakura", "Autumn Leaves", "Confetti", "Gold"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "count"
+label = "Count"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "size"
+label = "Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "wind"
+label = "Wind"
+unit = "%"
+min = -100
+max = 100
+step = 1
+default = 45
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.4

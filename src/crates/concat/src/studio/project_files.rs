@@ -186,6 +186,7 @@ impl Studio {
                 // asked about below.
                 self.relink = Default::default();
                 crate::host::next_project_epoch();
+                self.forget_heard();
                 self.forget_art();
                 self.art_failed.clear();
                 self.art_stamp = None;
@@ -498,6 +499,7 @@ impl Studio {
         // Whatever a worker still brings back for this project is dropped
         // at delivery; the sheets that were waiting on one stop waiting.
         crate::host::next_project_epoch();
+        self.forget_heard();
         self.forget_art();
         self.art_failed.clear();
         self.art_stamp = None;

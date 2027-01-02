@@ -61,7 +61,7 @@ class Plan(val say: String, val steps: List<PlanStep>) {
 
     companion object {
         /** The styles that lay a whole edit out of what is there. */
-        val WHOLE = setOf("mixtape", "football")
+        val WHOLE = setOf("mixtape", "football", "repeat_edit")
         /** Fields of the app's own actions that are only for the card. */
         val SHOWN = listOf("name", "words")
         private val REPEATED = setOf("move_clip", "trim_clip", "split_clip", "set_speed", "set_transform", "set_keys", "move_key", "remove_keys", "set_effect", "remove_effect", "move_effect", "set_effect_keys")
@@ -119,7 +119,7 @@ class PlanMaker {
 
         /** The clips an action is about. */
         fun named(action: JSONObject): Set<String> = buildSet {
-            for (key in listOf("clip", "film")) (action.opt(key) as? String)?.let(::add)
+            for (key in listOf("clip", "film", "pattern")) (action.opt(key) as? String)?.let(::add)
             addAll(action.optJSONArray("clips").strings())
         }
     }
@@ -149,7 +149,7 @@ class PlanNames {
     /** [action] with the clips as they are really called. */
     fun of(action: JSONObject): JSONObject {
         val out = JSONObject(action.toString())
-        for (key in listOf("clip", "film")) (out.opt(key) as? String)?.let { id -> real[id]?.let { out.put(key, it) } }
+        for (key in listOf("clip", "film", "pattern")) (out.opt(key) as? String)?.let { id -> real[id]?.let { out.put(key, it) } }
         out.optJSONArray("clips")?.let { ids -> out.put("clips", JSONArray(ids.strings().map { real[it] ?: it })) }
         return out
     }

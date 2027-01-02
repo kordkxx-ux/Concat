@@ -1,0 +1,84 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.rain"
+name = "Rain"
+kind = "effect"
+category = "Particles"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Streaks of rain at a slant, near and far, under a cooler, darker sky."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 85
+
+[[param]]
+key = "count"
+label = "Count"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "long"
+label = "Length"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "angle"
+label = "Slant"
+unit = "°"
+min = -45
+max = 45
+step = 1
+default = 12
+
+[[param]]
+key = "gloom"
+label = "Gloom"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "strikes"
+label = "Lightning"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.4

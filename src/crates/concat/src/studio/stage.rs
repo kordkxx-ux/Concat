@@ -55,9 +55,54 @@ impl Studio {
     // inspector, with one difference: the echo is composited too, so the
     // frame follows the pointer and not only the outline does.
 
-    /// Where `clip` lands in the output frame. The compositor's own rule —
-    /// contain-fitted, then the transform — restated in fractions.
+    /// Where `clip` is seen in the output frame at the playhead: where its
+    /// own numbers put it, then what it is tied to and the cameras over it.
     pub fn footprint(&self, clip: &Item) -> Footprint {
+        let own = self.own_footprint(clip);
+        let Some(rig) = self.rig_of(clip) else {
+            return own;
+        };
+        // Every step is a size, a turn and a shift, so the box's own centre
+        // stands for all of it.
+        let seen = rig.stand_at(
+            concat_core::rig::Stand {
+                x: own.cx - 0.5,
+                y: own.cy - 0.5,
+                scale: 1.0,
+                rotation: own.rotation,
+            },
+            f64::from(self.playhead),
+        );
+        Footprint {
+            cx: seen.x + 0.5,
+            cy: seen.y + 0.5,
+            w: own.w * seen.scale,
+            h: own.h * seen.scale,
+            rotation: seen.rotation,
+        }
+    }
+
+    /// What moves a picture from outside it, or none for one on its own.
+    fn rig_of(&self, clip: &Item) -> Option<concat_core::rig::Rig> {
+        let id = doc_view::id_of(self.doc(), clip)?;
+        model::rig::rig(self.doc(), id, true)
+    }
+
+    /// What that comes to at the playhead.
+    fn carry(&self, clip: &Item) -> Carry {
+        self.rig_of(clip).map_or(Carry::NONE, |rig| {
+            let seen = rig.stand_at(concat_core::rig::Stand::REST, f64::from(self.playhead));
+            Carry {
+                scale: seen.scale,
+                turn: seen.rotation,
+            }
+        })
+    }
+
+    /// Where `clip` lands in the output frame by its own numbers. The
+    /// compositor's own rule — contain-fitted, then the transform — restated
+    /// in fractions.
+    fn own_footprint(&self, clip: &Item) -> Footprint {
         let (width, height) = self.output_size();
         let (width, height) = (f64::from(width.max(1)), f64::from(height.max(1)));
         let kind = self.kind(clip);
@@ -99,6 +144,12 @@ impl Studio {
             // painter sizes it, until the painter says.
             let (w, h) = doc_view::figure_box(&doc_view::shape(clip).cloned().unwrap_or_default());
             (w * height * scale / width, h * height * scale / height)
+        } else if kind == Kind::Group {
+            // The frame inside it, fitted in this one.
+            let fitted = doc_view::sequence(self.doc()).map_or((1.0, 1.0), |s| {
+                model::rig::fitted(self.doc(), clip, &s.frame)
+            });
+            (fitted.0 * scale, fitted.1 * scale)
         } else {
             let source = doc_view::media_of(self.doc(), clip)
                 .and_then(|item| item.size)
@@ -177,6 +228,30 @@ impl Studio {
         }
     }
 
+    /// Whether one of `others` moves `clip`: it is tied to it, or to
+    /// something tied to it.
+    pub(super) fn moved_by(&self, clip: &Item, others: &[String]) -> bool {
+        let mut at = clip;
+        // As far up as the renderer follows a tie.
+        for _ in 0..64 {
+            let Some(link) = at
+                .link
+                .as_ref()
+                .filter(|link| link.kind == model::LinkKind::ChildOf)
+            else {
+                return false;
+            };
+            if others.contains(&link.to.to_string()) {
+                return true;
+            }
+            let Some(parent) = doc_view::item(self.doc(), link.to) else {
+                return false;
+            };
+            at = parent;
+        }
+        false
+    }
+
     /// The pictures under the playhead on lanes that are showing, bottom of
     /// the stack first — the order the compositor lays them down, and the
     /// order the overlay draws them in — each with its id as the panels
@@ -243,7 +318,10 @@ impl Studio {
                         stance,
                         (clip.picture.flip_h, clip.picture.flip_v),
                     );
-                    let (sin, cos) = stance.rotation.to_radians().sin_cos();
+                    let carried = self.carry(clip).scale;
+                    let (sin, cos) = footprint.rotation.to_radians().sin_cos();
+                    let middle = (middle.0 * carried, middle.1 * carried);
+                    let size = (size.0 * carried, size.1 * carried);
                     item.croppable = true;
                     // Crop mode, or a trim by the held key for as long as
                     // the drag lasts: the frame reads as a crop either way.
@@ -531,6 +609,7 @@ impl Studio {
             clip: id.to_owned(),
             picture: Box::new(clip.picture.clone()),
             stance: self.stance(clip),
+            carry: self.carry(clip),
             source,
             edges,
             slide,
@@ -646,7 +725,10 @@ impl Studio {
             .filter(|(shown, clip)| {
                 self.selection.iter().any(|held| held == shown) && !self.lane_locked(clip.lane)
             })
+            // What is tied to another one that is dragged goes with it.
+            .filter(|(_, clip)| !self.moved_by(clip, &self.selection))
             .map(|(shown, clip)| {
+                let seen = self.footprint(clip);
                 // A keyed clip is dragged from where its ride has it at
                 // the playhead, not from a constant nothing shows.
                 let at = at_playhead(clip, playhead);
@@ -654,6 +736,8 @@ impl Studio {
                     clip: shown,
                     offset_x: shown_at(clip, KeyProperty::OffsetX, at),
                     offset_y: shown_at(clip, KeyProperty::OffsetY, at),
+                    seen: (seen.cx, seen.cy),
+                    carry: self.carry(clip),
                 }
             })
             .collect();
@@ -670,11 +754,14 @@ impl Studio {
                 let clip = self.clip(held)?;
                 let still =
                     clip.picture.offset_x.keys.is_empty() && clip.picture.offset_y.keys.is_empty();
+                let still = still && !self.moved_by(clip, &self.selection);
                 (self.kind(clip) == Kind::Text && still && !self.lane_locked(clip.lane)).then(
                     || StageOrigin {
                         clip: held.clone(),
                         offset_x: clip.picture.offset_x.value,
                         offset_y: clip.picture.offset_y.value,
+                        seen: (0.5, 0.5),
+                        carry: Carry::NONE,
                     },
                 )
             })
@@ -704,6 +791,11 @@ impl Studio {
         if self.crop_candidate().as_deref() == Some(id.as_str()) {
             self.crop_mode = Some(id);
             self.crop_shape = 0;
+            return;
+        }
+        // A group is gone into, as a double-click on its bar does.
+        if self.kind_by(&id) == Kind::Group {
+            self.open_group(&id);
             return;
         }
         if self.kind_by(&id) != Kind::Text || self.sole_selection().as_deref() != Some(id.as_str())
@@ -818,7 +910,8 @@ impl Studio {
         let dy = f64::from(y) * f64::from(height) - centre.1;
         let half = footprint.half_bounds((width, height));
         let at = at_playhead(&clip, self.playhead);
-        let rotation = clip.picture.rotation.value;
+        let rotation = footprint.rotation;
+        let carried = self.carry(&clip).scale.max(1e-4);
         self.flush_commit();
         self.begin_echo();
         self.gesture = if grip == 4 {
@@ -835,6 +928,7 @@ impl Studio {
                 clip: id.to_owned(),
                 centre,
                 rotation,
+                carried,
             }
         } else if (grip == 5 || grip == 7) && kind == Kind::Text {
             // And the top and bottom grips size its box, never its glyphs.
@@ -843,6 +937,7 @@ impl Studio {
                 clip: id.to_owned(),
                 centre,
                 rotation,
+                carried,
             }
         } else if grip >= 5 {
             // 5 top, 6 right, 7 bottom, 8 left: the pointer's offset from
@@ -941,8 +1036,8 @@ impl Studio {
                         .and_then(|origin| self.clip(&origin.clip).map(|clip| (origin, clip)));
                     if let Some((origin, clip)) = moving {
                         let (hw, hh) = self.footprint(clip).half_bounds(frame);
-                        let cx = 0.5 + origin.offset_x + dx;
-                        let cy = 0.5 + origin.offset_y + dy;
+                        let cx = origin.seen.0 + dx;
+                        let cy = origin.seen.1 + dy;
                         // The frame's own lines, then every picture that is
                         // staying put.
                         let mut xs = vec![0.0, 0.5, 1.0];
@@ -977,9 +1072,11 @@ impl Studio {
                     }
                 }
                 for origin in origins {
+                    let (wide, high) = (f64::from(width), f64::from(height));
+                    let (own_x, own_y) = origin.carry.back((dx * wide, dy * high));
                     let (x, y) = (
-                        (origin.offset_x + dx).clamp(-1.0, 1.0),
-                        (origin.offset_y + dy).clamp(-1.0, 1.0),
+                        (origin.offset_x + own_x / wide).clamp(-1.0, 1.0),
+                        (origin.offset_y + own_y / high).clamp(-1.0, 1.0),
                     );
                     self.echo_edit(&origin.clip, |clip| {
                         let at = at_playhead(clip, playhead);
@@ -1101,6 +1198,7 @@ impl Studio {
                 clip,
                 centre,
                 rotation,
+                carried,
             } => {
                 let dx = x * f64::from(width) - centre.0;
                 let dy = y * f64::from(height) - centre.1;
@@ -1108,7 +1206,7 @@ impl Studio {
                 let along = (dx * cos + dy * sin).abs();
                 // Twice the reach, as a fraction of the frame; no narrower
                 // than a few percent, or every word stands alone.
-                let mut next = (2.0 * along / f64::from(width)).clamp(0.03, 2.0);
+                let mut next = (2.0 * along / carried / f64::from(width)).clamp(0.03, 2.0);
                 if snap {
                     next = (next * 20.0).round() / 20.0;
                 }
@@ -1122,6 +1220,7 @@ impl Studio {
                 clip,
                 picture,
                 stance,
+                carry,
                 source,
                 edges,
                 slide,
@@ -1133,7 +1232,7 @@ impl Studio {
                 // shares of the source: what an edge under it moves by.
                 let each = crop::density(*source, held, frame, *stance);
                 let (lx, ly) = crop::along(
-                    (x * frame.0 - from.0, y * frame.1 - from.1),
+                    carry.back((x * frame.0 - from.0, y * frame.1 - from.1)),
                     stance.rotation,
                 );
                 let by = (
@@ -1166,13 +1265,14 @@ impl Studio {
                 clip,
                 centre,
                 rotation,
+                carried,
             } => {
                 let dx = x * f64::from(width) - centre.0;
                 let dy = y * f64::from(height) - centre.1;
                 let (sin, cos) = rotation.to_radians().sin_cos();
                 // The pointer's reach across the box's own axis.
                 let across = (-dx * sin + dy * cos).abs();
-                let mut next = (2.0 * across / f64::from(height)).clamp(0.03, 2.0);
+                let mut next = (2.0 * across / carried / f64::from(height)).clamp(0.03, 2.0);
                 if snap {
                     next = (next * 20.0).round() / 20.0;
                 }

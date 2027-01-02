@@ -242,6 +242,7 @@ impl Studio {
                 let tallest = doc_view::on_lane(self.doc(), lane)
                     .map(|(_, item)| match self.kind(item) {
                         Kind::Video | Kind::Image | Kind::Other => LANE_LARGE,
+                        Kind::Group => LANE_MEDIUM,
                         Kind::Audio => LANE_MEDIUM,
                         // A title is its name strip alone; a layer has no
                         // picture at all; a shape's name says what it is.
@@ -250,6 +251,7 @@ impl Studio {
                         | Kind::Layer
                         | Kind::SoundLayer
                         | Kind::Shape
+                        | Kind::Camera
                         | Kind::Transition => LANE_SMALL,
                     })
                     .fold(0.0_f32, f32::max);

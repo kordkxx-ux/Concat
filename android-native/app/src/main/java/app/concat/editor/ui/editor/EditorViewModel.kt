@@ -32,6 +32,7 @@ import app.concat.editor.api.ShapeCard
 import app.concat.editor.api.Sounding
 import app.concat.editor.api.SpeedPoint
 import app.concat.editor.api.VOLUME
+import app.concat.editor.api.Version
 import app.concat.editor.api.errorMessage
 import app.concat.editor.api.placed
 import app.concat.editor.api.shareAt
@@ -92,6 +93,8 @@ data class EditorUi(
     val searching: Boolean = false,
     /** Characters being cut out: whether the model is still being fetched, and how far it is. */
     val cutting: Pair<Boolean, Float>? = null,
+    /** The versions kept of the project, newest first; none until they are looked for. */
+    val versions: List<Version>? = null,
     /** What the preview's size is divided by: 1 full, 2 half, 3 a third, 4 a quarter. */
     val quality: Int = 1,
     /** What of the edit the preview draws, until the project is closed. */
@@ -114,7 +117,7 @@ data class EditorUi(
  */
 class EditorViewModel(application: Application, val path: String) : AndroidViewModel(application) {
     private val app = application.concat
-    private val api = app.api
+    internal val api = app.api
     private val _ui = MutableStateFlow(EditorUi())
     val ui: StateFlow<EditorUi> = _ui
     private val playhead = mutableDoubleStateOf(0.0)
@@ -145,6 +148,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * frozen or killed. Read and set on the main thread.
      */
     private var hidden = false
+    /** Something was changed since the project was opened, or may have been: its card is painted again as it closes. */
+    private var edited = false
     /** The write waiting for the edits to pause; see [saveSoon]. */
     private var saving: Job? = null
 
@@ -567,7 +572,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 playhead.doubleValue = position.coerceAtMost(view.duration)
             }
             // A character cut out is seen cut out once its masks are found.
-            if (report.optBoolean("changed") && actions.toString().let { "\"cutout\":true" in it || "cutout_in" in it || "\"cutouts\":true" in it }) prepareCutouts()
+            if (report.optBoolean("changed") && actions.toString().let { "\"cutout\":true" in it || "cutout_in" in it || "\"cutouts\":true" in it || "\"clones\"" in it || "\"live_photo\"" in it }) prepareCutouts()
             report
         } finally {
             _ui.update { it.copy(busy = false) }
@@ -836,12 +841,22 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
-    /** The first link of package [id] on the clip changed, or put under the others when it has none: as a slider moves. */
-    fun setOnly(clipId: String, id: String, link: JSONObject) {
-        val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, "videoEffects")
+    /**
+     * The first link of package [id] on the clip changed, or put under the
+     * others when it has none: as a slider moves. The colour tools keep the
+     * order they are worked in among themselves ([GRADE]).
+     */
+    fun setOnly(clipId: String, id: String, link: JSONObject, field: String = "videoEffects") {
+        val chain = chainOf(_ui.value.view?.clip(clipId) ?: return, field)
         val at = chain.indexOfFirst { it.optString("id") == id }
-        if (at >= 0) chain[at] = link else chain.add(0, link)
-        liveChains.trySend(Triple(clipId, "videoEffects", chain))
+        if (at >= 0) {
+            chain[at] = link
+        } else if (field == "filters") {
+            chain.add(link)
+        } else {
+            chain.add(chain.indexOfLast { GRADE.indexOf(it.optString("id")) in 0 until GRADE.indexOf(id) } + 1, link)
+        }
+        liveChains.trySend(Triple(clipId, field, chain))
     }
 
     /** A layer over everything, wearing [links]: as long as the selected clip, or from the playhead for three seconds. */
@@ -1001,23 +1016,33 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } ?: throw IOException(t(R.string.phoneJobs_didNotWork))
             val rest = clip.videoEffects.filter { it.id != MATCH }.map { it.raw }
             if (rest.size != clip.videoEffects.size) apply(Commands.setChain(clip.id, "videoEffects", rest))
-            val view = _ui.value.view
-            val file = File(getApplication<Application>().cacheDir, "match.png")
-            val at = position.takeIf { it >= clip.start && it < clip.end } ?: (clip.start + clip.duration / 2)
-            val high = 240
-            val wide = (high * (view?.width ?: 9) / (view?.height ?: 16).coerceAtLeast(1)).coerceAtLeast(16)
-            api.previewFrameTo(path, at, file.absolutePath, wide, high)
-            val now = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath)?.let(ColourStats::of) } ?: throw IOException(t(R.string.phoneJobs_didNotWork))
-            val params = JSONObject().put("amount", 85.0)
-                .put("r_from", now.red).put("g_from", now.green).put("b_from", now.blue).put("spread_from", now.spread)
-                .put("r_to", wanted.red).put("g_to", wanted.green).put("b_to", wanted.blue).put("spread_to", wanted.spread)
-                .put("sat", (100.0 * wanted.colour / now.colour.coerceAtLeast(1.0)).coerceIn(40.0, 220.0))
-            apply(Commands.setChain(clip.id, "videoEffects", listOf(again(clip, MATCH, params)) + rest))
+            val now = frameAt(within(clip), 240)?.let(ColourStats::of) ?: throw IOException(t(R.string.phoneJobs_didNotWork))
+            apply(Commands.setChain(clip.id, "videoEffects", listOf(again(clip, MATCH, now.to(wanted))) + rest))
         }
     }
 
+    /** The playhead when it is on the clip, else the clip's middle. */
+    internal fun within(clip: Clip): Double = position.takeIf { it >= clip.start && it < clip.end } ?: (clip.start + clip.duration / 2)
+
+    /** The frame at [at] as the engine draws it, [high] pixels high; null when it would not. */
+    internal suspend fun frameAt(at: Double, high: Int): Bitmap? {
+        val view = _ui.value.view ?: return null
+        val wide = (high * view.width / view.height.coerceAtLeast(1)).coerceAtLeast(16)
+        // A file for each asker: a scope's frame and a match's may be on their way at once.
+        val file = File.createTempFile("frame", ".png", getApplication<Application>().cacheDir)
+        return try {
+            api.previewFrameTo(path, at, file.absolutePath, wide, high)
+            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.absolutePath) }
+        } finally {
+            file.delete()
+        }
+    }
+
+    /** How loud each side of the sound got since it was last asked: 0 to 1 is silence to full scale. */
+    internal fun levels(): FloatArray = preview?.levels() ?: FloatArray(0)
+
     /** The link [id] made anew with [params], still held to the target the one it replaces was on: without its mask it would cover the frame. */
-    private fun again(clip: Clip, id: String, params: JSONObject): JSONObject {
+    internal fun again(clip: Clip, id: String, params: JSONObject): JSONObject {
         val link = JSONObject().put("id", id).put("params", params).put("enabled", true)
         clip.videoEffects.firstOrNull { it.id == id }?.raw?.optString("mask")?.takeIf { it.isNotEmpty() }?.let { link.put("mask", it) }
         return link
@@ -1069,7 +1094,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /** The clips an edit asked for in words is about: the selected one, or every picture of the main lane. */
-    private fun pictures(everywhere: Boolean): List<Clip> {
+    internal fun pictures(everywhere: Boolean): List<Clip> {
         val view = _ui.value.view ?: return emptyList()
         val isPicture = { clip: Clip -> clip.kind == ClipKind.Video || clip.kind == ClipKind.Image }
         val chosen = selectedClip()?.takeIf(isPicture)
@@ -1130,6 +1155,27 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     fun undo() = change(t(R.string.studio_undo)) { api.undo(path) }
     fun redo() = change(t(R.string.studio_redo)) { api.redo(path) }
+
+    // -- versions --
+
+    fun loadVersions() = versioned { api.versionsList(path) }
+    fun keepVersion(name: String) = versioned(t(R.string.phoneVersions_kept)) { api.versionsKeep(path, name) }
+    fun removeVersion(id: String) = versioned { api.versionsRemove(path, id) }
+
+    /** The edit as it was in a version: one undo step, and what it replaces is kept too. */
+    fun restoreVersion(id: String) = change(t(R.string.phoneVersions_restore), then = {
+        say(t(R.string.phoneVersions_back))
+        loadVersions()
+    }) { api.versionsRestore(path, id) }
+
+    private fun versioned(done: String? = null, body: suspend () -> List<Version>) {
+        change(t(R.string.phoneVersions_title)) {
+            val versions = body()
+            _ui.update { it.copy(versions = versions) }
+            done?.let(::say)
+            null
+        }
+    }
 
     fun split() {
         val clips = chosen().map { it.id }
@@ -1829,7 +1875,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             app.storage.bring(uris) { files ->
                 var view: ProjectView? = null
                 val ids = mutableListOf<String>()
-                for (file in files) {
+                eachOpened(files) { file ->
                     val after = api.import(path, file.absolutePath)
                     view = after
                     val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
@@ -1843,6 +1889,25 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     /**
+     * [take] on each of the picked [files]. One the engine refuses - a broken
+     * video among thirty good ones - is passed over and said, and does not
+     * keep the others out; when it refuses them all, its reason is thrown.
+     */
+    private suspend fun eachOpened(files: List<File>, take: suspend (File) -> Unit) {
+        var refused = 0
+        for (file in files) {
+            try {
+                take(file)
+            } catch (error: ApiException) {
+                Log.w(TAG, "a picked file was not taken", error)
+                refused++
+                if (refused == files.size) throw error
+            }
+        }
+        if (refused > 0) say(t(R.string.phoneEditor_importSkipped, refused.toString(), files.size.toString()))
+    }
+
+    /**
      * Picked pictures over the main track: each onto a new lane on top, at
      * the playhead.
      */
@@ -1851,14 +1916,15 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(R.string.phoneEditor_overlay)) {
             app.storage.bring(uris) { files ->
                 var view: ProjectView? = null
-                for (file in files) {
+                eachOpened(files) { file ->
                     val after = api.import(path, file.absolutePath)
                     val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
-                        ?: continue
+                        ?: return@eachOpened
                     val lane = apply(Commands.addTrack(bottom = false))
                     val trackId = lane.createdId ?: lane.tracks.last().id
-                    view = apply(Commands.addClip(id, trackId, position, ripple = false))
-                    view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+                    val laid = apply(Commands.addClip(id, trackId, position, ripple = false))
+                    laid.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+                    view = laid
                 }
                 view
             }
@@ -1925,6 +1991,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * when the app is out of sight.
      */
     private fun saveSoon() {
+        edited = true
         saving?.cancel()
         if (hidden) return save()
         saving = viewModelScope.launch {
@@ -2018,6 +2085,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     private suspend fun writeCard() {
         val view = _ui.value.view ?: return
         val folder = File(path)
+        // Only looked at: the card it has is the one it would get, and painting it can take seconds.
+        if (!edited && File(folder, CARD).exists() && (File(folder, THUMBNAIL).exists() || view.clips.isEmpty())) return
         try {
             File(folder, CARD).writeText(
                 JSONObject().put("duration", view.duration).put("clips", view.clips.size)

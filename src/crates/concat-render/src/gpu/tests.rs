@@ -2110,13 +2110,18 @@ fn a_shake_builds_holds_dies_and_comes_back_on_the_beat() {
 fn every_look_carries_a_highlight_past_white() {
     let Some(mut gpu) = gpu() else { return };
     let luma = |c: [f32; 4]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    const OWN_INKS: [&str; 9] = [
+    const OWN_INKS: [&str; 14] = [
+        "overflow.ascii",
         "overflow.blink",
+        "overflow.chrome",
+        "overflow.comic-print",
         "overflow.dither",
         "overflow.impact-frame",
         "overflow.manga-ink",
         "overflow.negative-flash",
+        "overflow.night-vision",
         "overflow.panels",
+        "overflow.pencil",
         "overflow.signal-loss",
         "overflow.silhouette",
         "overflow.thermal",

@@ -65,6 +65,8 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
     private var made: ProjectView? = null
     /** The same of the last football edit. */
     private var kicked: ProjectView? = null
+    /** The same of the last edit repeated, and the video it was repeated after. */
+    private var repeated: Pair<ProjectView, String>? = null
 
     private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
 
@@ -329,5 +331,80 @@ class BridgeViewModel(application: Application, private val path: String) : Andr
                 if (football) kicked = editor.ui.value.view else made = editor.ui.value.view
             }
         }
+    }
+
+    /** Whether the edit is as the last repeat left it, so that another can take its place. */
+    fun canRepeatAgain(view: ProjectView?): Boolean = view != null && repeated?.first === view
+
+    /** The edit of the video [pattern] done again with the other clips; none for the last one's, in its place. */
+    fun repeat(editor: EditorViewModel, pattern: String?, sound: Boolean, shuffle: Int) = run { makeRepeat(editor, pattern, sound, shuffle) }
+
+    suspend fun makeRepeat(editor: EditorViewModel, pattern: String?, sound: Boolean, shuffle: Int): String {
+        val view = editor.ui.value.view
+        val again = pattern == null && canRepeatAgain(view)
+        val after = pattern ?: repeated?.second?.takeIf { again } ?: throw IOException(t(R.string.phoneCatalogue_selectToApply))
+        if (!again) {
+            // The pattern for its cuts, the others for where something happens in them.
+            val watched = listOfNotNull(view?.clip(after)) + view?.clips.orEmpty().filter { it.id != after && it.kind == ClipKind.Video }.distinctBy { it.mediaId }
+            watched.forEachIndexed { index, clip ->
+                ended("scenes", R.string.phoneRepeat_watching, null, index to watched.size) { api.clipsScenes(path, clip.id) }
+            }
+        }
+        val action = JSONObject().put("do", "repeat_edit").put("pattern", after).put("no_sound", !sound).put("shuffle", shuffle)
+        val report = editor.bridge(JSONArray().put(action), insteadOfLast = again)
+        errorsOf(report).firstOrNull()?.let { why ->
+            // Refused, the last one is still there.
+            repeated = editor.ui.value.view?.takeIf { again }?.let { it to after }
+            throw IOException(why)
+        }
+        repeated = editor.ui.value.view?.let { it to after }
+        return t(R.string.phoneMixtape_done, editor.ui.value.view?.clips.orEmpty().count { it.isPicture() }.toString())
+    }
+
+    /** A video watched for where its shots change: how many it has. */
+    suspend fun watch(clip: Clip): Int {
+        val seen = ended("scenes", R.string.phoneRepeat_watchingOne, null) { api.clipsScenes(path, clip.id) }
+        return (seen.optJSONArray("cuts")?.length() ?: 0) + 1
+    }
+
+    /** Photos that move as if the camera did. */
+    fun livePhoto(editor: EditorViewModel, photos: List<Clip>, ask: JSONObject) = run {
+        // Where the head is keeps the character whole at its edges.
+        photos.forEachIndexed { index, clip ->
+            ended("heads", R.string.phoneReframe_looking, { api.headsCancel(it) }, index to photos.size) { api.clipsHeads(path, clip.id) }
+        }
+        val report = editor.bridge(JSONArray().put(ask.put("do", "live_photo").put("clips", JSONArray(photos.map { it.id }))))
+        errorsOf(report).firstOrNull()?.let { throw IOException(it) }
+        t(R.string.phoneLive_done)
+    }
+
+    /** Copies of the clip's character that come after it. */
+    fun clones(editor: EditorViewModel, clip: Clip, ask: JSONObject) = run {
+        val report = editor.bridge(JSONArray().put(ask.put("do", "clones").put("clip", clip.id)))
+        errorsOf(report).firstOrNull()?.let { throw IOException(it) }
+        t(R.string.phoneLive_done)
+    }
+
+    /** Several clips on one screen. */
+    fun collage(editor: EditorViewModel, ask: JSONObject) = run {
+        val view = editor.ui.value.view
+        if (ask.optBoolean("on_beats")) listen(view, watch = false) ?: throw IOException(t(R.string.phoneBeats_needSong))
+        // A cell is cut out round a face, where it is known.
+        val ids = ask.getJSONArray("clips")
+        val clips = (0 until ids.length()).mapNotNull { view?.clip(ids.getString(it)) }
+        clips.forEachIndexed { index, clip ->
+            ended("heads", R.string.phoneReframe_looking, { api.headsCancel(it) }, index to clips.size) { api.clipsHeads(path, clip.id) }
+        }
+        val failed = errorsOf(editor.bridge(JSONArray().put(ask.put("do", "collage")))).firstOrNull()
+        if (failed != null) throw IOException(if ("too short" in failed) t(R.string.phoneCollage_short) else failed)
+        null
+    }
+
+    /** What a finger drew, laid at the playhead; [then] once it is there. */
+    fun doodle(editor: EditorViewModel, ask: JSONObject, then: () -> Unit) = run {
+        val report = editor.bridge(JSONArray().put(ask.put("do", "doodle").put("start", editor.position)))
+        errorsOf(report).firstOrNull()?.let { throw IOException(it) }
+        then()
+        null
     }
 }

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.bass-drive"
+name = "Bass Drive"
+kind = "audio"
+category = "Tone"
+order = 2
+intensity = "bass"
+aliases = ["phonk"]
+description = "The bottom pushed up and driven until it growls, as phonk has it."
+
+[[param]]
+key = "bass"
+label = "Bass"
+unit = "dB"
+min = 0
+max = 20
+step = 0.5
+default = 10
+
+[[param]]
+key = "drive"
+label = "Drive"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[ffmpeg]
+let = [
+  "push = pow(10, drive / 100 * 15 / 20)",
+]
+chain = "bass=g={fixed(bass, 2)}:f=80:w=0.8,volume={fixed(push, 3)},asoftclip=type=tanh,volume={fixed(0.95 / pow(push, 0.45), 3)},alimiter=limit=0.97:level=false:latency=true"

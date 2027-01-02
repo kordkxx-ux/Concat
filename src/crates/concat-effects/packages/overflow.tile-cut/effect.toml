@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.tile-cut"
+name = "Tile Flip"
+kind = "transition"
+category = "Spin"
+shelves = ["Featured"]
+order = 0
+description = "The frame breaks into tiles that turn over one after another, the next shot on their backs."
+
+[[param]]
+key = "tiles"
+label = "Tiles Down"
+min = 2
+max = 14
+step = 1
+default = 5
+
+[[param]]
+key = "lag"
+label = "Spread"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "order_by"
+label = "Order"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Corner", "Centre", "Random", "Across"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "axis"
+label = "Turns"
+type = "enum"
+values = [0, 1]
+labels = ["Sideways", "Upright"]
+min = 0
+max = 1
+step = 1
+default = 0
+
+[transition]
+fallback = "cross-fade"
+entry = "effect.wgsl"
+
+[card]
+progress = 0.5

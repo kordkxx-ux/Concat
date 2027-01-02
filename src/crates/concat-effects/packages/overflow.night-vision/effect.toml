@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.night-vision"
+name = "Night Vision"
+kind = "effect"
+category = "Retro"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Seen through a night sight: green, grainy, glowing, with the dark of the eyepiece round it."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "gain"
+label = "Gain"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[[param]]
+key = "noise"
+label = "Noise"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "scope"
+label = "Eyepiece"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["None", "One", "Two", "Crosshair"]
+min = 0
+max = 3
+step = 1
+default = 0
+
+[[param]]
+key = "glow"
+label = "Glow"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "tone"
+label = "Colour"
+type = "enum"
+values = [0, 1, 2]
+labels = ["Green", "White Hot", "Amber"]
+min = 0
+max = 2
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.4

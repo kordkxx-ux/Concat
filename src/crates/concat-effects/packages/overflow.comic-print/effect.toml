@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Zakk Media
+
+format = 2
+
+[effect]
+id = "overflow.comic-print"
+name = "Comic Print"
+kind = "effect"
+category = "Retro"
+shelves = ["Featured"]
+order = 0
+intensity = "amount"
+description = "Printed in four inks of dots, each plate a little out of place."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 100
+
+[[param]]
+key = "size"
+label = "Dot Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "slip"
+label = "Plates Out of Place"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 35
+
+[[param]]
+key = "ink"
+label = "Ink"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 60
+
+[[param]]
+key = "paper"
+label = "Paper"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 55
+
+[wgsl]
+entry = "effect.wgsl"
+space = "display"
+
+[card]
+moment = 0.4

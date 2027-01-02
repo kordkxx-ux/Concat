@@ -137,8 +137,8 @@ private class LaneLayout(val rows: List<LaneRow>, val gap: Float) {
 
 /** The main track: the lowest lane with a picture on it, else the lowest lane. */
 fun mainTrackIndex(view: ProjectView): Int {
-    val pictures = view.clips.filter { it.kind == ClipKind.Video || it.kind == ClipKind.Image || it.kind == ClipKind.Group }.map { it.trackId }.toSet()
-    return view.tracks.indexOfFirst { it.id in pictures }.takeIf { it >= 0 } ?: 0
+    val picture = { clip: Clip -> clip.kind == ClipKind.Video || clip.kind == ClipKind.Image || clip.kind == ClipKind.Group }
+    return view.tracks.indexOfFirst { view.onLane(it.id).any(picture) }.takeIf { it >= 0 } ?: 0
 }
 
 /** The glyphs the timeline paints, as painters it can draw in a DrawScope. */
@@ -233,7 +233,8 @@ fun Timeline(
     var scrollY by remember { mutableStateOf<Float?>(null) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
-    val measurer = rememberTextMeasurer()
+    // Room for every word on a screen: with fewer kept than are shown, each is laid out again for each frame.
+    val measurer = rememberTextMeasurer(cacheSize = 128)
     val words = MainWords(
         cover = stringResource(R.string.phoneCover_title),
         muted = stringResource(R.string.phoneTimeline_muted),
@@ -646,8 +647,7 @@ fun Timeline(
             }
             for (row in layout.rows) {
                 val track = view.tracks[row.trackIndex]
-                for (clip in view.clips) {
-                    if (clip.trackId != row.trackId) continue
+                for (clip in view.onLane(row.trackId)) {
                     val beingMoved = moving?.clipId == clip.id || (together != null && clip.id in picked)
                     drawClip(
                         measurer, glyphs, media, projectPath, view, clip, x(clip.start), x(clip.end), row,
@@ -794,12 +794,12 @@ private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, densi
         val gap = LANE_GAP.toPx()
         val heights = view.tracks.indices.reversed().map { index ->
             val track = view.tracks[index]
-            val used = view.clips.any { it.trackId == track.id }
-            val sound = view.clips.any { it.trackId == track.id && it.kind == ClipKind.Audio }
+            val clips = view.onLane(track.id)
+            val sound = clips.any { it.kind == ClipKind.Audio }
             index to when {
                 index == mainIndex -> Dimens.mainTrack.toPx()
                 sound -> SOUND_LANE.toPx()
-                used -> Dimens.overlayLane.toPx()
+                clips.isNotEmpty() -> Dimens.overlayLane.toPx()
                 else -> Dimens.emptyLane.toPx()
             }
         }
@@ -849,7 +849,7 @@ private fun buttonAt(
 ): TimelineButton? = with(density) {
     val main = layout.main ?: return null
     val reach = 10.dp.toPx()
-    val clips = view.clips.filter { it.trackId == main.trackId }.sortedBy { it.start }
+    val clips = view.onLane(main.trackId).sortedBy { it.start }
     // The transition buttons sit on the cuts, half over each clip.
     if (abs(at.y - main.centre) < CUT_BUTTON.toPx() / 2 + reach) {
         for (i in 0 until clips.size - 1) {
@@ -1135,7 +1135,9 @@ private fun DrawScope.drawClip(
         labelLeft = clipLeftOnScreen + 6.dp.toPx()
         glyph(kindGlyph(glyphs, clip), Offset(labelLeft, lineY - size / 2f), size, Color.White.copy(alpha = alpha))
         labelLeft += size + 4.dp.toPx()
-        val room = (box.right - labelLeft - 6.dp.toPx()).toInt()
+        // In steps, so that a name is not laid out anew for each pixel scrolled.
+        val grain = 8.dp.roundToPx()
+        val room = (box.right - labelLeft - 6.dp.toPx()).toInt() / grain * grain
         if (room > 12.dp.toPx()) {
             val laid = measurer.measure(
                 clip.name.ifBlank { clip.kind.name },
@@ -1189,11 +1191,12 @@ private fun DrawScope.drawFilmstrip(media: MediaCache, file: String, clip: Clip,
     val from = if (clip.kind == ClipKind.Image) 0.0 else clip.sourceStart
     val to = if (clip.kind == ClipKind.Image) 0.0 else clip.sourceStart + clip.duration * clip.speed
     val key = StripKey(file, round2(from), round2(to), count, tile.roundToInt().coerceIn(16, 240))
-    val strip: ImageBitmap = media.strip(key) ?: return
-    val stripCount = max(1, (strip.width.toFloat() / max(1, strip.height) + 0.5f).toInt()).let { guess ->
-        // The strip is `count` tiles wide; a nearest stand-in may hold another count.
-        if (strip.width % count == 0 && strip.width / count > 0) count else guess
-    }
+    val held = media.strip(key) ?: return
+    val strip = held.image
+    // As many pictures as it was asked for; an engine that made fewer is read by their shape.
+    val stripCount = held.of.count.takeIf { strip.width % it == 0 && strip.width / it > 0 }
+        ?: max(1, (strip.width.toFloat() / max(1, strip.height) + 0.5f).toInt())
+    val shown = held.of.copy(count = stripCount)
     val srcTileWidth = strip.width / stripCount
     val srcSide = min(srcTileWidth, strip.height)
     val first = max(0, floor((0f - box.left) / tile).toInt())
@@ -1201,7 +1204,7 @@ private fun DrawScope.drawFilmstrip(media: MediaCache, file: String, clip: Clip,
     for (i in first..last) {
         val dstLeft = box.left + i * tile
         val centreAt = ((i * tile + tile / 2f) / box.width).coerceIn(0f, 0.9999f)
-        val j = (centreAt * stripCount).toInt().coerceIn(0, stripCount - 1)
+        val j = shown.pictureAt(key.from + (key.to - key.from) * centreAt)
         val srcX = j * srcTileWidth + (srcTileWidth - srcSide) / 2
         val srcY = (strip.height - srcSide) / 2
         drawImage(
@@ -1225,17 +1228,28 @@ private fun DrawScope.drawWaveform(media: MediaCache, projectPath: String, file:
     val half = box.height * 0.42f
     val step = 2.dp.toPx()
     val scale = box.width / clip.duration.coerceAtLeast(1e-6)
-    var x = max(box.left, 0f)
+    // The lines stand on the clip, not on the screen, and each is as tall as
+    // the loudest of what it stands for: the outline does not shimmer as it scrolls.
+    val each = step / scale * clip.speed * peaks.perSecond
+    var line = if (box.left < 0f) (-box.left / step).toInt() else 0
+    var x = box.left + line * step
     val end = min(box.right, size.width)
     while (x < end) {
-        val t = clip.sourceStart + (x - box.left) / scale * clip.speed
-        val i = (t * peaks.perSecond).toInt()
-        if (i in peaks.max.indices) {
-            val top = mid - peaks.max[i].coerceIn(0f, 1f) * half
-            val bottom = mid - peaks.min.getOrElse(i) { -peaks.max[i] }.coerceIn(-1f, 0f) * half
+        val first = (clip.sourceStart * peaks.perSecond + line * each).toInt()
+        val last = (clip.sourceStart * peaks.perSecond + (line + 1) * each).toInt().coerceAtMost(peaks.max.size).coerceAtLeast(first + 1)
+        if (first in peaks.max.indices) {
+            var high = 0f
+            var low = 0f
+            for (i in first until last) {
+                high = max(high, peaks.max[i])
+                low = min(low, peaks.min.getOrElse(i) { -peaks.max[i] })
+            }
+            val top = mid - high.coerceAtMost(1f) * half
+            val bottom = mid - low.coerceAtLeast(-1f) * half
             drawLine(colour, Offset(x, top), Offset(x, max(bottom, top + 1f)), strokeWidth = step * 0.6f)
         }
-        x += step
+        line++
+        x = box.left + line * step
     }
 }
 
@@ -1289,7 +1303,7 @@ private fun DrawScope.drawMainExtras(
     cuts: Boolean,
     x: (Double) -> Float,
 ) {
-    val clips = view.clips.filter { it.trackId == main.trackId }.sortedBy { it.start }
+    val clips = view.onLane(main.trackId).sortedBy { it.start }
 
     // The cover: the one the project names, or a square of the first frame; labelled.
     val coverRight = x(0.0) - 12.dp.toPx()

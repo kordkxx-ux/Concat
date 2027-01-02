@@ -122,6 +122,7 @@ private class NativePreview(private val preview: Preview) : PreviewBridge {
     override fun frameTimes(): FrameTimes = held(FrameTimes()) {
         preview.stats().let { FrameTimes(it.frames.toLong(), it.playFps, it.typicalFrameMs, it.slowFrameMs, it.lateFrames.toLong(), it.meanScrubMs) }
     }
+    override fun levels(): FloatArray = held(FloatArray(0)) { preview.levels().toFloatArray() }
     override fun slower(): Boolean = held(false) { preview.stats().fallbacks > 0uL }
     override fun release() = held(Unit) {
         preview.detachSurface()

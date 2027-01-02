@@ -505,6 +505,7 @@ impl Studio {
                         Default::default()
                     };
                     let marks = self.beat_marks(clip);
+                    let drums = self.drum_marks(clip);
                     ClipData {
                         id: id.as_str().into(),
                         name: clip.name.as_str().into(),
@@ -533,6 +534,8 @@ impl Studio {
                         wave_span: wave.2,
                         beats: marks.0,
                         bars: marks.1,
+                        kicks: drums.0,
+                        snares: drums.1,
                         has_audio: self.clip_has_sound(clip),
                         strip: self.strip_of(clip),
                     }
@@ -673,11 +676,16 @@ impl Studio {
         editor.set_library_audition(self.audition_of().unwrap_or("").into());
         editor.set_inspector_jump_tab(self.inspector_jump.1.into());
         editor.set_inspector_jump_section(self.inspector_jump.2.into());
+        let opened = self.group_open();
+        editor.set_group_open(opened.is_some());
         let active = doc
             .view
             .tabs
             .iter()
-            .position(|id| Some(*id) == doc_view::showing(doc))
+            .position(|id| {
+                // A group opened is part of the tab it is on.
+                Some(*id) == opened.map_or(doc_view::showing(doc), |(_, outer)| Some(outer))
+            })
             .unwrap_or(0);
         editor.set_timeline_current_tab(active as i32);
         editor.set_playhead(self.playhead);

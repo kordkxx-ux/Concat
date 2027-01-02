@@ -191,6 +191,8 @@ impl ExportPane {
     pub fn update(&mut self, msg: ExportMsg, studio: &mut Studio) {
         match msg {
             ExportMsg::Open => {
+                // The edit, not the group of it that is open.
+                studio.leave_groups();
                 self.open = true;
                 self.phase = ExportPhase::Idle;
                 self.message.clear();

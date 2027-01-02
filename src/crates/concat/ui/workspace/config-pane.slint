@@ -315,6 +315,11 @@ export component ConfigPane inherits Rectangle {
     /// alone: it has no sound, no rate, no colour to adjust and no chain
     /// of effects - a figure is its fill and its outline, nothing more.
     property <bool> is-shape: root.selected.kind == ClipKind.shape;
+    /// A group is placed, graded and moved as a picture is; there is no
+    /// file of its own to enhance, and its sound is its clips'.
+    property <bool> is-group: root.selected.kind == ClipKind.group;
+    /// A camera is where it looks and nothing more: one tab, one section.
+    property <bool> is-camera: root.selected.kind == ClipKind.camera;
     property <bool> is-audio: root.selected.kind == ClipKind.audio;
     /// A filter layer gets its own lone tab for the same reason a title does:
     /// it has no transform, no gain and no rate, and every other tab could
@@ -344,8 +349,8 @@ export component ConfigPane inherits Rectangle {
         : root.is-text ? (root.has-chain ? ["Text", "Effects"] : ["Text"])
         : root.is-layer ? ["Filter"]
         : root.is-sound-layer ? ["Audio"]
-        : root.is-shape ? ["Video"]
-        : root.is-image ? (root.has-chain ? ["Video", "Effects"] : ["Video"])
+        : root.is-shape || root.is-camera ? ["Video"]
+        : root.is-image || root.is-group ? (root.has-chain ? ["Video", "Effects"] : ["Video"])
         : root.is-audio ? ["Audio"]
         // A video without sound has nothing for an Audio tab to set.
         : !root.selected.has-sound ? (root.has-chain ? ["Video", "Effects"] : ["Video"])
@@ -368,7 +373,8 @@ export component ConfigPane inherits Rectangle {
         : root.is-layer ? [I18n.t("configPane.filter")]
         : root.is-sound-layer ? [I18n.t("common.audio")]
         : root.is-shape ? [I18n.t("configPane.vectorImage")]
-        : root.is-image ? (root.has-chain ? [I18n.t("common.video"), I18n.t("common.effects")]
+        : root.is-camera ? [I18n.t("phoneRig.camera")]
+        : root.is-image || root.is-group ? (root.has-chain ? [I18n.t("common.video"), I18n.t("common.effects")]
             : [I18n.t("common.video")])
         : root.is-audio ? [I18n.t("common.audio")]
         : !root.selected.has-sound ? (root.has-chain ? [I18n.t("common.video"), I18n.t("common.effects")]
@@ -379,7 +385,7 @@ export component ConfigPane inherits Rectangle {
     property <string> strip-key: root.tabs.length + ":" + root.tabs[0] + ":"
         + (root.tabs.length > 1 ? root.tabs[1] : "") + ":"
         + (root.tabs.length > 2 ? root.tabs[2] : "") + ":"
-        + (root.is-shape ? "shape" : "") + ":" + I18n.t("common.video");
+        + (root.is-shape ? "shape" : root.is-camera ? "camera" : "") + ":" + I18n.t("common.video");
     changed strip-key => { root.tabs-shown = root.strip-labels(); }
     /// A one-segment segmented control is a label wearing a costume, so a lone
     /// tab renders as the panel's plain heading instead.
@@ -415,7 +421,10 @@ export component ConfigPane inherits Rectangle {
 
     /// The sections of the current tab, as the dropdown lists them.
     property <[string]> sections: root.heading == "Video"
-            ? (root.is-shape ? ["Shape", "Basic", "Animate"] : ["Basic", "Enhance", "Adjust", "Animate"])
+            ? (root.is-shape ? ["Shape", "Basic", "Animate"]
+                : root.is-camera ? ["Basic"]
+                : root.is-group ? ["Basic", "Adjust", "Animate"]
+                : ["Basic", "Enhance", "Adjust", "Animate"])
         // Audio's chain library is a page of its own, beside the level,
         // fades and treatments rather than under them, the way Video's
         // Adjust sits beside its Basic. Named apart from Video's "Basic"
@@ -438,6 +447,8 @@ export component ConfigPane inherits Rectangle {
     pure function section-marks() -> [Glyph] {
         return root.heading == "Video"
             ? (root.is-shape ? [Glyph.shapes, Glyph.move, Glyph.circle-play]
+                : root.is-camera ? [Glyph.camera]
+                : root.is-group ? [Glyph.move, Glyph.sliders, Glyph.circle-play]
                 : [Glyph.move, Glyph.wand, Glyph.sliders, Glyph.circle-play])
         : root.heading == "Audio"
             ? (root.selected.level-only ? [Glyph.volume]
@@ -454,6 +465,8 @@ export component ConfigPane inherits Rectangle {
     pure function section-labels() -> [string] {
         return root.heading == "Video"
             ? (root.is-shape ? [I18n.t("shapePanel.shape"), I18n.t("configPane.basic"), I18n.t("motion.animate")]
+                : root.is-camera ? [I18n.t("configPane.basic")]
+                : root.is-group ? [I18n.t("configPane.basic"), I18n.t("common.adjust"), I18n.t("motion.animate")]
                 : [I18n.t("configPane.basic"), I18n.t("common.enhance"), I18n.t("common.adjust"),
                     I18n.t("motion.animate")])
         : root.heading == "Audio"
@@ -465,7 +478,7 @@ export component ConfigPane inherits Rectangle {
         : [I18n.t("common.layer"), I18n.t("common.adjust"), I18n.t("common.effects")];
     }
     property <string> sections-key: root.heading + ":"
-        + (root.is-shape ? "shape" : "") + ":"
+        + (root.is-shape ? "shape" : root.is-camera ? "camera" : root.is-group ? "group" : "") + ":"
         + (root.is-sound-layer ? "sound-layer" : "") + ":"
         + (root.selected.level-only ? "batch" : "") + ":"
         + I18n.t("configPane.basic");
@@ -893,7 +906,7 @@ export component ConfigPane inherits Rectangle {
                 if root.showing == "Basic": VerticalLayout {
                     VideoPanel {
                         selected: root.selected;
-                        with-speed: !root.is-image && !root.is-shape;
+                        with-speed: !root.is-image && !root.is-shape && !root.is-camera;
                         applied: root.applied-visual;
                         params: root.visual-params;
                         colours: root.visual-colours;
